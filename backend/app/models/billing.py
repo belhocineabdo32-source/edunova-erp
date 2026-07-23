@@ -1,0 +1,125 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import Enum
+import uuid
+
+from sqlalchemy import (
+    Date,
+    DateTime,
+    Enum as SqlEnum,
+    ForeignKey,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base
+
+
+class ContractStatus(str, Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class InvoiceStatus(str, Enum):
+    PENDING = "pending"
+    PARTIALLY_PAID = "partially_paid"
+    PAID = "paid"
+    CANCELLED = "cancelled"
+
+
+class PaymentMethod(str, Enum):
+    CASH = "cash"
+    BANK_TRANSFER = "bank_transfer"
+    CARD = "card"
+    ONLINE = "online"
+    WALLET = "wallet"
+    CHEQUE = "cheque"
+
+
+class FinancialContract(Base):
+    __tablename__ = "financial_contracts"
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    school_id: Mapped[str] = mapped_column(
+        ForeignKey("schools.id"), nullable=False, index=True
+    )
+    enrollment_id: Mapped[str] = mapped_column(
+        ForeignKey("enrollments.id"), nullable=False, unique=True, index=True
+    )
+    currency: Mapped[str] = mapped_column(String(10), default="DZD", nullable=False)
+    base_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    registration_fee: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0"), nullable=False
+    )
+    status: Mapped[ContractStatus] = mapped_column(
+        SqlEnum(ContractStatus), default=ContractStatus.DRAFT, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), nullable=False
+    )
+    enrollment = relationship("Enrollment", back_populates="financial_contract")
+    invoices = relationship(
+        "Invoice", back_populates="contract", cascade="all, delete-orphan"
+    )
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (
+        UniqueConstraint(
+            "contract_id", "number", name="uq_invoice_number_per_contract"
+        ),
+    )
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    school_id: Mapped[str] = mapped_column(
+        ForeignKey("schools.id"), nullable=False, index=True
+    )
+    contract_id: Mapped[str] = mapped_column(
+        ForeignKey("financial_contracts.id"), nullable=False, index=True
+    )
+    number: Mapped[str] = mapped_column(String(50), nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    balance: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    status: Mapped[InvoiceStatus] = mapped_column(
+        SqlEnum(InvoiceStatus), default=InvoiceStatus.PENDING, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), nullable=False
+    )
+    contract = relationship("FinancialContract", back_populates="invoices")
+    payments = relationship(
+        "Payment", back_populates="invoice", cascade="all, delete-orphan"
+    )
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    school_id: Mapped[str] = mapped_column(
+        ForeignKey("schools.id"), nullable=False, index=True
+    )
+    invoice_id: Mapped[str] = mapped_column(
+        ForeignKey("invoices.id"), nullable=False, index=True
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    method: Mapped[PaymentMethod] = mapped_column(
+        SqlEnum(PaymentMethod), nullable=False
+    )
+    reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    paid_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), nullable=False
+    )
+    invoice = relationship("Invoice", back_populates="payments")
