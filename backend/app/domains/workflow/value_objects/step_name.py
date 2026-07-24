@@ -1,0 +1,17 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class StepName:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not self.value or not self.value.strip():
+            raise ValueError("Step name must not be empty")
+        if len(self.value) > 200:
+            raise ValueError("Step name must not exceed 200 characters")
+
+    def __str__(self) -> str:
+        return self.value
