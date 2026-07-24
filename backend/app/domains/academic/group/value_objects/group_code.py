@@ -1,0 +1,15 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class GroupCode:
+    value: str
+
+    def __post_init__(self) -> None:
+        if not self.value or not self.value.strip():
+            raise ValueError("Group code must not be empty")
+        if len(self.value) > 30:
+            raise ValueError("Group code must not exceed 30 characters")
+
+    def __str__(self) -> str:
+        return self.value
