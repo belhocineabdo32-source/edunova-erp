@@ -1,19 +1,17 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+
+from app.db.session import get_db
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-from app.db.session import get_db
-
 from app.schemas.academic_year import (
     AcademicYearCreate,
-    AcademicYearUpdate,
     AcademicYearResponse,
+    AcademicYearUpdate,
 )
-
 from app.services.academic_year_service import (
     AcademicYearService,
 )
-
 
 router = APIRouter(
     prefix="/academic-years",

@@ -25,10 +25,10 @@ class RolePermission(Base):
         primary_key=True,
     )
 
-    role: Mapped["Role"] = relationship(
+    role: Mapped[Role] = relationship(
         back_populates="permissions",
     )
 
-    permission: Mapped["Permission"] = relationship(
+    permission: Mapped[Permission] = relationship(
         back_populates="roles",
     )

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.user import User
-from app.models.user_role import UserRole
 from app.models.role import Role
 from app.models.role_permission import RolePermission
+from app.models.user import User
+from app.models.user_role import UserRole
 from app.repositories.base_repository import BaseRepository
 
 

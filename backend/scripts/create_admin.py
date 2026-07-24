@@ -1,7 +1,7 @@
+from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.school import School
 from app.models.user import User
-from app.core.security import hash_password
 
 db = SessionLocal()
 

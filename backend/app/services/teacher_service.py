@@ -1,19 +1,16 @@
 from math import ceil
 
 from app.core.security import hash_password
-
 from app.models.teacher import Teacher
 from app.models.user import User
 from app.models.user_role import UserRole
-
+from app.repositories.role_repository import RoleRepository
 from app.repositories.teacher_repository import TeacherRepository
 from app.repositories.user_repository import UserRepository
-from app.repositories.role_repository import RoleRepository
-
 from app.schemas.teacher import (
     TeacherCreate,
-    TeacherUpdate,
     TeacherResponse,
+    TeacherUpdate,
 )
 
 

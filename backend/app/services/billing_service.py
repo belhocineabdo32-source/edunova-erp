@@ -1,5 +1,7 @@
 from decimal import Decimal
+
 from sqlalchemy.orm import Session
+
 from app.exceptions.billing import (
     ContractAlreadyExistsException,
     ContractNotFoundException,
@@ -39,7 +41,7 @@ class BillingService(BaseService):
         if self.contracts.get_by_enrollment(enrollment.id):
             raise ContractAlreadyExistsException()
         total = data.base_amount - data.discount_amount + data.registration_fee
-        if total < Decimal("0"):
+        if total < Decimal(0):
             raise PaymentAmountException()
         contract = FinancialContract(
             school_id=school_id,

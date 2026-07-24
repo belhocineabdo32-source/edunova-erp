@@ -25,10 +25,10 @@ class UserRole(Base):
         primary_key=True,
     )
 
-    user: Mapped["User"] = relationship(
+    user: Mapped[User] = relationship(
         back_populates="roles",
     )
 
-    role: Mapped["Role"] = relationship(
+    role: Mapped[Role] = relationship(
         back_populates="users",
     )

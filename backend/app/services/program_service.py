@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.services.base_service import BaseService
+from app.exceptions.programs import (
+    ProgramAlreadyExistsException,
+    ProgramNotFoundException,
+)
 from app.models.program import Program
 from app.repositories.program_repository import ProgramRepository
 from app.schemas.program import (
     ProgramCreate,
     ProgramUpdate,
 )
-from app.exceptions.programs import (
-    ProgramAlreadyExistsException,
-    ProgramNotFoundException,
-)
+from app.services.base_service import BaseService
 
 
 class ProgramService(BaseService):

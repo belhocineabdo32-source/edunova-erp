@@ -1,18 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
-
 from app.core.dependencies import (
     require_permission,
 )
-
+from app.db.session import get_db
 from app.schemas.student import (
     StudentCreate,
-    StudentUpdate,
     StudentResponse,
+    StudentUpdate,
 )
-
 from app.services.student_service import StudentService
 
 router = APIRouter(

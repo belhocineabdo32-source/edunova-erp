@@ -2,16 +2,13 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-
 from app.dependencies.auth import get_current_user
 from app.models.user import User
-
 from app.schemas.class_schema import (
     ClassCreate,
-    ClassUpdate,
     ClassResponse,
+    ClassUpdate,
 )
-
 from app.services.class_service import ClassService
 
 router = APIRouter(

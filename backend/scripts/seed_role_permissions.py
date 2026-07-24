@@ -1,10 +1,8 @@
 from app.db.session import SessionLocal
-
 from app.models.role_permission import RolePermission
-
-from app.repositories.role_repository import RoleRepository
 from app.repositories.permission_repository import PermissionRepository
 from app.repositories.role_permission_repository import RolePermissionRepository
+from app.repositories.role_repository import RoleRepository
 
 ROLE_PERMISSIONS = {
     "Super Admin": ["*"],

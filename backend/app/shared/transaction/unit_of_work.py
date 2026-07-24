@@ -34,7 +34,7 @@ class UnitOfWork:
     # Context Manager
     # ---------------------------------
 
-    def __enter__(self) -> "UnitOfWork":
+    def __enter__(self) -> UnitOfWork:
 
         return self
 

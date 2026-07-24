@@ -1,21 +1,16 @@
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
-
-from app.dependencies.oauth2 import oauth2_scheme
-
 from app.core.security import decode_access_token
-
-from app.repositories.user_repository import UserRepository
-
+from app.db.session import get_db
+from app.dependencies.oauth2 import oauth2_scheme
 from app.exceptions.auth import (
     InvalidTokenException,
 )
-
 from app.exceptions.users import (
     UserNotFoundException,
 )
+from app.repositories.user_repository import UserRepository
 
 
 def get_current_user(

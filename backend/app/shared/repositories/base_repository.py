@@ -26,9 +26,11 @@ class BaseRepository(Generic[T]):
         object_id: str,
     ) -> T | None:
 
-        return self.db.query(self.model).filter(
-            cast(Any, self.model).id == object_id
-        ).first()
+        return (
+            self.db.query(self.model)
+            .filter(cast(Any, self.model).id == object_id)
+            .first()
+        )
 
     # -------------------------
     # Find One

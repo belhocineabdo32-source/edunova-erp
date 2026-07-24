@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.services.base_service import BaseService
+from app.exceptions.subjects import (
+    SubjectAlreadyExistsException,
+    SubjectNotFoundException,
+)
 from app.models.subject import Subject
 from app.repositories.subject_repository import SubjectRepository
 from app.schemas.subject import (
     SubjectCreate,
     SubjectUpdate,
 )
-from app.exceptions.subjects import (
-    SubjectAlreadyExistsException,
-    SubjectNotFoundException,
-)
+from app.services.base_service import BaseService
 
 
 class SubjectService(BaseService):

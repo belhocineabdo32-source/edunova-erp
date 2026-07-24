@@ -1,27 +1,22 @@
 from sqlalchemy.orm import Session
 
-from app.models.class_model import Class
-
-from app.repositories.class_repository import ClassRepository
-from app.repositories.program_repository import ProgramRepository
-from app.repositories.academic_year_repository import AcademicYearRepository
-
-from app.schemas.class_schema import (
-    ClassCreate,
-    ClassUpdate,
+from app.exceptions.academic_years import (
+    AcademicYearNotFoundException,
 )
-
 from app.exceptions.classes import (
-    ClassNotFoundException,
     ClassAlreadyExistsException,
+    ClassNotFoundException,
 )
-
 from app.exceptions.programs import (
     ProgramNotFoundException,
 )
-
-from app.exceptions.academic_years import (
-    AcademicYearNotFoundException,
+from app.models.class_model import Class
+from app.repositories.academic_year_repository import AcademicYearRepository
+from app.repositories.class_repository import ClassRepository
+from app.repositories.program_repository import ProgramRepository
+from app.schemas.class_schema import (
+    ClassCreate,
+    ClassUpdate,
 )
 
 

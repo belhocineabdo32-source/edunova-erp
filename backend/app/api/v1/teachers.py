@@ -2,16 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-
 from app.schemas.teacher import (
     TeacherCreate,
-    TeacherUpdate,
-    TeacherResponse,
     TeacherListResponse,
+    TeacherResponse,
+    TeacherUpdate,
 )
-
 from app.services.teacher_service import TeacherService
-
 
 router = APIRouter(
     prefix="/teachers",

@@ -9,7 +9,6 @@ from app.core.security import (
     create_refresh_token,
     verify_password,
 )
-
 from app.exceptions.auth import InvalidCredentialsException
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import TokenResponse

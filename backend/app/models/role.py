@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
-import uuid
 
 from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -37,12 +37,12 @@ class Role(Base):
         default=datetime.utcnow,
     )
 
-    users: Mapped[list["UserRole"]] = relationship(
+    users: Mapped[list[UserRole]] = relationship(
         back_populates="role",
         cascade="all, delete-orphan",
     )
 
-    permissions: Mapped[list["RolePermission"]] = relationship(
+    permissions: Mapped[list[RolePermission]] = relationship(
         back_populates="role",
         cascade="all, delete-orphan",
     )

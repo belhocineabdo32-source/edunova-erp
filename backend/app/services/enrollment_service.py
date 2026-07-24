@@ -14,8 +14,8 @@ from app.exceptions.enrollments import (
 from app.exceptions.groups import GroupNotFoundException
 from app.exceptions.levels import LevelNotFoundException
 from app.exceptions.programs import ProgramNotFoundException
-from app.exceptions.subjects import SubjectNotFoundException
 from app.exceptions.students import StudentNotFoundException
+from app.exceptions.subjects import SubjectNotFoundException
 from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.enrollment_group_assignment import EnrollmentGroupAssignment
 from app.models.group import GroupStatus

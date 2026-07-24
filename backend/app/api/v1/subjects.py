@@ -2,17 +2,13 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-
 from app.dependencies.auth import get_current_user
-
 from app.models.user import User
-
 from app.schemas.subject import (
     SubjectCreate,
-    SubjectUpdate,
     SubjectResponse,
+    SubjectUpdate,
 )
-
 from app.services.subject_service import SubjectService
 
 router = APIRouter(
@@ -130,5 +126,3 @@ def delete_subject(
         subject_id=subject_id,
         school_id=current_user.school_id,
     )
-
-    return None

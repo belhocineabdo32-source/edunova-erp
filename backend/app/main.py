@@ -1,25 +1,23 @@
 from fastapi import FastAPI
 
-from app.core.config import settings
-
-from app.db import base as _db_base  # noqa: F401
-from app.handlers import register_exception_handlers
-from app.api.v1.auth import router as auth_router
-from app.api.v1.students import router as students_router
-from app.api.v1.teachers import router as teachers_router
 from app.api.v1.academic_years import router as academic_years_router
-from app.api.v1.programs import (
-    router as programs_router,
-)
+from app.api.v1.attendance import router as attendance_router
+from app.api.v1.auth import router as auth_router
+from app.api.v1.billing import router as billing_router
 from app.api.v1.classes import (
     router as classes_router,
 )
-from app.api.v1.levels import router as levels_router
-from app.api.v1.groups import router as groups_router
 from app.api.v1.enrollments import router as enrollments_router
-from app.api.v1.attendance import router as attendance_router
-from app.api.v1.billing import router as billing_router
-
+from app.api.v1.groups import router as groups_router
+from app.api.v1.levels import router as levels_router
+from app.api.v1.programs import (
+    router as programs_router,
+)
+from app.api.v1.students import router as students_router
+from app.api.v1.teachers import router as teachers_router
+from app.core.config import settings
+from app.db import base as _db_base  # noqa: F401
+from app.handlers import register_exception_handlers
 
 app: FastAPI = FastAPI(
     title=settings.APP_NAME,

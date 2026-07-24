@@ -2,7 +2,6 @@ from app.db.session import SessionLocal
 from app.models.permission import Permission
 from app.repositories.permission_repository import PermissionRepository
 
-
 PERMISSIONS = [
     # Users
     ("users.view", "View users"),
