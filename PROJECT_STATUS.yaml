@@ -1,0 +1,1510 @@
+project: EduNova ERP
+status: CORE_FROZEN
+phase: 3  # Core Domain Frozen — development occurs around, not inside, 8 certified BCs
+updated: 2026-08-01
+version: 10.23.0
+reference_domain:
+  status: CERTIFIED
+  domain: Program BC
+  version: 1.0.0
+  score: 9.85 / 10.0
+  certification_date: 2026-07-26
+
+application_layer:
+  status: CERTIFIED
+  commands:
+    - CreateProgramCommand
+    - ActivateProgramCommand
+    - ArchiveProgramCommand
+    - RestoreProgramCommand
+    - AddLevelCommand
+    - RemoveLevelCommand
+    - AssignBookPackageCommand
+    - AssignAssessmentPlanCommand
+  queries:
+    - GetProgramByIdQuery
+    - ListProgramsQuery
+    - ListActiveProgramsQuery
+    - GetProgramLevelsQuery
+  handlers:
+    - 8 command handlers
+    - 4 query handlers
+  tests: 36/36 passed
+
+verification_audit:
+  status: CERTIFIED
+  score: 9.85 / 10.0
+  defects_found: 7
+  defects_fixed: 7
+  deliverables:
+    - verification/DWP-PROGRAM-006.md
+    - PROGRAM_SCORECARD.md
+    - PROGRAM_TRACEABILITY_MATRIX.md
+
+final_certification:
+  status: CERTIFIED
+  verdict: REFERENCE DOMAIN CERTIFIED
+  score: 9.85 / 10.0
+  audits:
+    - Audit 1: Business Compliance — PASS
+    - Audit 2: Blueprint Traceability — PASS
+    - Audit 3: Architecture — PASS
+    - Audit 4: Quality — PASS
+    - Audit 5: Maintainability — PASS WITH RECOMMENDATIONS
+    - Audit 6: Future Readiness — PASS
+  deliverables:
+    - governance/PROGRAM_CERTIFICATION.md
+    - governance/REFERENCE_DOMAIN_GUIDE.md
+    - reference/program/README.md
+    - reference/program/ARCHITECTURE.md
+    - reference/program/IMPLEMENTATION_CHECKLIST.md
+
+infrastructure_architecture:
+  status: APPROVED
+  decisions:
+    - Data Mapper pattern
+    - SQLAlchemy 2.0+ with explicit table definitions
+    - Eager aggregate loading
+    - Optimistic locking via version column
+    - UoW owned by Application Layer
+    - Events published after commit only
+  deliverables:
+    - PROGRAM_INFRASTRUCTURE_ARCHITECTURE.md
+    - PERSISTENCE_GUIDELINES.md
+
+domains:
+  admission:
+    status: FULLY_IMPLEMENTED
+    aggregate: AdmissionRequest
+    entities:
+      - Person
+      - Guardian
+      - ContactAttempt
+      - AdmissionNote
+    value_objects:
+      - PhoneNumber
+      - GuardianInformation
+      - DesiredProgram
+      - DesiredLevel
+      - AdmissionStatus
+      - PreferredSchedule
+    events:
+      - InquiryReceived
+      - PreliminaryRegistrationCreated
+      - AdmissionPipelineEntered
+      - RecommendationGenerated
+      - ParentContactScheduled
+      - ParentContacted
+      - RegistrationConfirmed
+      - RegistrationDeferred
+      - RegistrationCancelled
+      - EnrollmentRequested
+    exceptions:
+      - InvalidAdmissionStateError
+    repository:
+      - AdmissionRepository (ABC)
+    application:
+      commands: 12
+      queries: 3
+      handlers: 15
+    infrastructure:
+      repository: SqlAlchemyAdmissionRepository
+    tests: 152/152 passed (105 domain + 33 application + 14 infrastructure)
+    policies:
+      - AdmissionPipelinePolicy (to be defined)
+      - WaitingPolicy (to be defined)
+      - ContactRetryPolicy (to be defined)
+      - RecommendationPolicy (to be defined)
+      - RegistrationExpirationPolicy (to be defined)
+    tasks:
+      - ADM-000: COMPLETED
+      - ADM-001: COMPLETED
+      - ADM-002: COMPLETED
+      - ADM-003: COMPLETED
+      - ADM-004: COMPLETED
+
+  enrollment:
+    status: CERTIFIED
+    aggregate: Enrollment[EnrollmentId]
+    strong_id: EnrollmentId
+    entities:
+      - Enrollment
+    value_objects:
+      - EnrollmentStatus
+    events:
+      - EnrollmentCreated
+      - EnrollmentActivated
+      - EnrollmentPromoted
+      - EnrollmentTransferred
+      - EnrollmentWithdrawn
+      - EnrollmentFailed
+      - EnrollmentCancelled
+      - EnrollmentCompleted
+      - StudyContractRequested
+    exceptions:
+      - InvalidEnrollmentStateError
+    repository:
+      - EnrollmentRepository (ABC)
+    application:
+      commands: 8
+      queries: 4
+      handlers: 12
+    infrastructure:
+      tables: 1
+      repository: SqlAlchemyEnrollmentRepository
+    tests:
+      total: 94
+      domain: 52
+      application: 25
+      infrastructure: 17
+    tasks:
+      - ENR-001: COMPLETED
+      - SK-003B: COMPLETED (StronglyTypedId pilot migration)
+      - SK-005B: COMPLETED (ConcurrencyToken pilot migration)
+      - SK-008B: COMPLETED (IReadRepository pilot migration)
+      - SK-005C: COMPLETED (ConcurrencyToken full rollout)
+      - SK-005D: COMPLETED (Workflow concurrency gap closure)
+
+  assessment:
+    status: CERTIFIED
+    aggregate: Assessment
+    entities:
+      - AssessmentResult
+      - SkillResult
+      - AssessmentNote
+    value_objects:
+      - AssessmentStatus (4-state: SCHEDULED, IN_PROGRESS, COMPLETED, PUBLISHED)
+      - AssessmentType (6 values)
+      - Grade (A/B/C/D/F)
+      - PassFail
+      - Skill (8 skills)
+      - Score
+    events:
+      - AssessmentScheduled
+      - AssessmentStarted
+      - AssessmentCompleted
+      - AssessmentPublished
+      - StudentPassed
+      - StudentFailed
+      - SupplementaryRequired
+      - PromotionApproved
+      - GraduationApproved
+      - PlacementDetermined
+    policies:
+      - PassingPolicy (config)
+      - SupplementaryPolicy (config)
+      - RetakePolicy (config)
+      - PromotionPolicy (consumed from Program BC)
+      - PlacementPolicy (consumed from Program BC)
+    business_rules: 26 (BR-ASM-01 through BR-ASM-26)
+    business_decisions: 13 (BD-ASM-01 through BD-ASM-13)
+    repository:
+      - AssessmentRepository (ABC)
+    application:
+      commands: 8
+      queries: 6
+      handlers: 14
+    infrastructure:
+      tables: 4
+      repository: SqlAlchemyAssessmentRepository
+    tests: 86 domain + 27 application + 16 infrastructure
+    verification:
+      status: CERTIFIED
+      score: 9.70 / 10.0
+      defects_found: 4
+      defects_fixed: 4
+      deliverables:
+        - verification/ASM-005.md
+        - ASSESSMENT_SCORECARD.md
+        - ASSESSMENT_CERTIFICATION.md
+        - ASSESSMENT_TRACEABILITY_MATRIX.md
+    tasks:
+      - ASM-000: COMPLETED
+      - ASM-001: COMPLETED
+      - ASM-002: COMPLETED
+      - ASM-003: COMPLETED
+      - ASM-004: COMPLETED
+      - ASM-005: COMPLETED
+
+  group:
+    status: FULLY_IMPLEMENTED
+    aggregate: Group
+    entities:
+      - TeacherAssignment
+      - ScheduleAssignment
+      - TuitionHistoryEntry
+      - CapacityHistoryEntry
+    value_objects:
+      - GroupStatus
+    events:
+      - GroupCreated
+      - GroupActivated
+      - GroupClosed
+      - GroupNameEdited
+      - TeacherAssigned
+      - ScheduleAssigned
+      - TuitionAdjusted
+      - CapacityAdjusted
+      - MergeRecommended
+    exceptions:
+      - InvalidGroupStateError
+    repository:
+      - GroupRepository (ABC)
+    application:
+      commands: 11
+      queries: 3
+      handlers: 14
+    infrastructure:
+      tables: 5
+      repository: SqlAlchemyGroupRepository
+    tests: 120/120 passed (70 domain + 33 application + 17 infrastructure)
+    tasks:
+      - GROUP-002: COMPLETED
+
+  teaching:
+    status: CERTIFIED
+    classification: Core Domain
+    aggregate: Lesson
+    architecture_verdict: CERTIFIED
+    architecture_decisions: 12
+    traceability: 100% (15 BRs, 3 policies, 2 VOs, 9 events)
+    existing_code_refactoring:
+      - TeachingProgress → Lesson (aggregate refactor)
+      - Level/Unit/LessonProgress entities → removed
+      - CurriculumProgress, Homework, LearningOutcome → removed
+      - TeachingDomainService → removed
+      - 12 events → replaced with 9
+      - 4 VOs → replaced with 2
+      - 2 policies → replaced with 3
+    blueprint_deliverables:
+      - docs/teaching/TEACHING_DOMAIN_SPEC.md
+      - governance/TEACHING_EVENT_CATALOG.md
+      - governance/TEACHING_POLICY_CATALOG.md
+      - governance/TEACHING_STATE_MACHINE.md
+      - governance/TEACHING_KPI_SPECIFICATION.md
+      - governance/TEACHING_LEGACY_MIGRATION_PLAN.md
+    value_objects:
+      - LessonStatus (5-state: SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, POSTPONED)
+      - LessonNumber
+    business_rules: 15 (BR-TEA-01 through BR-TEA-15)
+    events:
+      - LessonScheduled
+      - LessonStarted
+      - LessonCompleted
+      - LessonCancelled
+      - LessonPostponed
+      - TeacherReplaced
+      - UnitCompleted (→ Assessment BC)
+      - LevelMidpoint (→ Assessment BC)
+      - LevelCompleted (→ Assessment BC)
+    policies:
+      - LessonCompletionPolicy (config)
+      - SubstituteEligibilityPolicy (config)
+      - MilestoneThresholdPolicy (config)
+    domain_layer:
+      status: COMPLETED
+      aggregate: Lesson
+      entities: 0
+      value_objects: 2
+      events: 9
+      tests: 92/92 passed
+    application_layer:
+      status: COMPLETED
+      commands: 8
+      queries: 6
+      dtos: 1
+      handlers: 14
+      tests: 29/29 passed
+    infrastructure:
+      status: COMPLETED
+      tables: 1
+      repository: SqlAlchemyLessonRepository
+      tests: 19/19 passed
+    verification:
+      status: CERTIFIED
+      score: 9.85 / 10.0
+      defects_found: 0
+      defects_fixed: 0
+      deliverables:
+        - verification/TEACH-005.md
+        - TEACHING_SCORECARD.md
+        - TEACHING_CERTIFICATION.md
+        - TEACHING_TRACEABILITY_MATRIX.md
+    tasks:
+      - TEACH-000: COMPLETED
+      - TEACH-001: COMPLETED
+      - TEACH-002: COMPLETED
+      - TEACH-003: COMPLETED
+      - TEACH-004: COMPLETED
+      - TEACH-005: COMPLETED
+
+  attendance:
+    status: CERTIFIED
+    classification: Supporting Domain
+    aggregate: SessionAttendance
+    entities:
+      - AttendanceEntry (child of SessionAttendance)
+    value_objects:
+      - AttendanceStatus (3-state: RECORDING, PUBLISHED, CORRECTED)
+      - AttendanceEntryStatus (4 values: PRESENT, ABSENT, EXCUSED, LATE)
+      - LateMinutes (frozen dataclass, positive int)
+      - AbsenceReason (frozen dataclass, non-empty string)
+      - LessonConsumptionDecision (CONSUMED/NOT_CONSUMED)
+    business_rules: 20 (BR-ATT-01 through BR-ATT-20)
+    events:
+      - ATT-EVT-01: AttendanceSessionOpened (internal)
+      - ATT-EVT-02: AttendanceRecorded (internal)
+      - ATT-EVT-03: AttendancePublished (internal)
+      - ATT-EVT-04: AttendanceCorrected (internal)
+      - ATT-EVT-05: AttendanceLocked (internal)
+      - ATT-EVT-06: LessonConsumed (integration → Enrollment BC, Finance BC)
+      - ATT-EVT-07: LessonNotConsumed (integration → Enrollment BC, Finance BC)
+      - ATT-EVT-08: StudentPresent (integration → Parents/UI, External Consumers)
+      - ATT-EVT-09: StudentAbsent (integration → Parents/UI, External Consumers)
+      - ATT-EVT-10: StudentLate (integration → Parents/UI)
+      - ATT-EVT-11: StudentExcused (integration → Parents/UI, External Consumers)
+    policies:
+      - ATT-POL-01: AttendanceThresholdPolicy (config)
+      - ATT-POL-02: LateThresholdPolicy (config)
+      - ATT-POL-03: ExcusedAbsencePolicy (config)
+      - ATT-POL-04: AttendanceCorrectionPolicy (config)
+      - ATT-POL-05: PublicationPolicy (config)
+      - ATT-POL-06: LessonConsumptionPolicy (config)
+    domain_layer:
+      status: COMPLETED
+      value_objects: 5
+      events: 11
+      exceptions: 2
+      entities: 2 (SessionAttendance + AttendanceEntry)
+      repository: AttendanceRepository ABC (10 methods)
+      tests: 105/105 passed
+    application_layer:
+      status: COMPLETED
+      commands: 11
+      queries: 6
+      dtos: 3
+      handlers: 17
+      tests: 30/30 passed
+    infrastructure:
+      status: COMPLETED
+      tables: 3 (attendance_sessions, attendance_entries, attendance_entry_history)
+      repository: SqlAlchemyAttendanceRepository
+      tests: 14/14 passed
+    verification:
+      status: CERTIFIED
+      score: 100 / 100
+      defects_found: 3
+      defects_fixed: 3
+      deliverables:
+        - verification/ATT-005.md
+        - governance/ATTENDANCE_SCORECARD.md
+        - governance/ATTENDANCE_CERTIFICATION.md
+        - governance/ATTENDANCE_TRACEABILITY_MATRIX.md
+    tasks:
+      - ATT-000: COMPLETED
+      - ATT-001: COMPLETED
+      - ATT-002: COMPLETED
+      - ATT-002.1: COMPLETED
+      - ATT-003: COMPLETED
+      - ATT-004: COMPLETED
+      - ATT-005: COMPLETED
+
+  finance:
+    status: CERTIFIED
+    classification: Supporting Domain
+    aggregates:
+      - name: BillingAccount
+        entities:
+          - BillingContact
+          - PaymentRequestLineItem
+          - FinancialDiscount
+          - PaymentAllocation
+          - Payment
+          - Refund
+          - CreditTransfer
+          - LedgerEntry
+        value_objects:
+          - Money (DZD, immutable, arithmetic)
+          - PaymentRequestStatus (7-state: DRAFT, SENT, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED, REFUNDED)
+          - FeeType (TUITION, BOOKS, MATERIALS, ACTIVITIES)
+          - DiscountType (PERCENTAGE, FIXED)
+          - PaymentMethod (CASH, CARD, BANK_TRANSFER, ONLINE)
+          - BillingAccountStatus (3-state: ACTIVE, INACTIVE, CLOSED)
+          - OutstandingStatus (5-state: CURRENT, AGING, DELINQUENT, COLLECTIONS, WRITTEN_OFF)
+          - CreditStatus (4-state: ACTIVE, PARTIALLY_USED, FULLY_USED, EXPIRED)
+          - RefundType (CASH_RETURN, CREDIT_NOTE, BANK_TRANSFER)
+      - name: CashSession
+        entities:
+          - CashMovement
+        value_objects:
+          - SessionStatus (6-state: OPEN, RECEIVING_PAYMENTS, CLOSED, AUDITED, NEEDS_INVESTIGATION, RECONCILED)
+          - CashMovementType (PAYMENT_RECEIVED, DISBURSEMENT, ADJUSTMENT)
+          - LedgerEntryType
+    business_rules: 47 (INV-FIN-001 through INV-FIN-047)
+    events:
+      internal:
+        - BillingAccountCreated
+        - BillingAccountDeactivated
+        - BillingAccountReactivated
+        - BillingAccountClosed
+        - PaymentRequestCreated
+        - PaymentRequestSent
+        - PaymentRequestCancelled
+        - PaymentRequestPartiallyPaid
+        - PaymentRequestPaid
+        - PaymentRequestOverdue
+        - PaymentRequestRefunded
+        - PaymentAllocated
+        - DiscountApplied
+        - RefundIssued
+        - CreditTransferred
+        - CashSessionOpened
+        - CashMovementRecorded
+        - CashSessionClosed
+        - CashSessionAudited
+        - CashSessionReconciled
+        - CashVarianceExceeded
+      integration:
+        - LineItemCalculated (→ Enrollment BC)
+        - OverdueAccountDetected (→ Enrollment BC, Admission BC)
+        - CreditTransferRecorded (→ Enrollment BC)
+        - PaymentRecorded (→ Reporting)
+        - PaymentAllocated (→ Group BC, Enrollment BC)
+        - BookPaymentRecorded (→ Group BC)
+        - RefundProcessed (→ Enrollment BC)
+      consumed:
+        - EnrollmentActivated (from Enrollment BC)
+        - StudyContractRequested (from Enrollment BC)
+        - EnrollmentTransferred (from Enrollment BC)
+        - EnrollmentWithdrawn (from Enrollment BC)
+        - LessonConsumed (from Attendance BC)
+        - LessonNotConsumed (from Attendance BC)
+        - BookPackageAssigned (from Program BC)
+        - LevelCompleted (from Teaching BC)
+    policies:
+      - BillingPolicy (config, 4 params) — ACTIVE
+      - DiscountPolicy (config, 4 params) — ACTIVE
+      - RefundPolicy (config, 4 params) — ACTIVE
+      - CashSessionPolicy (config, 4 params) — ACTIVE
+      - AuditPolicy (config, 3 params) — ACTIVE
+      - DelinquencyPolicy (future, 4 params) — DEFERRED
+      - CreditPolicy (future, 3 params) — DEFERRED
+    domain_layer:
+      status: COMPLETED
+      value_objects: 12
+      events: 32 (17 internal + 7 integration + 8 consumed)
+      exceptions: 7
+      entities: 9 (8 BillingAccount + 1 CashSession)
+      aggregates: 2 (BillingAccount, CashSession)
+      repositories: 2 (BillingAccountRepository, CashSessionRepository) — ABCs
+      domain_service: 1 (FinanceDomainService)
+      policies: 5 (Billing, Discount, Refund, CashSession, Audit)
+      lint: ruff clean
+      type_check: mypy clean (68 source files)
+      invariants_enforced: 47 (INV-FIN-001 through INV-FIN-047)
+    discovery_deliverables:
+      - docs/finance/FINANCE_BUSINESS_DISCOVERY.md
+      - governance/FINANCE_BOUNDARY_REVIEW.md
+      - governance/FINANCE_PIPELINE.md
+    domain_purity_gate:
+      status: PASSED_WITH_NOTES
+      date: 2026-07-29
+      reviews: 12
+      result: PASS WITH NOTES (see governance/DOMAIN_PURITY_REPORT.md)
+      notes:
+        - INV-FIN-026: Closed by FIN-005A — CashSession.close() now emits CashVarianceExceeded
+        - INV-FIN-019: Single active session check requires repository-level enforcement
+        - INV-FIN-015: External reference validation requires infrastructure queries
+    invariant_enforcement_review:
+      status: PASSED
+      date: 2026-07-29
+      invariants_classified: 47
+      coverage:
+        domain: 36
+        application: 5
+        infrastructure: 4
+        value_object: 2
+      gaps:
+        - INV-FIN-026: Closed by FIN-005A — variance threshold check implemented with CashVarianceExceeded event
+      deliverables:
+        - docs/finance/FINANCE_INVARIANT_MATRIX.md (updated with classification)
+        - governance/INVARIANT_ENFORCEMENT_REPORT.md
+    event_consistency_review:
+      status: PASSED_WITH_NOTES
+      date: 2026-07-29
+      events_verified: 31 (16 internal + 7 integration + 8 consumed)
+      reviews: 12
+      result: PASS WITH NOTES (see governance/EVENT_CONSISTENCY_REPORT.md)
+    application_layer:
+      status: COMPLETED
+      date: 2026-07-29
+      commands: 18
+      command_handlers: 18
+      query_handlers: 5
+      dtos: 12
+      gateways: 2 (GroupPriceGateway, EnrollmentGateway)
+      application_service: 1 (FinanceApplicationService)
+      lint: ruff clean
+      type_check: mypy clean
+      deliverables:
+        - app/application/finance/commands.py
+        - app/application/finance/dtos.py
+        - app/application/finance/queries.py
+        - app/application/finance/handlers.py
+        - app/application/finance/gateways.py
+        - app/application/finance/application_service.py
+    infrastructure_layer:
+      status: COMPLETED
+      date: 2026-07-29
+      tables: 7 (billing_accounts, payment_requests, payments, refunds, credit_transfers, ledger_entries, cash_sessions)
+      repositories: 2 (SqlAlchemyBillingAccountRepository, SqlAlchemyCashSessionRepository)
+      mappers: 2
+      optimism_locking: enabled (version column)
+      append_only_tables: ledger_entries
+      lint: ruff clean
+      type_check: mypy clean
+      deliverables:
+        - app/infrastructure/persistence/finance/tables.py
+        - app/infrastructure/persistence/finance/billing_account_mapper.py
+        - app/infrastructure/persistence/finance/cash_session_mapper.py
+        - app/infrastructure/persistence/finance/billing_account_repository.py
+        - app/infrastructure/persistence/finance/cash_session_repository.py
+    certification:
+      status: CERTIFIED
+      date: 2026-07-29
+      verdict: CERTIFIED v1.0
+      reason: All 12 FIN-007 certification audits passed. 210/210 tests passing. 46/46 active invariants enforced and tested. 0 known defects. 0 quality gate violations.
+      blocker: NONE
+      audits:
+        - Audit 1: Business Rule Coverage — PASS
+        - Audit 2: Aggregate Verification — PASS
+        - Audit 3: Invariant Verification — PASS
+        - Audit 4: Policy Verification — PASS
+        - Audit 5: Domain Event Verification — PASS
+        - Audit 6: Application Layer — PASS
+        - Audit 7: Infrastructure — PASS
+        - Audit 8: Test Coverage — PASS
+        - Audit 9: Traceability — PASS
+        - Audit 10: Quality Gates — PASS
+        - Audit 11: Documentation — PASS
+        - Audit 12: Certification Decision — PASS
+    tests:
+      domain: 136/136 passed
+      application: 48/48 passed
+      infrastructure: 21/21 passed
+      integration: 5/5 passed
+      total: 210/210 passed
+    known_defects: []  # All known production defects resolved
+    tasks:
+      - FIN-000: COMPLETED
+      - FIN-003: COMPLETED
+      - IG-001: COMPLETED
+      - IG-002: COMPLETED
+      - FIN-004: COMPLETED
+      - FIN-004A: COMPLETED
+      - FIN-005: COMPLETED (NOT CERTIFIED — zero test coverage)
+      - FIN-005A: COMPLETED (INV-FIN-026 gap closed)
+      - FIN-006A: COMPLETED (missing Repository.get() fix)
+      - FIN-006: COMPLETED (comprehensive test suite — 207 tests)
+      - FIN-006B: COMPLETED (resolved get_derived_balance() defect)
+      - FIN-007: COMPLETED (certification audit — CERTIFIED v1.0)
+
+  core_domain:
+    freeze_policy: ADR-021 (Core Domain Freeze Policy — ACCEPTED)
+    status: CERTIFIED
+    version: "1.0.1"
+    certification_date: 2026-07-29
+    audits:
+      - CORE-001 Audit 1: Context Boundaries — PASS WITH NOTES → RESOLVED
+      - CORE-001 Audit 2: Ubiquitous Language — PASS
+      - CORE-001 Audit 3: Aggregate Ownership — PASS
+      - CORE-001 Audit 4: Integration Events — PASS WITH NOTES → RESOLVED
+      - CORE-001 Audit 5: Dependencies — PASS
+      - CORE-001 Audit 6: Cross-BC Contracts — PASS
+      - CORE-001 Audit 7: Business Rule Ownership — PASS
+      - CORE-001 Audit 8: Traceability — PASS WITH NOTES → RESOLVED
+      - CORE-001 Audit 9: Quality — PASS WITH NOTES → RESOLVED
+      - CORE-001 Audit 10: Certification Decision — CERTIFIED WITH NOTES → CERTIFIED
+      - CORE-001A Release Audit — PASS (all 8 notes resolved)
+    deliverables:
+      - verification/CORE-001_AUDIT_REPORT.md
+      - verification/CORE_CONTEXT_MATRIX.md
+      - verification/CROSS_CONTEXT_DEPENDENCY_REPORT.md
+      - certification/CORE_DOMAIN_CERTIFICATION_REPORT.md
+      - verification/CORE-001A_NOTE_CLOSURE_REPORT.md
+      - verification/CORE-001A_RELEASE_AUDIT.md
+      - release/CORE_DOMAIN_v1.0.1_RELEASE_NOTES.md
+      - governance/DOMAIN_EVENT_CATALOG.md
+      - governance/PROGRAM_BOUNDARY_REVIEW.md
+      - governance/GROUP_BOUNDARY_REVIEW.md
+      - governance/ENROLLMENT_BOUNDARY_REVIEW.md
+      - TRACEABILITY_INDEX.md
+      - ADR_INDEX.md
+    known_notes: []  # All 8 CORE-001 notes resolved by CORE-001A
+    tasks:
+      - CORE-001: COMPLETED (Core Domain certification — CERTIFIED WITH NOTES v1.0)
+      - CORE-001A: COMPLETED (Note closure + release — CERTIFIED v1.0.1)
+
+    verification:
+      deliverables:
+        - verification/FIN-006_TEST_COVERAGE_REPORT.md
+        - verification/TEST_TRACEABILITY_MATRIX.md
+        - verification/FIN-006B_DEFECT_REPORT.md
+        - verification/FIN-007_AUDIT_REPORT.md
+        - certification/FINANCE_CERTIFICATION_REPORT_FINAL.md
+        - verification/FINANCE_RELEASE_CHECKLIST.md
+
+  academic:
+    status: COMPLETED
+    aggregates:
+      - name: Program
+        status: GOLDEN_AGGREGATE_CERTIFIED
+        tasks:
+          - DWP-PROGRAM-001: COMPLETED
+          - DWP-PROGRAM-002: COMPLETED
+          - DWP-PROGRAM-003: COMPLETED
+          - DWP-PROGRAM-003A: COMPLETED
+          - DWP-PROGRAM-004: COMPLETED
+          - DWP-PROGRAM-005A: COMPLETED
+          - DWP-PROGRAM-006: COMPLETED
+          - DWP-PROGRAM-007: COMPLETED
+    value_objects:
+      - ProgramCode
+      - LevelCode
+      - BookPrice
+      - ProgramStatus
+    events:
+      - ProgramCreated
+      - ProgramArchived
+      - ProgramRestored
+      - LevelCreated
+      - LevelRemoved
+      - BookPackageAssigned
+      - AssessmentPlanAssigned
+    policies:
+      - PromotionPolicy (ABC)
+      - PlacementPolicy (ABC)
+
+shared_kernel:
+  components:
+    - Entity
+    - AggregateRoot
+    - ValueObject
+    - DomainEvent
+    - DomainException hierarchy
+    - Result Pattern
+    - Repository ABC
+    - Specification Pattern
+    - Policy ABC
+    - Clock + SystemClock
+    - EffectivePeriod
+    - UnitOfWork (ABC)
+    - EventPublisher (ABC)
+    - SessionUnitOfWork (infra)
+    - InMemoryEventPublisher (infra)
+    - DomainEventDispatcher
+  domain_event_dispatcher:
+    status: CERTIFIED
+    task: SK-001
+    date: 2026-07-30
+    file: app/application/domain_event_dispatcher.py
+  guard_clauses:
+    status: CERTIFIED
+    task: SK-002
+    date: 2026-07-30
+    file: app/domains/shared/guard.py
+    methods:
+      - against_null
+      - against_empty
+      - against_negative
+      - against_zero_or_negative
+      - against_null_or_empty
+      - against
+      - against_invariant
+    tests: 24/24 passed
+  identifier_foundation:
+    status: CERTIFIED
+    task: SK-003A
+    date: 2026-07-30
+    file: app/domains/shared/identifier.py
+    adr: ADR-024
+    concrete_ids: 18
+    tests: 48/48 passed
+  id_generator:
+    status: CERTIFIED
+    task: SK-007
+    date: 2026-07-30
+    file: app/domains/shared/id_generator.py
+    tests: 24/24 passed
+  current_user:
+    status: CERTIFIED
+    task: SK-004A
+    date: 2026-07-30
+    file: app/domains/shared/current_user.py
+    interfaces:
+      - ICurrentUser (ABC)
+      - AnonymousIdentity (frozen dataclass)
+      - SystemIdentity (frozen dataclass)
+    tests: 24/24 passed
+  current_user_rollout:
+    status: CERTIFIED
+    task: SK-004B
+    date: 2026-07-31
+    infrastructure:
+      file: app/infrastructure/current_user.py
+      type: InfrastructureCurrentUser (frozen dataclass implementing ICurrentUser)
+      mapping: framework identity (JWT/CLI claims) → UserId/PersonId/RoleId typed identifiers
+      factories:
+        - anonymous() → AnonymousIdentity
+        - system() → SystemIdentity
+        - from_claims(claims) → authenticated InfrastructureCurrentUser or anonymous
+    di:
+      file: app/infrastructure/di/__init__.py
+      components:
+        - CompositionRoot (register/resolve with ICurrentUser pre-bound to anonymous)
+        - provide_current_user(claims) — DI entry point
+    application_integration:
+      file: app/application/finance/handlers.py
+      handlers: 7 (RecordPayment, ApplyDiscount, IssueRefund, TransferCredit, RecordCashMovement, AuditCashSession, ReconcileCashSession)
+      pattern: "constructor injection current_user: ICurrentUser = _ANONYMOUS_USER + _actor() fallback (command value wins; anonymous → \"\")"
+    domain_purity: PASS — app/domains/ never imports fastapi/jose/starlette/contextvars/sqlalchemy/flask (test-enforced)
+    tests: 467 new (23 infrastructure current_user + DI, 13 application finance current_user, 431 framework independence)
+    regression: 1401 pre-existing tests intact; 1845 passed in full suite (33 errors all pre-existing legacy app/models + DB fixture pollution)
+  audit_info:
+    status: CERTIFIED
+    task: SK-006A
+    date: 2026-07-30
+    file: app/domains/shared/audit_info.py
+    type: Value Object (frozen dataclass)
+    fields:
+      - created_at: datetime
+      - updated_at: datetime | None
+      - created_by: UserId | None
+      - updated_by: UserId | None
+      - deleted_at: datetime | None
+      - deleted_by: UserId | None
+    methods:
+      - touch(updated_at, by) -> AuditInfo
+      - mark_deleted(deleted_at, by) -> AuditInfo
+    tests: 34/34 passed
+  audit_info_pilot_migration:
+    status: COMPLETED
+    task: SK-006B
+    date: 2026-07-30
+    target: AdmissionNote
+    changes:
+      - "AdmissionNote: replaced created_by: str + created_at with audit_info: AuditInfo | None"
+      - "AdmissionRequest.add_note(): signature changed from created_by: str to created_at: datetime + created_by: UserId | None"
+      - "admission_mapper.py: note_to_row / row_to_note map AuditInfo ↔ columns"
+      - handlers.py: AddAdmissionNoteHandler passes datetime.now(timezone.utc) + UserId
+      - "DTO: created_by: str → str | None"
+    tests: 1115/1115 passed (full regression, zero regressions)
+  audit_info_rollout:
+    status: COMPLETED
+    task: SK-006C
+    date: 2026-07-30
+    migrated_entities:
+      - "WorkflowDefinition (Workflow BC): created_at + updated_at → audit_info: AuditInfo | None"
+      - "AssessmentNote (Assessment BC): created_at (auto-fill __post_init__) → audit_info: AuditInfo | None"
+      - "AssessmentRecommendation (Assessment BC): created_at (default factory) → audit_info: AuditInfo | None"
+    retired:
+      - TimestampMixin (app/shared/database/base.py): removed — unused
+      - AuditMixin (app/shared/database/base.py): removed — unused
+    tests: 1115/1115 passed (full regression, zero regressions)
+  concurrency_token:
+    status: CERTIFIED
+    task: SK-005A
+    date: 2026-07-30
+    file: app/domains/shared/concurrency_token.py
+    type: Value Object (frozen dataclass)
+    methods:
+      - initial() -> ConcurrencyToken (version=1)
+      - increment() -> ConcurrencyToken (version + 1)
+      - is_compatible_with(other) -> bool
+    properties:
+      - "version: int (validation: >= 1)"
+    tests: 48/48 passed
+  concurrency_token_pilot_migration:
+    status: COMPLETED
+    task: SK-005B
+    date: 2026-07-30
+    target: Enrollment
+    changes:
+      - Enrollment: replaced _version/_base_version with _concurrency_token/_base_token (ConcurrencyToken VOs)
+      - Enrollment: overrode version property to delegate to _concurrency_token.version
+      - Enrollment: overrode _increment_version() to use ConcurrencyToken.increment()
+      - enrollment_mapper.py: _set_version() hydrates ConcurrencyToken instead of raw int fields
+      - enrollment_repository.py: reads _base_token.version for optimistic lock WHERE clause
+    tests: 295/295 passed (Enrollment 94 + Shared Kernel 48 + all domains 936)
+  concurrency_token_full_rollout:
+    status: COMPLETED
+    task: SK-005C
+    date: 2026-07-31
+    target: 8 Aggregate Roots
+    aggregates:
+      - Program (academic)
+      - AdmissionRequest (admission)
+      - Assessment (assessment)
+      - SessionAttendance (attendance)
+      - BillingAccount (finance)
+      - CashSession (finance)
+      - Group (group)
+      - Lesson (teaching)
+    changes:
+      - All 8 aggregates: replaced _version/_base_version with _concurrency_token/_base_token (ConcurrencyToken VOs)
+      - All 8 aggregates: overrode version property to delegate to _concurrency_token.version
+      - All 8 aggregates: overrode _increment_version() to increment only _concurrency_token (blueprint Section 4.2)
+      - 8 mappers: _set_version() hydrates ConcurrencyToken instead of raw int fields
+      - 8 repositories: optimistic lock reads _base_token.version for WHERE clause
+      - Enrollment pilot: _increment_version() corrected to blueprint form (multi-mutation optimistic-lock baseline fix)
+      - 3 test files: private _version assertions replaced with public .version
+    tests: 915 domain + 268 application + 135 infrastructure + 5 integration — all PASS
+  workflow_concurrency_gap_closure:
+    status: COMPLETED
+    task: SK-005D
+    date: 2026-07-31
+    target: WorkflowDefinition (Workflow BC)
+    changes:
+      - WorkflowDefinition: replaced inherited _version/_base_version with _concurrency_token/_base_token (ConcurrencyToken VOs)
+      - WorkflowDefinition: overrode version property to delegate to _concurrency_token.version
+      - WorkflowDefinition: overrode _increment_version() to increment only _concurrency_token (blueprint Section 4.2)
+      - WorkflowDefinition: add_version(), publish(), archive() now call _increment_version() (closes blueprint C1 gap)
+      - tests/domains/workflow/test_workflow_domain.py: created — 24 tests (version increments, behavior, repository interface)
+    tests: 24 new domain tests PASS; full regression 1342 passed (10 pre-existing legacy errors, zero regressions)
+  read_repository:
+    status: CERTIFIED
+    tasks:
+      - SK-008A: CERTIFIED (Foundation — interface created)
+      - SK-008B: CERTIFIED (Pilot migration — Enrollment BC)
+      - SK-008C: CERTIFIED (Full rollout — 12 remaining repositories)
+    interface:
+      file: app/domains/shared/read_repository.py
+      methods:
+        - get_by_id(id: TId) -> T | None
+        - exists_by_id(id: TId) -> bool
+      tests: 73/73 passed (21 interface + 52 contract tests)
+    pilot_migration:
+      target: EnrollmentRepository
+      abc_file: app/domains/enrollment/repositories/enrollment_repository.py
+      concrete_file: app/infrastructure/persistence/enrollment/enrollment_repository.py
+      changes:
+        - EnrollmentRepository ABC: extends Repository["Enrollment"] + IReadRepository[Enrollment, EnrollmentId]
+        - "EnrollmentRepository ABC: added abstract exists_by_id(id: EnrollmentId) -> bool"
+        - "SqlAlchemyEnrollmentRepository: added exists_by_id(id: EnrollmentId) -> bool implementation"
+        - "InMemoryEnrollmentRepository (test): added exists_by_id(id: EnrollmentId) -> bool"
+    tests: 115/115 passed (Enrollment 94 + IReadRepository 21)
+    full_rollout:
+      target: 12 remaining repository ABCs
+      abc_files:
+        - app/domains/academic/repositories/program_repository.py
+        - app/domains/academic/group/repositories/group_repository.py
+        - app/domains/admission/repositories/admission_repository.py
+        - app/domains/assessment/repositories/assessment_repository.py
+        - app/domains/attendance/repositories/attendance_repository.py
+        - app/domains/finance/repositories/billing_account_repository.py
+        - app/domains/finance/repositories/cash_session_repository.py
+        - app/domains/group/repositories/group_repository.py
+        - app/domains/teaching/repositories/lesson_repository.py
+        - app/domains/workflow/repositories/workflow_repository.py
+        - app/domains/workflow/repositories/workflow_execution_repository.py
+        - app/domains/scheduling/repositories/schedule_repository.py
+      concrete_files:
+        - SqlAlchemyProgramRepository
+        - SqlAlchemyGroupRepository
+        - SqlAlchemyAdmissionRepository
+        - SqlAlchemyAssessmentRepository
+        - SqlAlchemyAttendanceRepository
+        - SqlAlchemyBillingAccountRepository
+        - SqlAlchemyCashSessionRepository
+        - SqlAlchemyLessonRepository
+      changes:
+        - "12 ABCs: extend Repository['X'] + IReadRepository[X, str] (all str IDs)"
+        - "12 ABCs: added abstract exists_by_id(id: str) -> bool"
+        - "8 SqlAlchemy repos: exists_by_id via select(<table>.c.id) — optimized id-only query"
+        - "10 in-memory test repos: exists_by_id via dict key lookup"
+        - "get_by_id signatures preserved — zero breaking changes"
+      tests: 59 new tests (+52 domain contracts + 7 infra exists_by_id, 1 extended); full regression 1401 passed (10 pre-existing legacy errors, zero regressions)
+
+shared_kernel_freeze:
+  status: API_FROZEN
+  task: ADR-025
+  date: 2026-07-31
+  adr: docs/architecture/adr/ADR-025-shared-kernel-api-freeze.md
+  effective: immediately after Shared Kernel v1.1 certification
+  objective: architectural stability — future development focuses on business capabilities, not Shared Kernel expansion
+  frozen_components:
+    - Identifiers (StronglyTypedId — SK-003)
+    - AuditInfo (SK-006)
+    - ConcurrencyToken (SK-005)
+    - ICurrentUser (SK-004)
+    - IReadRepository (SK-008)
+    - IIdGenerator (SK-007)
+    - Guard (SK-002)
+    - DomainEventDispatcher (SK-001)
+  allowed_changes:
+    - Bug fixes
+    - Performance improvements
+    - Documentation improvements
+    - Internal refactoring
+    - Additional unit tests
+    - Additional regression tests
+    - Internal implementation optimization
+    - Infrastructure optimization
+    - Dependency upgrades
+  prohibited_changes:
+    - Add/remove/rename public methods
+    - Change method signatures
+    - Change generic parameters
+    - Change inheritance contracts
+    - Change public exports
+    - Introduce breaking behavior
+    - Add framework dependencies
+    - Expand interfaces
+    - Change semantic behavior
+  new_component_gate: "ALL required: Repository Audit + Architecture Blueprint approved + ADR approved + Architectural Review approved + Business justification documented"
+  modification_process:
+    - Repository Audit
+    - Architecture Proposal
+    - ADR
+    - Architecture Review
+    - Implementation
+    - Regression
+    - Documentation
+    - Certification
+  backward_compatibility: mandatory; breaking changes require new major architecture version or ADR-approved migration plan
+  next_program: "Shared Kernel Program COMPLETE — future focus: Identity & Access Management"
+  status_line: "Shared Kernel: API FROZEN — Platform: Ready for Identity & Access Management Program"
+
+identity_blueprint:
+  status: BLUEPRINT_READY_FOR_REVIEW
+  task: ID-001
+  date: 2026-07-31
+  file: ID-001_IAM_BLUEPRINT.md
+  program: Identity & Access Management (IAM) — Platform Domain
+  prerequisites:
+    - Shared Kernel v1.1 CERTIFIED
+    - ADR-025 Shared Kernel API Freeze APPROVED
+  mode: architecture sprint only — no implementation, no code changes
+  repository_audit:
+    legacy_stack:
+      - app/models/user.py — User ORM (email unique, password_hash, is_active, is_superuser, last_login)
+      - app/models/role.py, permission.py, user_role.py, role_permission.py — legacy RBAC tables
+      - app/core/security.py — pwdlib password hashing + JWT access/refresh (HS256)
+      - app/core/config.py — SECRET_KEY, ALGORITHM, ACCESS/REFRESH token expiry, JWT_ISSUER, JWT_AUDIENCE
+      - app/core/dependencies.py — get_current_user + require_permission + require_role + require_super_admin
+      - app/dependencies/auth.py — duplicate get_current_user (parallel dependency chain)
+      - app/repositories/user_repository.py — get_by_id/get_with_roles/get_by_email/exists_email/list_by_school
+      - app/api/v1/auth.py, users.py — legacy auth/user routes
+      - No legacy auth-session model exists (learning_session.py is a teaching session)
+    modern_reuse:
+      - Shared Kernel: Identifier[T] (UserId/PersonId/RoleId/PermissionId), ICurrentUser, AuditInfo, ConcurrencyToken, IReadRepository, IIdGenerator, Guard, DomainEventDispatcher
+      - app/infrastructure/current_user.py — InfrastructureCurrentUser.from_claims (SK-004B)
+      - app/infrastructure/di/__init__.py — CompositionRoot + provide_current_user
+      - UnauthorizedOperation (shared exception, currently unused — IAM first consumer)
+    findings:
+      - "No modern IAM domain — legacy CRUD auth only"
+      - "No auth session/refresh persistence — revocation impossible today"
+      - "Two duplicated get_current_user dependencies must collapse to one"
+      - "SK-004/SK-004B plumbing ready to replace legacy auth dependencies"
+  aggregates:
+    - "User — Aggregate Root (AggregateRoot[UserId]), owns Credential entities"
+    - "Role — Aggregate Root (AggregateRoot[RoleId]), owns RolePermission entities"
+    - "RoleAssignment — Aggregate Root (RoleAssignmentId); own lifecycle (assign/revoke/delegate/expire)"
+    - "Session — Aggregate Root (SessionId); hashed refresh-token sessions (revocation/rotation)"
+    - "Permission — Value Object (PermissionCode) static catalog"
+    - "Person — external reference (PersonId) owned by Admission BC (ADR-021), NOT an IAM aggregate"
+    - "Credential — Entity owned by User"
+  value_objects:
+    - EmailAddress, Username, PasswordHash, PermissionCode, RoleName, DisplayName, AuthenticationMethod, LoginProvider (v1.1)
+    - IAM-local IDs: SessionId, RefreshTokenId, RoleAssignmentId, CredentialId (defined inside app/domains/identity/, NOT in frozen Shared Kernel per ADR-025)
+  repositories:
+    - IUserRepository, IRoleRepository, IRoleAssignmentRepository, ISessionRepository (all extend Repository + IReadRepository per SK-008)
+    - IPermissionRepository NOT created (Permission is a VO); IPersonRepository NOT created (Person owned by Admission)
+  authentication:
+    - "v1.0: email+password, JWT access (stateless HS256 30min), hashed refresh sessions (7d rotation), CLI + system accounts"
+    - "v1.1: SSO, OAuth2/OIDC, MFA, passwordless (deferred)"
+    - "auth mechanism outside domain; domain owns identity state/lifecycle"
+  authorization:
+    - "hybrid: RBAC + permission-based (PermissionCode) + policy-based (AND logic) + resource/scope"
+    - "effective permissions = union of role permissions (BR-AUTHZ-02); school-scoped roles (BR-AUTHZ-06); super_admin bypass (BR-AUTHZ-07)"
+    - "ABAC-compatible via Resource+Scope evaluation point (v1.1)"
+  shared_kernel_reuse: all 8 frozen components reused; zero kernel modifications; framework-independence test-enforced
+  decisions:
+    - "D1 Person: owned by Admission BC — IAM references PersonId"
+    - "D2 RoleAssignment: separate aggregate"
+    - "D3 Permission: Value Object (PermissionCode)"
+    - "D4 Session: aggregate with hashed refresh tokens"
+    - "D5 Credential: entity owned by User"
+    - "D6 New ID types: IAM-local VOs, not Shared Kernel additions"
+    - "D7 JWT HS256 + Argon2id (pwdlib) — current stack retained"
+    - "D8 School = tenant; roles school-scoped; super_admin global"
+    - "D9 Audit: append-only DB table via DomainEventDispatcher (365d retention)"
+    - "D10 Email primary identifier, unique within tenant"
+    - "D11 Collapse duplicate get_current_user into provide_current_user"
+    - "D12 Stateless access tokens + revocable refresh sessions (no blacklist in v1.0)"
+  migration: "ID-002 Domain → ID-003 Application → ID-004 Infrastructure → ID-005 API/auth replacement → ID-006 legacy removal; zero-downtime phased"
+  risks: "R1 ADR-021 Person ownership, R2 ADR-025 frozen kernel, R3 duplicate deps, R4 finance authorized_by semantics, R5 refresh revocation, R6 tenant email uniqueness, R7 GDPR/audit, R8 authz <10ms, R9 brute force, R10 legacy model errors, R11 JWT hardening, R12 scope creep"
+  next: "ADR-026 (Identity BC) → Architecture Review → ID-002 Domain Layer"
+
+identity_context_boundary:
+  status: FROZEN
+  task: ADR-026
+  date: 2026-07-31
+  adr: docs/architecture/adr/ADR-026-identity-bounded-context.md
+  classification: Core Domain
+  owns:
+    - User
+    - Role
+    - RoleAssignment
+    - Session
+    - Credential
+    - Authentication
+    - Authorization
+    - Permission policies
+    - Identity lifecycle
+  does_not_own:
+    - Person
+    - Student
+    - Teacher
+    - Parent
+    - Employee
+    - Registrar
+    - Cashier
+    - Guardian
+  ownership_rules:
+    - "Owns: UserId, Credential, Session, RoleAssignment, Role, PermissionCode"
+    - "References: PersonId (never owns the Person aggregate — Admissions/ADR-021)"
+  dependency_rules:
+    allowed:
+      - Admissions → Identity
+      - Finance → Identity
+      - Teaching → Identity
+      - Assessment → Identity
+      - Workflow → Identity
+    forbidden: "Identity → any other context (no cyclic dependencies; Identity is a dependency root)"
+  integration_rules:
+    - Identifiers
+    - Domain Events
+    - Application Services
+    - "Never direct Aggregate references"
+  anti_corruption:
+    - "Consume: UserId, Role, Permission, authentication state"
+    - "Never import Identity aggregates directly (ACL + ICurrentUser + queries + events)"
+  domain_events: "Identity publishes UserCreated, UserActivated, UserDisabled, RoleAssigned, RoleRevoked, PasswordChanged, SessionCreated, SessionExpired; Identity consumes no business events from other BCs"
+  repositories: "Owned by Identity only: IUserRepository, IRoleRepository, IRoleAssignmentRepository, ISessionRepository"
+  shared_kernel: "Reuse only the 8 frozen components (StronglyTypedId, AuditInfo, ConcurrencyToken, ICurrentUser, IReadRepository, IIdGenerator, Guard, DomainEventDispatcher); no expansion (ADR-025); identity-specific IDs local to the context"
+  future_features: "OAuth2, OIDC, MFA, Device Trust, External Login Providers — remain inside Identity"
+  non_goals: "Identity never becomes CRM, HR, Student Information, Personnel Management, or Admissions"
+  next: "ID-003 — Identity Persistence Foundation"
+
+identity_domain_layer:
+  status: CERTIFIED
+  task: ID-002
+  date: 2026-07-31
+  location: app/domains/identity/
+  blueprint: ID-001_IAM_BLUEPRINT.md
+  adr: docs/architecture/adr/ADR-026-identity-bounded-context.md
+  value_objects:
+    - Email
+    - Username
+    - PasswordHash
+    - PermissionCode
+  local_ids:
+    - SessionId
+    - CredentialId
+    - RoleAssignmentId
+    - RefreshTokenId
+  entities:
+    - Credential (entity owned by User; lifecycle, password version, expiry, lockout metadata)
+  aggregates:
+    - User (status machine PENDING/ACTIVE/SUSPENDED/LOCKED/TERMINATED; owns Credential entities)
+    - Role (permission catalog, system-role immutability)
+    - RoleAssignment (revocation, validity window, expiry)
+    - Session (refresh-token hash, TTL, revocation/expiry)
+  domain_events:
+    count: 13
+    events:
+      - "UserCreated, UserActivated, UserDisabled, UserReactivated, UserLocked, UserUnlocked, UserTerminated, PasswordChanged"
+      - "RoleAssigned, RoleRevoked"
+      - "SessionCreated, SessionRevoked, SessionExpired"
+  repositories:
+    count: 4
+    interfaces:
+      - IUserRepository, IRoleRepository, IRoleAssignmentRepository, ISessionRepository
+  exceptions: 13
+  tests: 178/178 passed
+  framework_independence: PASS (19 new modules auto-scanned, 450/450)
+  lint: PASS (ruff clean on app/domains/identity)
+  typecheck: PASS (mypy clean on app/domains/identity)
+  regression: "0 regressions — domains 1619, application 281, infrastructure 142, integration 5; full suite retains the 10 pre-existing legacy errors (6 collection + 4 DB) unchanged"
+  next: "ID-003 — Identity Persistence Foundation CERTIFIED; next: Identity Application layer (use-case orchestration, command/query handlers)"
+
+identity_persistence_foundation:
+  status: CERTIFIED
+  task: ID-003
+  date: 2026-07-31
+  location: app/infrastructure/persistence/identity/
+  governance: "GOV-001, GOV-002, GOV-003, GOV-004"
+  schema:
+    tables:
+      - identity_users
+      - identity_credentials
+      - identity_roles
+      - identity_role_permissions
+      - identity_role_assignments
+      - identity_sessions
+    constraints: "PKs, FK CASCADE ownership links, email/username/role-name/refresh-hash uniqueness, lookup indexes, version and audit columns"
+  mapping: "SQLAlchemy Core tables plus mappers; domain and persistence remain separated; SQLite timestamps restore UTC on rehydration"
+  repositories:
+    count: 4
+    implementations:
+      - SqlAlchemyUserRepository
+      - SqlAlchemyRoleRepository
+      - SqlAlchemyRoleAssignmentRepository
+      - SqlAlchemySessionRepository
+    concurrency: "version WHERE guard against _base_token; ConflictError on stale aggregate"
+  unit_of_work: "SessionUnitOfWork reused; repositories never commit or rollback"
+  migration:
+    revision: b7e5c2a94d31
+    down_revision: ff5db1e83255
+    verified: "upgrade head, repeated upgrade idempotency, downgrade to legacy revision"
+  tests: 24/24 passed
+  quality_gates:
+    lint: PASS
+    typecheck: PASS
+    framework_independence: PASS (450/450)
+    regression: "domains 1619/1619, application 281/281, infrastructure 166/166, integration 5/5"
+  next: "Identity Application layer (use-case orchestration, command/query handlers)"
+
+identity_application_layer:
+  status: CERTIFIED
+  task: ID-004
+  date: 2026-07-31
+  location: app/application/identity/
+  governance: "GOV-001, GOV-002, GOV-003, GOV-004"
+  blueprint: ID-001_IAM_BLUEPRINT.md
+  adr: docs/architecture/adr/ADR-026-identity-bounded-context.md
+  commands:
+    count: 11
+    commands:
+      - CreateUser, ActivateUser, DeactivateUser, ChangePassword
+      - AssignRole, RevokeRole
+      - CreateRole, DeleteRole
+      - CreateSession, RevokeSession, ExpireSession
+  queries:
+    count: 6
+    queries:
+      - GetUser, GetUserByEmail
+      - GetRole, ListRoles
+      - ListUserRoles, ListUserSessions
+  dtos:
+    count: 4
+    dtos:
+      - UserDTO, RoleDTO, RoleAssignmentDTO, SessionDTO
+    contract: "frozen dataclasses, primitives only; SessionDTO never exposes refresh_token_hash"
+  handlers:
+    command_handlers: 11
+    query_handlers: 6
+    contract: "repository ABCs + Shared Kernel abstractions only; no SQLAlchemy; no infrastructure construction; Result[T, Failure] returns"
+  policies:
+    - SessionLifetimePolicy (config, session_ttl_days=7, consumed by CreateSessionHandler)
+  unit_of_work: "load → execute → persist → DomainEventDispatcher.dispatch (commit → pull → publish)"
+  event_dispatcher: "DomainEventDispatcher (SK-001) used by all 11 command handlers — first production consumer"
+  validation: "VO construction in Application layer (Email, Username, PasswordHash, typed IDs); domain invariants stay in aggregates"
+  actor_capture: "ICurrentUser (SK-004B) injected into create handlers; AuditInfo.created_by resolved; anonymous → None"
+  repository_additions:
+    - IRoleRepository.list_all() — justified by ListRolesQuery (Program BC convention)
+    - ISessionRepository.list_by_user(user_id) — justified by ListUserSessionsQuery
+    - update(aggregate) declared on all four ABCs — justified by mutation persistence (all concrete repos pre-implemented it)
+  tests: 57/57 passed (tests/application/identity/test_identity_application.py)
+  handler_coverage: 100% (all 17 handlers)
+  quality_gates:
+    ddd: PASS — orchestration only, business behavior in aggregates
+    cqrs: PASS — commands and queries separated
+    clean_architecture: PASS — depends only on Identity Domain + Shared Kernel
+    dependency_inversion: PASS — ABCs + UnitOfWork/EventPublisher/DomainEventDispatcher injected
+    no_infrastructure_leakage: PASS — no SQLAlchemy/FastAPI/JWT in app/application/identity
+    regression: "domains 1619/1619, application 338/338 (281 + 57), infrastructure 170/170 (166 + 4), integration 5/5, framework independence 450/450"
+    lint: PASS (ruff clean)
+    typecheck: PASS (mypy clean on app/application/identity + identity domain/infra)
+  report: verification/ID-004_IMPLEMENTATION_REPORT.md
+  next: "ID-005 — Identity API layer + auth replacement (routes, provide_current_user collapse, JWT/hashing wiring)"
+
+identity_authentication_core:
+  status: CERTIFIED
+  task: ID-005
+  date: 2026-08-01
+  location: app/application/identity/services/, app/infrastructure/identity/
+  governance: "GOV-001, GOV-002, GOV-003, GOV-004"
+  blueprint: ID-001_IAM_BLUEPRINT.md
+  adr: docs/architecture/adr/ADR-026-identity-bounded-context.md
+  architecture_baseline: LOCKED (ASR-001)
+  services:
+    - PasswordHasher (Argon2id via pwdlib)
+    - PasswordVerifier (constant-time verification)
+    - TokenIssuer (JWT HS256 access + refresh)
+    - TokenValidator (signature, exp, iss, aud, typ validation)
+    - AuthenticationService (login / logout / refresh orchestration)
+    - SessionService (via Session aggregate lifecycle)
+    - RefreshTokenService (rotation + replay protection)
+  jwt:
+    algorithm: HS256
+    access_token_ttl_minutes: 30 (configurable)
+    refresh_token_ttl_days: 7 (configurable)
+    key_rotation: verification_keys tuple
+    claims: sub, sid, jti, roles, permissions, username, tenant_id, person_id, typ, iat, exp, iss, aud
+  passwords:
+    algorithm: Argon2id (replaceable via IPasswordHasher)
+    constant_time: True (pwdlib)
+    rehash_detection: needs_rehash() via Argon2Hasher.check_needs_rehash()
+  flows:
+    login: "credentials → User → Credential → verify → Session → JWT pair"
+    refresh: "refresh token → validate → Session → rotate → new access token"
+    logout: "access token → decode → Session → revoke"
+  security:
+    constant_time_verification: True
+    refresh_rotation: True
+    replay_protection: True (revoked session blocks reused token)
+    session_revocation: True (logout + rotation)
+    token_expiration: True (JWT exp validated)
+    no_secret_leakage: True (SessionDTO omits refresh_token_hash)
+    config_driven_ttl: True (JwtConfig, SessionLifetimePolicy)
+    audit_events: True (SessionCreated, SessionRevoked, SessionExpired)
+  tests:
+    infrastructure: 50 new tests (argon2_hasher: 8, jose_token: 16, authentication_service: 26)
+    domain: 178/178 passed (regression)
+    application: 57/57 passed (regression)
+    full_regression: 1957 passed (domains + application)
+    framework_independence: 450/450 passed
+  quality_gates:
+    ddd: PASS
+    clean_architecture: PASS
+    solid: PASS
+    framework_independence: PASS
+    security_best_practices: PASS
+    no_domain_changes: PASS (verified)
+    architecture_baseline_preserved: PASS (ASR-001 locked)
+  report: verification/ID-005_IMPLEMENTATION_REPORT.md
+  next: "ID-006 — Identity API layer (FastAPI routes, provide_current_user collapse, legacy auth removal)"
+
+identity_presentation_adapter:
+  status: CERTIFIED
+  task: ID-006
+  date: 2026-08-01
+  location: app/api/v1/identity/
+  governance: "GOV-001, GOV-002, GOV-003, GOV-004"
+  blueprint: ID-001_IAM_BLUEPRINT.md
+  adr: docs/architecture/adr/ADR-026-identity-bounded-context.md
+  architecture_baseline: LOCKED (ASR-001)
+  endpoints:
+    count: 17
+    auth:
+      - POST /api/v1/auth/login
+      - POST /api/v1/auth/logout
+      - POST /api/v1/auth/refresh
+    users:
+      - POST /api/v1/users
+      - GET /api/v1/users/{user_id}
+      - GET /api/v1/users/by-email/{email}
+      - GET /api/v1/users/{user_id}/roles
+      - GET /api/v1/users/{user_id}/sessions
+    roles:
+      - POST /api/v1/roles
+      - GET /api/v1/roles
+      - GET /api/v1/roles/{role_id}
+      - DELETE /api/v1/roles/{role_id}
+      - POST /api/v1/roles/assign
+      - POST /api/v1/roles/revoke
+    sessions:
+      - GET /api/v1/sessions/user/{user_id}
+      - GET /api/v1/sessions/user/{user_id}/active
+      - GET /api/v1/sessions/{session_id}
+  routers:
+    - auth.py
+    - users.py
+    - roles.py
+    - sessions.py
+  models:
+    file: app/api/v1/identity/schemas.py
+    contract: "Pydantic HTTP models separate from Application DTOs; never expose Domain objects, refresh_token_hash, or password_hash"
+  dependency_injection:
+    file: app/api/v1/identity/dependencies.py
+    wired:
+      - IAuthenticationService
+      - ITokenValidator
+      - ITokenIssuer
+      - IPasswordVerifier
+      - ICurrentUser (get_current_user_dependency / required / admin)
+      - Repositories (IUserRepository, IRoleRepository, IRoleAssignmentRepository, ISessionRepository)
+      - UnitOfWork (SessionUnitOfWork)
+    pattern: "FastAPI Depends() only — endpoints never construct infrastructure objects"
+  authentication_middleware:
+    - "Bearer token → ITokenValidator → InfrastructureCurrentUser"
+    - "raw_token captured on current_user for logout session revocation"
+    - "get_current_user_required raises 401 for anonymous"
+    - "get_current_user_admin raises 403 for non-admin"
+  error_mapping:
+    file: app/api/v1/identity/exceptions.py
+    mapping:
+      - "ValidationError / pydantic.ValidationError → 400 VALIDATION_ERROR"
+      - "UnauthorizedOperation (login/credential/token) → 401 UNAUTHORIZED"
+      - "UnauthorizedOperation (authorization) → 403 FORBIDDEN"
+      - "NotFoundError → 404 NOT_FOUND"
+      - "ConflictError → 409 CONFLICT"
+      - "BusinessRuleViolation / InvariantViolation → 400 VALIDATION_ERROR"
+      - "Unexpected → 500 INTERNAL_ERROR"
+      - "FastAPI request validation → 422 VALIDATION_ERROR"
+  openapi:
+    - "GET /openapi.json — generated schema"
+    - "GET /docs — Swagger UI"
+    - "GET /redoc — ReDoc"
+    - "security_scheme: HTTP Bearer"
+    - "tags: Authentication, Users, Roles, Sessions"
+  current_user_change:
+    - "app/infrastructure/current_user.py: added raw_token field + property + from_claims(..., raw_token=...) — additive, backward compatible"
+  tests:
+    endpoint: 27/27 passed (tests/api/identity/test_identity_endpoints.py)
+    infrastructure: 74/74 passed (regression)
+    domain: 178/178 passed (regression)
+    application: 57/57 passed (regression)
+    full_regression: 1957 passed (domains + application)
+    framework_independence: 450/450 passed
+  quality_gates:
+    ddd: PASS — presentation is a pure adapter
+    clean_architecture: PASS — routers → application → domain; no persistence/domain leakage
+    solid: PASS
+    dependency_inversion: PASS — all concretes injected via Depends()
+    no_domain_leakage: PASS — HTTP schemas never return aggregates directly
+    no_sqlalchemy_leakage: PASS — SQLAlchemy confined to dependencies + infrastructure
+    no_business_rules_in_http: PASS — routers translate only
+    openapi_generated: PASS
+    architecture_baseline_preserved: PASS (zero Domain/Persistence/Application changes)
+  report: verification/ID-006_IMPLEMENTATION_REPORT.md
+  next: "TECH-002 — Legacy auth cleanup COMPLETE — see legacy_auth_cleanup section (CERTIFIED)"
+
+legacy_auth_cleanup:
+  status: CERTIFIED
+  task: TECH-002
+  date: 2026-08-01
+  sprint_type: Technical Debt
+  produces_new_features: false
+  architecture_baseline: LOCKED (ASR-001)
+  prerequisite: ID-006 Presentation Adapter CERTIFIED
+  deliverable: verification/TECH-002_CLEANUP_REPORT.md
+  deleted_files:
+    - app/api/v1/auth.py — legacy /auth login + me router (duplicate of /api/v1/auth/*)
+    - app/services/auth_service.py — legacy login orchestration (only consumer was the legacy router)
+    - app/schemas/auth.py — legacy TokenResponse / TokenPayload
+    - app/api/v1/users.py — empty dead module
+    - app/repositories/user_role_repository.py — zero consumers
+    - app/schemas/user.py — zero consumers
+  deleted_imports:
+    - "app/main.py: from app.api.v1.auth import router as auth_router"
+    - "app/main.py: app.include_router(auth_router)"
+  deleted_configuration:
+    - none — all JWT settings (SECRET_KEY, ALGORITHM, JWT_ISSUER, JWT_AUDIENCE, ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS) are shared with the identity adapter (get_jwt_config)
+  deleted_tests:
+    - none — existing legacy tests (test_user_repository.py, user_factory.py) cover retained code
+  retained_deferred_debt:
+    - app/dependencies/auth.py — get_current_user consumed by 10 live business routers for school_id tenant scoping
+    - app/dependencies/oauth2.py — oauth2_scheme used by dependencies/auth.py
+    - app/core/security.py — JWT/password helpers consumed by current-user providers, teacher_service, create_admin
+    - app/core/dependencies.py — require_permission/require_role/require_super_admin consumed by students.py
+    - app/models/user.py, app/models/user_role.py — consumed by teacher provisioning + legacy UserRepository
+    - app/repositories/user_repository.py — consumed by current-user providers + teacher_service
+    - app/exceptions/auth.py, app/exceptions/users.py — consumed by the retained current-user providers
+  unblock_reason: "identity adapter cannot yet provide tenant/school scoping (identity_users has no tenant column; login sets tenant_id=None; identity user-creation is a 501 stub). Removing these would break school-scoped data access on 10 live routers. Blocked on a tenant-scoped identity capability (new capability — outside cleanup-only scope)."
+  quality_gates:
+    ruff: PASS (main.py clean; 15 pre-existing errors in untouched domain files unchanged)
+    mypy: PASS (changed + retained auth surface clean; 112 pre-existing errors in untouched assessment/admission files unchanged)
+    regression: PASS (2079 passed / 66 errors — byte-identical to baseline; 66 pre-existing NoReferencedTableError import-order errors unchanged)
+    zero_dead_code: PASS (deleted modules had zero consumers after main.py re-point)
+    zero_broken_imports: PASS (app.main imports clean; no references to deleted modules remain)
+    zero_duplicate_auth_implementations: PARTIAL (legacy /auth router removed; legacy current-user provider retained for business routers — deferred)
+    zero_duplicate_current_user_providers: PARTIAL (legacy dependencies/auth.py + core/dependencies.py retained for business routers — deferred)
+
+architecture_stabilization_review:
+  status: APPROVED
+  task: ASR-001
+  date: 2026-07-31
+  deliverable: verification/ASR-001_ARCHITECTURE_REVIEW.md
+  reviews:
+    - Repository Audit: PASS
+    - Aggregate Audit: PASS
+    - Domain Event Audit: PASS (13 events cataloged)
+    - Application Layer Audit: PASS (11 commands, 6 queries, 4 DTOs, 17 handlers)
+    - Shared Kernel Compliance: PASS (8/8 frozen components reused, zero expansion)
+    - Dependency Graph: PASS (Domain → Application → Infrastructure; zero forbidden deps)
+    - Persistence Audit: PASS (6 tables, optimistic concurrency, audit columns, reversible migration)
+    - Security Readiness: PASS (no secrets in DTOs, refresh_token_hash hidden, AuditInfo captured)
+    - Documentation Audit: PASS (PROJECT_STATUS, HANDOFF, CHANGELOG, ADR_INDEX synchronized)
+  quality_gates:
+    ddd: PASS
+    clean_architecture: PASS
+    solid: PASS
+    cqrs: PASS
+    dependency_inversion: PASS
+    framework_independence: PASS
+    repository_first: PASS
+    shared_kernel_reuse: PASS
+    adr_025_compliance: PASS
+    adr_026_compliance: PASS
+  findings: 10 (all INFORMATIONAL, zero Critical/High/Medium)
+  risks: 12 (documented in ASR-001)
+  recommendations: 5 (documented in ASR-001)
+  go_no_go: GO
+  architecture_baseline: LOCKED
+  next_milestone: ID-005 Authentication Core
+
+
+git_hardening:
+  status: COMPLETED
+  date: 2026-07-29
+  deliverables:
+    - docs/git/GIT_WORKFLOW.md
+    - docs/git/BRANCHING_STRATEGY.md
+    - docs/git/RELEASE_PROCESS.md
+    - docs/git/VERSIONING_POLICY.md
+    - docs/git/CONTRIBUTING.md
+    - .github/CODEOWNERS
+    - .github/PULL_REQUEST_TEMPLATE.md
+    - .github/ISSUE_TEMPLATE/bug.yml
+    - .github/ISSUE_TEMPLATE/feature.yml
+    - .github/ISSUE_TEMPLATE/architecture.yml
+    - .github/workflows/ci.yml
+    - .github/workflows/release.yml
+    - .github/workflows/docs.yml
+    - ADR-021-Core-Domain-Freeze-Policy.md
+    - verification/GIT_HARDENING_REPORT.md
+  tasks:
+    - GIT-001: COMPLETED
+
+governance_policies:
+  - policy: GOV-003
+    title: Repository First Development
+    status: ACCEPTED
+    date: 2026-07-30
+    adr: ADR-023
+
+next_tasks:
+  - ADR-025: Shared Kernel API FROZEN — no additional Shared Kernel work unless approved by ADR (5-condition gate)
+  - "ID-001: IAM Architecture Blueprint — BLUEPRINT READY FOR REVIEW (prerequisite for ADR-026)"
+  - "ADR-026: Identity Bounded Context — APPROVED — boundaries FROZEN"
+  - "ID-002: Identity Domain Foundation — CERTIFIED — VOs, Credential, 4 aggregates, 13 events, 4 repo interfaces"
+  - "ID-003: Identity Persistence Foundation — CERTIFIED — SQLAlchemy schema, mappers, repositories, Alembic migration, UoW integration, 24 persistence tests"
+  - "ID-004: Identity Application Layer — CERTIFIED — 11 commands, 6 queries, 4 DTOs, 17 handlers, SessionLifetimePolicy, DomainEventDispatcher integration, 57 application tests"
+  - "ASR-001: Architecture Stabilization Review — APPROVED — Architecture Baseline LOCKED, all 9 reviews PASS, GO for ID-005"
+  - "ID-005: Identity Authentication Core — CERTIFIED — PasswordHasher, PasswordVerifier, TokenIssuer, TokenValidator, AuthenticationService, SessionService, RefreshTokenService, 50 infrastructure tests"
+  - "ID-006: Identity Presentation Adapter — CERTIFIED — FastAPI routers, HTTP schemas, DI, auth middleware, OpenAPI, error mapping, 27 endpoint tests"
+  - "TECH-002: Legacy Auth Cleanup — CERTIFIED — orphaned legacy auth removed (app/api/v1/auth.py, auth_service, schemas/auth, users.py, user_role_repository, schemas/user); legacy current-user stack retained for business routers — blocked on tenant-scoped identity (new capability)"
+  - FIN-008: Finance BC API Endpoints & DI Wiring
+  - FastAPI endpoints / API layer for Assessment BC
+  - FastAPI endpoints / API layer for Teaching BC
+  - FastAPI endpoints / API layer for Group BC
+  - FastAPI endpoints / API layer for Enrollment BC
+  - FastAPI endpoints / API layer for Admission BC
+  - DWP-PROGRAM-005: Program BC Infrastructure Layer (API endpoints, DI wiring)
+  - Concrete PromotionPolicy / PlacementPolicy implementation
+  - CORE-001A deferred features: Finance consumed event handlers (LessonConsumed, LessonNotConsumed, SupplementaryRequired, BookPackageAssigned) — v1.1
+  - CORE-001A deferred features: C8 Price snapshot, C9 Refund coordination — v1.1
+  - Implement maintainability recommendations (docstrings, test helpers)

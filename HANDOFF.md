@@ -1,0 +1,479 @@
+# Handoff — EduNova ERP
+
+---
+
+## Current State
+
+**Program BC is certified as the EduNova Reference Domain v1.0.** All layers (domain, application, infrastructure, tests, documentation, governance) passed final certification with a score of 9.85/10.
+
+**Admission BC is fully implemented (ADM-003 + ADM-004).** Domain, Application, and Infrastructure layers complete. 152/152 tests passing.
+
+**Group BC is fully implemented (GROUP-002).** Domain, Application, and Infrastructure layers complete. 120/120 tests passing.
+
+**Enrollment BC is fully implemented (ENR-001).** Domain, Application, and Infrastructure layers complete. 94/94 tests passing.
+
+**Assessment BC is certified (ASM-003 + ASM-004 + ASM-005).** Domain, Application, and Infrastructure layers complete. All 129 tests passing (86 domain + 27 application + 16 infrastructure). Score: 9.70/10.
+
+**Teaching & Attendance BC Discovery complete (TEACH-000).** Two separate Bounded Contexts recommended:
+- **Teaching BC** (Core Domain) — aggregate: Lesson, 5-state lifecycle, 15 BRs, 9 events, 3 policies.
+- **Attendance BC** (Supporting Domain) — aggregate: SessionAttendance, entity: AttendanceEntry, 3-state lifecycle, 11 BRs, 7 events, 3 policies.
+
+**Teaching BC Architecture Review complete (TEACH-001).** Architecture CERTIFIED across all 9 reviews. Key decisions: Lesson as sole aggregate (flat, no entities), per-student progress/homework/outcomes removed from Teaching BC scope, existing code (TeachingProgress, LevelProgress, UnitProgress, CurriculumProgress, Homework, LearningOutcome) to be refactored in TEACH-002. Traceability: 100% (15 BRs → 3 policies → 1 aggregate → 2 VOs → 9 events).
+
+**Teaching BC Blueprint Stabilization complete (TEACH-002).** Blueprint FROZEN, implementation-ready. All components frozen: 15 BRs, Lesson aggregate, LessonStatus/LessonNumber VOs, 9 events (6 internal + 3 integration), 3 policies, 5-state state machine, 12 KPIs. Legacy migration plan documented (4-phase: Scaffold → Wire Domain → Remove Legacy → Integration).
+
+**Teaching BC Domain Layer implemented (TEACH-003).** 92 domain tests passing. Lesson aggregate with 6 lifecycle methods (create, begin, complete, cancel, postpone, reschedule, replace_teacher), milestone detection via `_check_milestones()`.
+
+**Teaching BC Application & Infrastructure implemented (TEACH-004).** 8 commands, 6 queries, 1 DTO, 14 handlers, 1 SQLAlchemy table, mapper, SqlAlchemyLessonRepository. 29 application + 19 infrastructure tests passing.
+
+**Teaching BC Verified & Certified (TEACH-005).** Score: 9.85/10. Zero defects found. 140/140 tests passing. Ruff clean. Mypy clean.
+
+**Attendance BC Business Discovery complete (ATT-000).** Supporting Domain — aggregate: SessionAttendance, 1 entity (AttendanceEntry), 4 VOs (AttendanceStatus, AttendanceEntryStatus, LateMinutes, AbsenceReason), 18 BRs, 9 events, 5 policies, 3-state lifecycle (RECORDING → PUBLISHED → CORRECTED → re-PUBLISHED). Teacher marks attendance (primary); Admission handles exceptions (per ADR-021). Cross-domain: reads Teaching BC (lesson ref) and Enrollment BC (students); emits to Finance BC (future) and Admission BC.
+
+**Attendance BC Certified (ATT-005).** Score: 100/100. All 20 BRs, 5 VOs, 11 events, 6 policies implemented. 3 event payload defects (missing fields) found and fixed during verification. 149/149 tests passing (105 domain + 30 application + 14 infrastructure). Ruff clean. Mypy clean (36 source files).
+
+**Finance BC Business Discovery complete (FIN-000).** Supporting Domain — 38 business rules (BR-FIN-001 to BR-FIN-038), 12 business processes, 5 financial lifecycles, 7 policies (31 parameters), 10 open questions. Zero boundary violations across all 5 integrated BCs (Enrollment, Group, Attendance, Assessment, Program). 2 aggregate roots identified from existing implementation: Invoice (7-state billing lifecycle) and Study Contract (3-state lifecycle). Next: FIN-001 Architecture Review.
+
+**Finance BC Domain Layer fully implemented (FIN-003).** Old FIN-000 aggregates (Invoice, StudyContract) replaced with BillingAccount and CashSession. 12 value objects, 7 exceptions, 31 domain events (16 internal + 7 integration + 8 consumed), 9 child entities, 2 aggregate roots, 2 repository ABCs, 1 domain service (FinanceDomainService), 5 active policies (BillingPolicy, DiscountPolicy, RefundPolicy, CashSessionPolicy, AuditPolicy). 47 invariants (INV-FIN-001–047) enforced in aggregates. All state machines enforced: PaymentRequest 7-state, CashSession 6-state, BillingAccount 3-state, Outstanding 5-state, Credit 4-state. FinanceDomainService orchestrates cross-entity billing workflows. Ruff clean, mypy clean.
+
+**Domain Purity Gate passed (IG-001).** All 12 reviews completed. Verdict: PASS WITH NOTES. 3 minor notes (INV-FIN-026 variance escalation gap, INV-FIN-019 session uniqueness, INV-FIN-015 reference validation) — none block FIN-004. Full report: `governance/DOMAIN_PURITY_REPORT.md`.
+
+**Invariant Enforcement Review passed (IG-002).** All 47 invariants classified and documented. 30 Internal, 8 Precondition, 5 Cross-BC, 4 Infrastructure. 36 Domain-layer enforcements, 5 Application, 4 Infrastructure, 2 Value Object. Zero duplicate enforcement. Zero ownership leakage. 2 gaps found (INV-FIN-026 low, INV-FIN-047 low). Full report: `governance/INVARIANT_ENFORCEMENT_REPORT.md`.
+
+**Finance BC Application & Infrastructure Layer completed (FIN-004).** 18 command handlers, 5 query handlers, 1 application service, 7 SQLAlchemy tables, 2 mappers, 2 repository implementations (SqlAlchemyBillingAccountRepository, SqlAlchemyCashSessionRepository). All Teaching BC patterns followed. Ruff clean, mypy clean. Cross-aggregate flows (RecordPayment → CashMovement) implemented. Gateways defined for GroupPrice and Enrollment. Tables registered in SQLAlchemy metadata. **FIN-004A gap closure**: ApplyDiscountHandler now validates via DiscountPolicy (INV-FIN-047) before aggregate invocation. Remaining gaps = 0. Next: FIN-005 test suite, FIN-006 API endpoints.
+
+**Event Consistency Review completed (IG-003).** All 31 events (16 internal + 7 integration + 8 consumed) verified across 12 reviews. Verdict: PASS WITH NOTES (8 minor findings). Event model is consistent, deterministic, idempotent, cycle-free, duplicate-free, traceable. Full report: `governance/EVENT_CONSISTENCY_REPORT.md`.
+
+**Finance BC Verification & Certification completed (FIN-005).** All 12 certification reviews performed. Verdict: **NOT CERTIFIED**. All structural layers (domain, application, infrastructure) are complete with clean quality gates (ruff 0, mypy 0, no circular imports, 81 source files). Implementation is fully traceable from BRs through to tables. However, **zero test cases exist** (0 tests across all layers) — every other certified BC has 120–149 tests. Finance BC cannot be certified without a test suite. **FIN-005.1** created as next task to write ~160+ tests, then re-certify.
+
+**Finance BC Gap Closure completed (FIN-005A).** INV-FIN-026 (variance threshold escalation) closed. `CashSession.close()` now accepts `variance_threshold` param and emits `CashVarianceExceeded` when `abs(variance) > threshold`. `CloseCashSessionHandler` injects `CashSessionPolicy`. `CashVarianceExceeded` event registered at FIN-EVT-16 in event catalog. All remaining FIN-005 known gaps closed. Next: FIN-005.1 test suite.
+
+**Finance BC Production Defect Fix completed (FIN-006A).** Missing `get()` method in `SqlAlchemyBillingAccountRepository` and `SqlAlchemyCashSessionRepository` fixed — thin delegation to `get_by_id()`. Discovered during FIN-006 test suite execution (abstract class was uninstantiable).
+
+**Finance BC Test Suite completed (FIN-006).** 207 tests passing across all layers — 133 domain, 48 application, 21 infrastructure, 5 integration. Covers all 47 invariants, all 18 command handlers, all 5 query handlers, both repository implementations, and 5 end-to-end integration scenarios.
+
+**Finance BC Production Defect Resolved (FIN-006B).** `get_derived_balance()` crashed on negative balance (credit > debit). Root cause: attempted to construct `Money(negative_amount)`. Fix: introduced `Balance` Value Object for signed net position. Money remains strictly non-negative. Three source files changed, one new VO created, 4 regression tests added. 210/210 tests passing (136 domain + 48 application + 21 infrastructure + 5 integration). Zero known production defects. Ruff clean. Mypy clean (88 source files).
+
+**Finance BC Certification Audit completed (FIN-007).** All 12 certification audits passed. Finance BC is **CERTIFIED v1.0**. Business rules: 38/38 implemented. Invariants: 46/46 active enforced and tested. Quality gates: 0 ruff, 0 mypy. Tests: 210/210 passing. Zero known defects. Documentation synchronized. Certification deliverables: `verification/FIN-007_AUDIT_REPORT.md`, `certification/FINANCE_CERTIFICATION_REPORT_FINAL.md`, `verification/FINANCE_RELEASE_CHECKLIST.md`.
+
+**EduNova Core Domain Certification completed (CORE-001).** System-level audit of all 8 Bounded Contexts (Program, Admission, Group, Enrollment, Assessment, Teaching, Attendance, Finance). All 10 audits passed. Verdict: **CERTIFIED WITH NOTES v1.0**. Zero cross-BC code dependencies confirmed. 1,094+ tests passing across all BCs. Event-driven architecture verified with zero cyclic chains. 8 minor notes (documentation gaps, deferred features) — none block release.
+
+**EduNova Core Domain Release Hardening completed (CORE-001A).** All 8 certification notes resolved. 5 Closed (boundary docs, event catalog, traceability index, ADR index, DomainEvent verification), 1 Accepted Risk (BR numbering collision), 2 Deferred to v1.1 (Finance consumed event handlers, Price snapshot/Refund coordination). No implementation changes — documentation and governance only. Verdict: **CERTIFIED v1.0.1**. Known certification notes: 0.
+
+**Core Domain Frozen (ADR-021 ACCEPTED).** ADR-021 establishes the Core Domain Freeze Policy. The 8 certified BCs (Program, Admission, Group, Enrollment, Assessment, Teaching, Attendance, Finance) are now the architectural baseline. Future development occurs around, not inside, the Core Domain. Changes require RFC → Architecture Review → ADR → Implementation → Testing → Certification → Release. Patch (1.0.x): docs, bugfixes, tests, security, infra. Minor (1.x): backward-compatible capabilities. Major (2.0): boundary/ownership redesign.
+
+**Git Repository Hardening completed (GIT-001).** 15 files created (docs/git/*, .github/CODEOWNERS, issue/PR templates, CI/release/docs workflows, standalone ADR-021 document). 4 files updated (README.md, PROJECT_STATUS.yaml, HANDOFF.md, CHANGELOG.md). Branching strategy: GitHub Flow (current), Git Flow (future). CI pipeline: format → lint → types → tests → architecture validation → build. Release process: 6 gates → release notes → signed tag → GitHub Release. No application code modified.
+
+**Shared Kernel — DomainEventDispatcher completed (SK-001).** Created `app/application/domain_event_dispatcher.py` — concrete stateless service that orchestrates commit → pull events → publish. Replaces duplicated `uow.commit()` + `publisher.publish_many(aggregate.pull_events())` across 8 BCs, 50+ handlers. BC-agnostic, Clean Architecture compliant, singleton-safe. 7 unit tests passing. All 268 existing tests backward compatible. Exported from `app/application/__init__.py`. CERTIFIED.
+
+**Repository First Development Policy accepted (GOV-003 / ADR-023).** Every future task must begin with a Repository Audit before any implementation. 9-phase workflow is mandatory (audit → validation → review → gap analysis → plan → implement → test → documentation → certification). Policy saved at `governance/GOV-003-REPOSITORY-FIRST-DEVELOPMENT.md`. Registered in ADR_INDEX.md as ADR-023.
+
+**Shared Kernel — Guard Clauses completed (SK-002).** Created `app/domains/shared/guard.py` — static Guard class with 7 methods: `against_null`, `against_empty`, `against_negative`, `against_zero_or_negative`, `against_null_or_empty`, `against`, `against_invariant`. Raises `ValidationError` (input validation) or `InvariantViolation` (domain invariant). Integrates with existing exception hierarchy. Replaces ~81 ad-hoc `if...raise` patterns across 8 BCs. 24 unit tests passing. All 985 existing tests backward compatible. Exported from `app/domains/shared/__init__.py`. CERTIFIED.
+
+**StronglyTypedId Foundation completed (SK-003A).** Created `app/domains/shared/identifier.py` — generic `Identifier[T]` base class (equality, hashing, str, repr, type-isolated hashing). 17 concrete ID types (PersonId, UserId, RoleId, PermissionId, ProgramId, AdmissionRequestId, EnrollmentId, GroupId, AssessmentId, LessonId, AttendanceId, BillingAccountId, CashSessionId, PaymentRequestId, ScheduleId, WorkflowDefinitionId, WorkflowExecutionId). Each validates via `Guard.against_empty`. ADR-024 registered (Option A: generic Identifier[T] base class). 48 unit tests passing, all 1033 existing tests backward compatible. Exported from `app/domains/shared/__init__.py`. CERTIFIED.
+
+**StronglyTypedId Pilot Migration completed (SK-003B).** Enrollment BC fully migrated from `AggregateRoot[str]` to `AggregateRoot[EnrollmentId]`. First production validation of Identifier[T] framework. 24 files modified across domain (aggregate, events, entities, service, policies, repository), application (commands, queries, handlers), infrastructure (mapper, repository), and tests. All 94 Enrollment tests + 1033 full regression tests passing. Schema unchanged (`String(36)` columns). DTOs serialize `id` as `str`. Zero cross-BC changes. CERTIFIED.
+
+**IIdGenerator Foundation completed (SK-007).** Created `app/domains/shared/id_generator.py` — abstract `IIdGenerator` interface (ABC with `new_id(type[I]) -> I`) and `UuidIdGenerator` implementation (UUID4-based, thread-safe, stateless). Domain now depends on an abstraction for identifier generation, removing UUID generation from domain code. 24 tests passing (type, uniqueness, format, all 17 subtypes, concurrent, invalid type). Zero existing code modified. CERTIFIED.
+
+**ICurrentUser Foundation completed (SK-004A).** Created `app/domains/shared/current_user.py` — `ICurrentUser` ABC (11 properties/methods), `AnonymousIdentity` (frozen dataclass, unauthenticated, all checks return False), `SystemIdentity` (frozen dataclass, is_system=True, all permission/role checks return True). 24 tests covering behavior, authentication state, role/permission evaluation, equality, immutability, polymorphic dispatch. No BC modified. No infrastructure, no FastAPI, no JWT. Zero breaking changes. CERTIFIED.
+
+**AuditInfo Foundation completed (SK-006A).** Created `app/domains/shared/audit_info.py` — `AuditInfo` frozen Value Object with 6 fields (`created_at`, `updated_at`, `created_by: UserId | None`, `updated_by: UserId | None`, `deleted_at`, `deleted_by: UserId | None`), `touch()` and `mark_deleted()` methods that return new immutable instances. Framework independent — no time generation, no SQLAlchemy, no FastAPI, no JWT. 34 tests covering creation, equality, immutability, value semantics, UserId integration, touch, mark_deleted, optional fields, and no-time-generation verification. No BC modified. Zero breaking changes. CERTIFIED.
+
+**AuditInfo Pilot Migration completed (SK-006B).** First production deployment of AuditInfo — `AdmissionNote` entity migrated from raw `created_by: str` / `created_at: datetime | None` to `audit_info: AuditInfo | None`. `AdmissionRequest.add_note()` signature changed from `created_by: str` to `created_at: datetime, created_by: UserId | None`. Time generation responsibility moved from domain to application layer. Mapper updated. DTO adjusted. 1115/1115 tests passing, zero regressions.
+
+**AuditInfo Full Rollout completed (SK-006C).** AuditInfo rolled out to all remaining eligible domain entities: `WorkflowDefinition` (Workflow BC), `AssessmentNote` and `AssessmentRecommendation` (Assessment BC). `TimestampMixin` and `AuditMixin` retired from `app/shared/database/base.py` — both were unused (only inherited by `BaseModel` which was itself unused by any model class). SK-006 is now **CERTIFIED**.
+
+**ConcurrencyToken Foundation completed (SK-005A).** Created `app/domains/shared/concurrency_token.py` — frozen `ConcurrencyToken` Value Object in Shared Kernel. Immutable, framework-independent domain abstraction for aggregate versioning. API: `initial()` (version=1), `increment()` (returns new instance), `is_compatible_with(other)` (checks version equality). Validation: `version >= 1` enforced via `Guard.against()`. Follows same composition pattern as `AuditInfo`. Exported from Shared Kernel `__init__.py`. No BC, AggregateRoot, repository, or infrastructure modified. 48 tests passing. Full regression: 1162/1162 passing.
+
+**ConcurrencyToken Pilot Migration completed (SK-005B).** First production deployment of ConcurrencyToken — Enrollment BC migrated from inherited `_version: int` / `_base_version: int` to `_concurrency_token: ConcurrencyToken` / `_base_token: ConcurrencyToken`. Enrollment overrides `version` property (delegates to `_concurrency_token.version`) and `_increment_version()` (uses `ConcurrencyToken.increment()`). Mapper hydrates ConcurrencyToken instances from DB version column. Repository reads `_base_token.version` for optimistic lock. No schema, API, DTO, or test changes needed — `enrollment.version` property preserves the public API. All 936 tests passing (Enrollment 94 + Shared Kernel 48 + 8 domains). Zero regressions. CERTIFIED.
+
+**IReadRepository Foundation completed (SK-008A).** Created `app/domains/shared/read_repository.py` — minimal read-only repository interface `IReadRepository(ABC, Generic[T, TId])` with two methods: `get_by_id(id: TId) -> T | None` and `exists_by_id(id: TId) -> bool`. Follows SK-008 Blueprint (Option A) approved after full audit of all 13 existing repositories confirming `get_by_id` is the only read operation present in 100% of repos. Framework independent (no SQLAlchemy, FastAPI). Synchronous methods matching existing `Repository[T]` convention. 21 tests covering interface definition, generic typing, ABC enforcement, concrete implementations, return types, import/export. 915/915 domain tests passing across all BCs. No BC, aggregate, repository, or infrastructure modified. CERTIFIED.
+
+**IReadRepository Pilot Migration completed (SK-008B).** First production deployment of `IReadRepository` — `EnrollmentRepository` ABC now extends `IReadRepository[Enrollment, EnrollmentId]` in addition to `Repository["Enrollment"]`. Abstract `exists_by_id(id: EnrollmentId) -> bool` added to ABC. Concrete `SqlAlchemyEnrollmentRepository` implements `exists_by_id` with optimized `select(enrollment_table.c.id)` query. `InMemoryEnrollmentRepository` (application tests) updated with `exists_by_id`. Zero breaking changes — `get_by_id` signature preserved, no schema change, no other BC modified. 957/957 tests passing (Enrollment 94 + IReadRepository 21 + all domains). CERTIFIED.
+
+**ConcurrencyToken Full Rollout completed (SK-005C).** All 8 remaining versioned Aggregate Roots migrated from primitive `_version`/`_base_version` ints to `_concurrency_token`/`_base_token` `ConcurrencyToken` Value Objects: Program (academic), AdmissionRequest (admission), Assessment (assessment), SessionAttendance (attendance), BillingAccount + CashSession (finance), Group (group), Lesson (teaching). Each aggregate overrides `version` (delegates to `_concurrency_token.version`) and `_increment_version()` (blueprint Section 4.2 form — increments only `_concurrency_token`; `_base_token` is set exclusively by mapper hydration). 8 mappers hydrate `ConcurrencyToken` from the DB version column via `object.__setattr__`; 8 repositories read `_base_token.version` for optimistic-lock WHERE clauses. No schema, API, DTO, command, event, or aggregate-behavior change. Private `_version` test assertions in teaching, finance, and finance-integration suites replaced with the public `version` property. **Pilot correction:** `Enrollment._increment_version()` was corrected to the blueprint form — the SK-005B pilot reassigned `_base_token` on every increment, corrupting the optimistic-lock baseline when an aggregate is mutated multiple times before one `update()` (reproduced as `ConflictError` in Admission `queue`→`schedule_contact`→`record_contact`). All migration-relevant suites green: 915 domain + 268 application + 135 infrastructure + 5 integration. Full regression: 1318 passed; the only errors are pre-existing legacy `app/models` import-order issues (missing `permissions` table registration, duplicate `payments` table) unrelated to this task.
+
+**Workflow Concurrency Gap Closure completed (SK-005D).** `WorkflowDefinition` (Workflow BC) — the last versioned Aggregate Root — aligned with `ConcurrencyToken`, completing SK-005. Replaced the inherited legacy `_version`/`_base_version` ints with `_concurrency_token`/`_base_token` VOs; overrode `version` (delegates to `_concurrency_token.version`) and `_increment_version()` (blueprint Section 4.2 form). `add_version()`, `publish()`, and `archive()` now call `_increment_version()` — closing blueprint inconsistency C1 (WorkflowDefinition never versioned, leaving mutations unprotected against concurrent overwrites). No infrastructure change required (Workflow BC has no mapper/table — `WorkflowRepository` remains a domain ABC, interface unchanged). No behavior, state-machine, validation, command, event, or DTO change. New `tests/domains/workflow/test_workflow_domain.py` (24 tests) covers version increments (initial=1, per-mutation, sequential multi-mutation, base-token preservation, failed-mutation non-increment), existing workflow behavior (publish/archive/get_active_version/get_version/duplicate guards), and repository ABC contract. Full regression: 1342 passed (+24 new), zero regressions; the 10 remaining errors are pre-existing legacy `app/models` import-order issues.
+
+**IReadRepository Full Rollout completed (SK-008C).** All 12 remaining repository ABCs migrated to `IReadRepository[Aggregate, str]` — ProgramRepository, GroupRepository (academic), AdmissionRepository, AssessmentRepository, AttendanceRepository, BillingAccountRepository, CashSessionRepository, GroupRepository (group), LessonRepository, WorkflowRepository, WorkflowExecutionRepository, ScheduleRepository. Each ABC now extends `Repository["X"]` + `IReadRepository[X, str]` and declares abstract `exists_by_id(id: str) -> bool` (all 12 use `str` IDs; Enrollment is the only strongly-typed-ID repo). All 8 SQLAlchemy implementations (program, group, admission, assessment, attendance, billing_account, cash_session, lesson) gained optimized `exists_by_id` via `select(<table>.c.id)`; all 10 in-memory test repositories gained `exists_by_id` via dict lookup. `get_by_id` signatures preserved — zero breaking changes, no schema change, no aggregate/command/event/DTO/handler change. Workflow, WorkflowExecution, academic Group, and Schedule are domain ABCs only (no infrastructure), so only the interface changed for them. New tests: +52 domain contract tests (`TestDomainRepositoryContracts` — all 13 repos implement `IReadRepository` with correct aggregate/ID parameterization and abstract `get_by_id`/`exists_by_id`) and +8 infra `exists_by_id` persistence tests. Full regression: 1401 passed (+59 new), zero regressions; the 10 remaining errors are pre-existing legacy `app/models` import-order issues. **SK-008 is now CERTIFIED** (SK-008A Foundation + SK-008B Pilot + SK-008C Full Rollout).
+
+**ICurrentUser Application/Infrastructure Integration completed (SK-004B).** The shared kernel's `ICurrentUser` abstraction (SK-004A) is now consumed through the Application and Infrastructure layers via dependency injection, completing SK-004. Created `app/infrastructure/current_user.py` — `InfrastructureCurrentUser` (frozen dataclass implementing `ICurrentUser`) maps framework identity (JWT/CLI claims) to typed domain identifiers (`UserId`, `PersonId`, `RoleId`) exclusively at the infrastructure boundary; factories `anonymous()`/`system()`/`from_claims()` preserve the shared-kernel defaults. Created `app/infrastructure/di/__init__.py` — `CompositionRoot` (register/resolve with `ICurrentUser` pre-bound to anonymous) + `provide_current_user(claims)` DI entry point. Integrated into the application layer: 7 finance command handlers (RecordPayment, ApplyDiscount, IssueRefund, TransferCredit, RecordCashMovement, AuditCashSession, ReconcileCashSession) accept `current_user: ICurrentUser = _ANONYMOUS_USER` constructor injection; new `_actor()` helper resolves audit fields (`received_by`, `recorded_by`, `authorized_by`, `audited_by`, `reconciled_by`) — explicit command value wins, otherwise derived from the injected identity, anonymous falls back to `""` (prior behavior preserved). Zero domain changes; `app/domains/` never imports fastapi/jose/starlette/contextvars/sqlalchemy/flask (23 framework-independence scans pass). New tests: +467 (23 infrastructure current_user + DI, 13 application finance current_user, 431 framework independence). Shared kernel + application: 986/986 passing; full regression 1401 pre-existing tests intact (1845 total passing). **SK-004 is now CERTIFIED** (SK-004A Foundation + SK-004B Integration).
+
+**Shared Kernel API Freeze accepted (ADR-025).** The Shared Kernel public API is formally frozen effective immediately after Shared Kernel v1.1 certification. ADR-025 (`docs/architecture/adr/ADR-025-shared-kernel-api-freeze.md`) covers all 8 certified components — Identifiers/StronglyTypedId (SK-003), AuditInfo (SK-006), ConcurrencyToken (SK-005), ICurrentUser (SK-004), IReadRepository (SK-008), IIdGenerator (SK-007), Guard (SK-002), DomainEventDispatcher (SK-001). Stable contracts: public classes/interfaces/abstract bases, public methods/properties/exports, type parameters, method signatures, inheritance contracts, behavioral contracts. Allowed: bug fixes, performance/documentation improvements, internal refactoring, additional tests, internal/infrastructure optimization, dependency upgrades. Prohibited: any public API surface change, signature/generic change, inheritance-contract change, export change, breaking behavior, framework dependency, interface expansion, semantic change. New components require ALL five conditions (Repository Audit, Blueprint approved, ADR approved, Architectural Review approved, Business justification) — otherwise rejected. Modifications follow the mandatory 8-step process (Audit → Proposal → ADR → Review → Implementation → Regression → Documentation → Certification). Backward compatibility mandatory; breaking changes need a new major architecture version or an ADR-approved migration plan. Non-Goals (not frozen): Infrastructure, Application layer, BC implementations, repository implementations, persistence optimizations, internal algorithms, private helpers, test code, documentation. Zero code changes — governance only. **Shared Kernel Program: COMPLETE.** Future architecture focus: Identity & Access Management. No additional Shared Kernel work unless approved by ADR.
+
+**IAM Architecture Blueprint ready for review (ID-001).** Identity & Access Management architecture sprint (no code changes) produced `ID-001_IAM_BLUEPRINT.md` (BLUEPRINT READY FOR REVIEW). Full repository audit of the legacy auth stack (`app/models/user.py`/`role.py`/`permission.py`/`user_role.py`/`role_permission.py`, `app/core/security.py` pwdlib+JWT HS256, `app/core/config.py` JWT settings, two duplicated `get_current_user` dependencies in `app/core/dependencies.py` + `app/dependencies/auth.py`, `app/repositories/user_repository.py`, `app/api/v1/auth.py`/`users.py`) and the modern reuse surface (Shared Kernel `UserId`/`PersonId`/`RoleId`/`PermissionId`, `ICurrentUser`, `AuditInfo`, `ConcurrencyToken`, `IReadRepository`, `IIdGenerator`, `Guard`, `DomainEventDispatcher`, `InfrastructureCurrentUser.from_claims` + `CompositionRoot` DI, unused `UnauthorizedOperation`). Key findings: no modern IAM domain; no session/refresh persistence (revocation impossible); duplicate auth deps must collapse; SK-004/SK-004B plumbing is ready to replace the legacy auth deps. Aggregate determination: **User** (AR, owns **Credential** entities), **Role** (AR, owns RolePermission), **RoleAssignment** (AR — own lifecycle assign/revoke/delegate/expire), **Session** (AR — hashed refresh-token revocation/rotation), **Permission** = Value Object (`PermissionCode` catalog), **Person** = external reference to Admission BC (ADR-021, NOT an IAM aggregate). 12 architectural decisions (D1–D12) resolve the AUTH-001 open questions: Person stays with Admission; IAM-local ID VOs (`SessionId`/`RoleAssignmentId`/`CredentialId`/`RefreshTokenId`) defined inside `app/domains/identity/` to respect ADR-025's frozen kernel; JWT HS256 + pwdlib Argon2id retained; school-scoped roles; append-only audit table. Authentication: email+password, JWT access (30 min stateless) + hashed refresh sessions (7-day rotation), CLI/system accounts (v1.0); SSO/OAuth2/OIDC/MFA deferred v1.1. Authorization: hybrid RBAC + permission-based (`PermissionCode`) + policy-based (AND logic) + resource/scope, ABAC-ready. Four repository ABCs (`IUserRepository`, `IRoleRepository`, `IRoleAssignmentRepository`, `ISessionRepository`) — all extend `Repository` + `IReadRepository` per SK-008; `IPermissionRepository`/`IPersonRepository` deliberately NOT created (VO catalog / external ownership). Migration: ID-002 Domain → ID-003 Application → ID-004 Infrastructure → ID-005 API + auth replacement → ID-006 legacy removal, zero-downtime, finance `authorized_by` non-empty semantics preserved. 12 risks (R1–R12) documented. **Next: ADR-026 (Identity BC) → Architecture Review → ID-002.**
+
+**Identity Bounded Context boundaries frozen (ADR-026).** ADR-026 (`docs/architecture/adr/ADR-026-identity-bounded-context.md`) defines Identity as a **Core Domain**. Identity owns: User, Role, RoleAssignment, Session, Credential, Authentication, Authorization, Permission policies, and the identity lifecycle. Identity does NOT own business role concepts (Person, Student, Teacher, Parent, Employee, Registrar, Cashier, Guardian) — these belong to their business contexts (Person → Admissions per ADR-021); Identity references them through identifiers only. Ownership: Identity owns UserId/Credential/Session/RoleAssignment/Role/PermissionCode; references PersonId without owning Person. Dependency rules: Admissions/Finance/Teaching/Assessment/Workflow → Identity allowed; Identity → any other context **forbidden** (no cyclic dependencies; Identity is a dependency root). Integration: Identifiers, Domain Events, Application Services only — never direct Aggregate references. Anti-corruption: other contexts consume UserId/Role/Permission/auth-state via `ICurrentUser`, Identity queries, and events through an ACL — never import Identity aggregates. Identity publishes UserCreated, UserActivated, UserDisabled, RoleAssigned, RoleRevoked, PasswordChanged, SessionCreated, SessionExpired — and consumes **no** business events from other BCs. Repositories owned by Identity only: `IUserRepository`, `IRoleRepository`, `IRoleAssignmentRepository`, `ISessionRepository`. Shared Kernel reuse limited to the 8 frozen components — no expansion (ADR-025); Identity-specific IDs (SessionId, RoleAssignmentId, CredentialId, RefreshTokenId) stay local. Future features (OAuth2, OIDC, MFA, Device Trust, External Login Providers) remain inside Identity. Non-goals: Identity never becomes CRM/HR/Student Information/Personnel Management/Admissions. Zero code changes — governance only. **Next: ID-002 — Identity Domain Foundation.**
+
+**Identity Bounded Context frozen (ADR-026 APPROVED).** ADR-026 (`docs/architecture/adr/ADR-026-identity-bounded-context.md`) defines the architectural boundaries of the Identity Bounded Context, now a **Core Domain**. Ownership: Identity owns User, Role, RoleAssignment, Session, Credential, Authentication, Authorization, Permission policies, and the identity lifecycle. Identity does NOT own business role concepts (Person, Student, Teacher, Parent, Employee, Registrar, Cashier, Guardian) — these belong to their business contexts (Person → Admissions per ADR-021) and are referenced by identifier only. Dependency rules: Admissions/Finance/Teaching/Assessment/Workflow may depend on Identity; Identity must never depend on any other context (no cyclic dependencies — Identity is a dependency root). Integration: Identifiers, Domain Events, Application Services — never direct Aggregate references; other contexts consume identity info through `ICurrentUser`, Identity queries, and events via ACL. Repositories owned by Identity only: `IUserRepository`, `IRoleRepository`, `IRoleAssignmentRepository`, `ISessionRepository`. Shared Kernel reuse limited to the 8 frozen components — no expansion (ADR-025); Identity-specific IDs stay local to the context. Identity publishes UserCreated, UserActivated, UserDisabled, RoleAssigned, RoleRevoked, PasswordChanged, SessionCreated, SessionExpired; consumes no business events from other BCs. Future features (OAuth2, OIDC, MFA, Device Trust, External Login Providers) remain inside Identity. Identity shall never become CRM/HR/Student Information/Personnel/Admissions. Zero code changes. **Next: ID-002 — Identity Domain Foundation.**
+
+**Identity Domain Foundation completed (ID-002).** Implemented the complete Domain layer of the Identity Bounded Context at `app/domains/identity/` (19 new modules) — domain-only, no infrastructure/SQLAlchemy/FastAPI/JWT/DI (framework-independence scan auto-discovers and passes for all 19). **Value Objects:** `Email` (regex + 254-char), `Username` (3–50, charset), `PasswordHash` (algorithm-tagged, never plaintext), `PermissionCode` (`module.action[.resource][.scope]` with `module`/`action` accessors). **Local IDs** (kept inside the BC per ADR-025, mirroring the Shared Kernel `Identifier[str]` contract): `SessionId`, `CredentialId`, `RoleAssignmentId`, `RefreshTokenId`. **Credential entity** (owned by User): password rotation with `password_version`, expiry (`password_expires_at`), failed-attempt lockout (`record_failed_attempt`/`is_locked`/`record_success`), active/deactivate. **4 aggregate roots** (all `AggregateRoot[IdT]` + `ConcurrencyToken` versioning per the Program reference pattern): **User** with 5-state status machine (PENDING/ACTIVE/SUSPENDED/LOCKED/TERMINATED) enforcing transition invariants, owning a `credentials` list; **Role** with permission catalog (no duplicates) and system-role immutability; **RoleAssignment** with validity window invariant, `revoke()` (idempotency guard) and `is_active_at`/`is_expired_at`; **Session** with TTL invariant, hashed refresh-token reference, `revoke()`/`expire()`/`touch()`. **13 domain events** (all extend the frozen `DomainEvent`): UserCreated, UserActivated, UserDisabled, UserReactivated, UserLocked, UserUnlocked, UserTerminated, PasswordChanged, RoleAssigned, RoleRevoked, SessionCreated, SessionRevoked, SessionExpired — aligned with the AUTH-001 event-storming catalog. **4 repository interfaces** (`IUserRepository`, `IRoleRepository`, `IRoleAssignmentRepository`, `ISessionRepository`) extend `Repository + IReadRepository` with BC-specific lookups (`get_by_email`, `exists_by_username`, `list_active_by_user`, `exists_active_by_user_and_role`, etc.) plus `next_id()`. **13 domain exceptions** extending the shared hierarchy (Conflict/NotFound/BusinessRuleViolation/InvariantViolation). New tests: **178/178 passing** (`tests/domains/identity/` — VOs, Credential, 4 aggregates + invariants, 13 events, repo ABC contracts). Verification: ruff + mypy clean on `app/domains/identity`; full regression zero regressions (domains 1619, application 281, infrastructure 142, integration 5; full suite retains the 10 pre-existing legacy errors unchanged). **ID-002 is now CERTIFIED. Next: ID-003 — Identity AuthN/Application layer.**
+
+**Identity Persistence Foundation completed (ID-003).** Implemented `app/infrastructure/persistence/identity/` using the established SQLAlchemy Core table/mapper/repository pattern while keeping all domain code framework-free. To coexist with the legacy auth schema, Identity uses `identity_users`, `identity_credentials`, `identity_roles`, `identity_role_permissions`, `identity_role_assignments`, and `identity_sessions`. The schema provides primary keys, ownership FKs with `CASCADE`, lookup indexes, unique email/username/role-name/refresh-token-hash constraints, aggregate version columns, and audit columns. Implemented `SqlAlchemyUserRepository`, `SqlAlchemyRoleRepository`, `SqlAlchemyRoleAssignmentRepository`, and `SqlAlchemySessionRepository`; each satisfies its ID-002 ABC and provides concrete version-guarded `update()` behavior that raises `ConflictError` for stale aggregates. User credentials and role permissions persist as owned rows. `SessionUnitOfWork` remains the sole transaction owner. Alembic revision `b7e5c2a94d31` chains after `ff5db1e83255`; upgrade, repeat-upgrade, and downgrade to the legacy revision are verified. New isolated SQLite persistence suite: **24/24 passing**, including CRUD, repository contracts, lookups, optimistic concurrency, relationship loading, unique constraints, database cascade rules, UoW commit/rollback, and migration reversibility. Scoped regression: domains 1619/1619, application 281/281, infrastructure 166/166, integration 5/5; ruff/mypy and framework independence 450/450 pass. **ID-003 is CERTIFIED. Next: Identity Application layer.**
+
+**Identity Application Layer completed (ID-004).** Implemented the complete Application layer of the Identity Bounded Context at `app/application/identity/` — 11 commands, 6 queries, 4 DTOs, 17 handlers (11 command + 6 query), 1 application policy. Commands: CreateUser, ActivateUser, DeactivateUser, ChangePassword, AssignRole, RevokeRole, CreateRole, DeleteRole, CreateSession, RevokeSession, ExpireSession. Queries: GetUser, GetUserByEmail, GetRole, ListRoles, ListUserRoles, ListUserSessions. DTOs (`UserDTO`, `RoleDTO`, `RoleAssignmentDTO`, `SessionDTO`) expose primitives only; `SessionDTO` never leaks `refresh_token_hash`. Every handler depends on Identity repository ABCs + Shared Kernel abstractions only (no SQLAlchemy, no infrastructure construction), returns `Result[T, Failure]`, and uses the shared **`DomainEventDispatcher`** (SK-001) — Identity is its first production consumer — to orchestrate commit → pull events → publish. Input validation via VO construction (Email/Username/PasswordHash/typed IDs) in the Application layer; domain invariants stay in aggregates. `SessionLifetimePolicy` (config, default 7-day TTL) drives `CreateSessionHandler` expiry. `ICurrentUser` (SK-004B) injected into create handlers for `AuditInfo.created_by` capture (anonymous → None). **Repository contract additions (repository-first justified):** `IRoleRepository.list_all()` (ListRolesQuery, Program BC convention), `ISessionRepository.list_by_user()` (ListUserSessionsQuery), and `update()` declared on all four ABCs (mutation persistence; all ID-003 concrete repos pre-implemented it). New tests: **57/57 passing** (`tests/application/identity/` — all 17 handlers, DTO mapping, validation, duplicate detection, event dispatch, UoW commit behavior, repository mocking, commit-failure → no-events). Verification: ruff + mypy clean on `app/application/identity`; regression zero regressions — domains 1619/1619, application 338/338, infrastructure 170/170, integration 5/5, framework independence 450/450. **ID-004 is now CERTIFIED. Next: ID-005 — Identity API layer + auth replacement (routes, `provide_current_user` collapse, JWT/hashing wiring).**
+
+**Identity Authentication Core completed (ID-005).** Implemented `app/application/identity/services/` (abstractions) + `app/infrastructure/identity/` (concretes) — authentication services only, no Presentation Layer. **Password services:** `IPasswordHasher`/`IPasswordVerifier` + `Argon2Hasher` (pwdlib Argon2id, replaceable algorithm, constant-time verification, `needs_rehash()`). **JWT services:** `ITokenIssuer`/`ITokenValidator` + `PyJwtTokenIssuer`/`PyJwtTokenValidator` (HS256 access+refresh, key rotation via `verification_keys`, claims sub/sid/jti/roles/permissions/typ/iat/exp/iss/aud). **AuthenticationService:** login (credentials → User → Credential → verify → Session → JWT pair), logout (access token → decode → Session → revoke), refresh (validate → Session → rotate → new access token); replay protection via session revocation; SHA-256 refresh-token hash persistence (raw token never stored). 50 new infrastructure tests passing. **ID-005 CERTIFIED.**
+
+**Identity Presentation Adapter completed (ID-006).** Exposed the Identity Application Layer through FastAPI at `app/api/v1/identity/` — a pure adapter, no Domain/Persistence/Authentication changes. **17 endpoints** under `/api/v1` (login, logout, refresh, user read/create, role CRUD + assignment, session read). **HTTP request/response models** (`schemas.py`) separate from Application DTOs — never expose Domain objects, `refresh_token_hash`, or `password_hash`. **Dependency injection** (`dependencies.py`): FastAPI `Depends()` wires `IAuthenticationService`, `ITokenValidator`, `ITokenIssuer`, `IPasswordVerifier`, repositories, `UnitOfWork`, `ICurrentUser` — no endpoint constructs infrastructure. **Authentication middleware:** `get_current_user_dependency` (Bearer → `ITokenValidator` → `InfrastructureCurrentUser`, raw token captured for logout), `get_current_user_required` (401), `get_current_user_admin` (403). **Exception → HTTP mapping** (`exceptions.py`): ValidationError→400, Unauthorized(login/credential/token)→401, Unauthorized(authz)→403, NotFound→404, Conflict→409, BusinessRule/Invariant→400, unexpected→500, request-validation→422. **OpenAPI:** `/openapi.json`, `/docs`, `/redoc` with bearer security scheme and Authentication/Users/Roles/Sessions tags. **27 endpoint tests** passing. Additive change to `app/infrastructure/current_user.py` (`raw_token` capture). Regression: identity infra 74/74, full domain+application 1957, framework independence 450; ruff + mypy clean. **ID-006 CERTIFIED. Next: ID-007 — legacy auth removal.**
+
+### Completed Work Packages
+
+| WP | Title | Status |
+|---|---|---|
+| DWP-PROGRAM-001 | Value Objects & Exceptions | COMPLETED |
+| DWP-PROGRAM-002 | Domain Events | COMPLETED |
+| DWP-PROGRAM-003 | Program Domain Layer | COMPLETED |
+| DWP-PROGRAM-003A | Aggregate Integrity Review | COMPLETED — GOLDEN AGGREGATE CERTIFIED |
+| DWP-PROGRAM-004 | Application Layer | COMPLETED — CERTIFIED |
+| DWP-PROGRAM-005A | Infrastructure Architecture Review | COMPLETED — APPROVED |
+| DWP-PROGRAM-006 | Verification & Engineering Audit | COMPLETED — CERTIFIED (9.85/10) |
+| DWP-PROGRAM-007 | Final Certification | COMPLETED — REFERENCE DOMAIN CERTIFIED |
+| ADM-000 | Admission BC Business Discovery | COMPLETED |
+| ADM-001 | Admission BC Architectural Review | COMPLETED — CERTIFIED |
+| ADM-002 | Admission BC Blueprint Stabilization | COMPLETED — BLUEPRINT FROZEN |
+| ADM-003 | Admission BC Domain Implementation | COMPLETED — 105/105 TESTS PASSING |
+| ADM-004 | Admission BC Application & Infrastructure | COMPLETED — 47/47 TESTS PASSING |
+| **GROUP-002** | **Group BC Full Implementation** | **COMPLETED — 120/120 TESTS PASSING** |
+| **ENR-001** | **Enrollment BC Full Implementation** | **COMPLETED — 94/94 TESTS PASSING** |
+| **ASM-000** | **Assessment BC Business Discovery** | **COMPLETED** |
+| **ASM-001** | **Assessment BC Architectural Review** | **COMPLETED — CERTIFIED** |
+| **ASM-002** | **Assessment BC Blueprint Stabilization** | **COMPLETED — BLUEPRINT FROZEN** |
+| **ASM-003** | **Assessment BC Domain Layer Implementation** | **COMPLETED — 86/86 TESTS PASSING** |
+| **ASM-004** | **Assessment BC Application & Infrastructure Implementation** | **COMPLETED — 129/129 TESTS PASSING** |
+| **ASM-005** | **Assessment BC Verification & Certification** | **COMPLETED — CERTIFIED (9.70/10)** |
+| **TEACH-000** | **Teaching & Attendance Business Discovery** | **COMPLETED — 2 BCs (Teaching + Attendance)** |
+| **TEACH-001** | **Teaching BC Architectural Review** | **COMPLETED — CERTIFIED** |
+| **TEACH-002** | **Teaching BC Blueprint Stabilization** | **COMPLETED — BLUEPRINT FROZEN** |
+| **TEACH-003** | **Teaching BC Domain Layer Implementation** | **COMPLETED — 92/92 TESTS PASSING** |
+| **TEACH-004** | **Teaching BC Application & Infrastructure** | **COMPLETED — 48/48 TESTS PASSING** |
+| **TEACH-005** | **Teaching BC Verification & Certification** | **COMPLETED — CERTIFIED (9.85/10)** |
+| **ATT-000** | **Attendance BC Business Discovery** | **COMPLETED — DISCOVERY COMPLETE** |
+| **ATT-001** | **Attendance BC Architecture Review** | **COMPLETED — CERTIFIED WITH CORRECTIONS** |
+| **ATT-002** | **Attendance BC Blueprint Stabilization** | **COMPLETED — BLUEPRINT FROZEN** |
+| **ATT-003** | **Attendance BC Domain Layer Implementation** | **COMPLETED — 105/105 TESTS PASSING** |
+| **ATT-004** | **Attendance BC Application & Infrastructure** | **COMPLETED — 44/44 TESTS PASSING** |
+| **ATT-005** | **Attendance BC Verification & Certification** | **COMPLETED — CERTIFIED (100/100)** |
+| **FIN-000** | **Finance BC Business Discovery** | **COMPLETED — DISCOVERY COMPLETE** |
+| **FIN-003** | **Finance BC Domain Layer Implementation** | **COMPLETED — DOMAIN LAYER FULLY IMPLEMENTED** |
+| **IG-001** | **Finance BC Domain Purity Gate** | **COMPLETED — PASS WITH NOTES** |
+| **IG-002** | **Finance BC Invariant Enforcement Review** | **COMPLETED — PASS** |
+| **IG-003** | **Finance BC Event Consistency Review** | **COMPLETED — PASS WITH NOTES** |
+| **FIN-004** | **Finance BC Application & Infrastructure** | **COMPLETED** |
+| **FIN-004A** | **Finance BC Gap Closure (INV-FIN-047)** | **COMPLETED** |
+| **FIN-005** | **Finance BC Verification & Certification** | **COMPLETED — NOT CERTIFIED (0% test coverage)** |
+| **FIN-005A** | **Finance BC Gap Closure (INV-FIN-026)** | **COMPLETED — all known gaps closed** |
+| **FIN-006** | **Finance BC Test Suite (207 tests)** | **COMPLETED — 207/207 TESTS PASSING** |
+| **FIN-006A** | **Finance BC Production Defect Fix (missing Repository.get())** | **COMPLETED — 2 repos fixed** |
+| **FIN-006B** | **Finance BC Production Defect Fix (get_derived_balance crash)** | **COMPLETED — Balance VO introduced, 210/210 tests** |
+| **FIN-007** | **Finance BC Certification Audit** | **COMPLETED — CERTIFIED v1.0** |
+| **CORE-001** | **EduNova Core Domain Certification** | **COMPLETED — CERTIFIED WITH NOTES v1.0** |
+| **CORE-001A** | **Core Domain Release Hardening** | **COMPLETED — CERTIFIED v1.0.1** |
+| **GIT-001** | **Git Repository Hardening & GitHub Governance** | **COMPLETED** |
+| **SK-001** | **Shared Kernel — DomainEventDispatcher** | **COMPLETED — CERTIFIED** |
+| **GOV-003** | **Repository First Development Policy** | **ACCEPTED** |
+| **SK-002** | **Shared Kernel — Guard Clauses** | **COMPLETED — CERTIFIED** |
+| **SK-003A** | **Shared Kernel — StronglyTypedId Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-003B** | **StronglyTypedId Pilot Migration (Enrollment BC)** | **COMPLETED — CERTIFIED** |
+| **SK-007** | **Shared Kernel — IIdGenerator Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-004A** | **Shared Kernel — ICurrentUser Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-006A** | **Shared Kernel — AuditInfo Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-006B** | **AuditInfo Pilot Migration (AdmissionNote)** | **COMPLETED — CERTIFIED** |
+| **SK-006C** | **AuditInfo Full Rollout** | **COMPLETED — CERTIFIED** |
+| **SK-005A** | **ConcurrencyToken Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-005B** | **ConcurrencyToken Pilot Migration (Enrollment BC)** | **COMPLETED — CERTIFIED** |
+| **SK-008A** | **IReadRepository Foundation** | **COMPLETED — CERTIFIED** |
+| **SK-008B** | **IReadRepository Pilot Migration (Enrollment BC)** | **COMPLETED — CERTIFIED** |
+| **SK-005C** | **ConcurrencyToken Full Rollout (8 Aggregate Roots)** | **COMPLETED — CERTIFIED** |
+| **SK-005D** | **Workflow Concurrency Gap Closure (WorkflowDefinition)** | **COMPLETED — CERTIFIED** |
+| **SK-008C** | **IReadRepository Full Rollout (12 repositories)** | **COMPLETED — CERTIFIED** |
+| **SK-004B** | **ICurrentUser Application/Infrastructure Integration** | **COMPLETED — CERTIFIED** |
+| **ADR-025** | **Shared Kernel API Freeze** | **APPROVED — API FROZEN** |
+| **ID-001** | **IAM Architecture Blueprint** | **COMPLETED — BLUEPRINT READY FOR REVIEW** |
+| **ADR-026** | **Identity Bounded Context** | **APPROVED — CONTEXT FROZEN** |
+| **ADR-026** | **Identity Bounded Context** | **APPROVED — BOUNDARIES FROZEN** |
+| **ID-002** | **Identity BC Domain Layer (VOs, Credential, 4 aggregates, 13 events, 4 repo interfaces)** | **COMPLETED — CERTIFIED (178/178 TESTS PASSING)** |
+| **ID-003** | **Identity Persistence Foundation (schema, mappers, 4 repositories, Alembic, UoW, persistence tests)** | **COMPLETED — CERTIFIED (24/24 TESTS PASSING)** |
+| **ID-004** | **Identity Application Layer (11 commands, 6 queries, 4 DTOs, 17 handlers, policy, DomainEventDispatcher)** | **COMPLETED — CERTIFIED (57/57 TESTS PASSING)** |
+| **ASR-001** | **Architecture Stabilization Review (9 reviews, all PASS, GO decision)** | **COMPLETED — APPROVED (Architecture Baseline LOCKED)** |
+| **ID-005** | **Identity Authentication Core (PasswordHasher, PasswordVerifier, TokenIssuer, TokenValidator, AuthenticationService, SessionService, RefreshTokenService, 50 infra tests)** | **COMPLETED — CERTIFIED** |
+| **ID-006** | **Identity Presentation Adapter (17 FastAPI endpoints, HTTP schemas, DI, auth middleware, OpenAPI, error mapping, 27 endpoint tests)** | **COMPLETED — CERTIFIED** |
+
+### What Exists
+
+#### Teaching BC (CERTIFIED — 9.85/10)
+- **Classification:** Core Domain
+- **Status:** Fully implemented and certified
+- **Aggregate Root:** Lesson with create, begin, complete, cancel, postpone, reschedule, replace_teacher — 5-state lifecycle (SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, POSTPONED), 6 allowed / 5 forbidden transitions
+- **Value Objects:** LessonStatus (5-state enum with ClassVar transition map), LessonNumber (frozen dataclass, positive int)
+- **Entities:** None (Lesson is standalone aggregate; TeacherNote = scalar field)
+- **Events:** 9 domain events — 6 internal (LessonScheduled, LessonStarted, LessonCompleted, LessonCancelled, LessonPostponed, TeacherReplaced) + 3 integration (UnitCompleted, LevelMidpoint, LevelCompleted → Assessment BC)
+- **Business Rules:** 15 (BR-TEA-01 through BR-TEA-15) — scheduling, milestone, teacher replacement, lesson log — 100% traceability
+- **Policies:** LessonCompletionPolicy (config), SubstituteEligibilityPolicy (config), MilestoneThresholdPolicy (config) — 3 config parameters, no ABCs
+- **KPIs:** 12 operational KPIs with formula, target, frequency, drill-down, alert thresholds
+- **Legacy Migration:** 4-phase plan (Scaffold → Wire Domain → Remove Legacy → Integration)
+- **Application Layer:** 8 commands, 6 queries, 1 DTO (LessonDTO), 14 handlers
+- **Infrastructure:** 1 SQLAlchemy table (lessons), mapper (lesson_to_row/row_to_lesson), SqlAlchemyLessonRepository with optimistic locking
+- **Tests:** 140 (92 domain + 29 application + 19 infrastructure) — ALL PASSING
+- **Verification Score:** 9.85/10, 0 defects found
+- **Docs:**
+  - `edunova-blueprint/docs/teaching/TEACHING_BUSINESS_DISCOVERY.md`
+  - `edunova-blueprint/docs/teaching/TEACHING_ARCHITECTURE_REVIEW.md`
+  - `edunova-blueprint/docs/teaching/TEACHING_DOMAIN_SPEC.md`
+- **Gov:**
+  - `edunova-blueprint/governance/TEACHING_BOUNDARY_REVIEW.md`
+  - `edunova-blueprint/governance/TEACHING_PIPELINE.md`
+  - `edunova-blueprint/governance/TEACHING_TRACEABILITY_MATRIX.md`
+  - `edunova-blueprint/governance/TEACHING_EVENT_CATALOG.md`
+  - `edunova-blueprint/governance/TEACHING_POLICY_CATALOG.md`
+  - `edunova-blueprint/governance/TEACHING_STATE_MACHINE.md`
+  - `edunova-blueprint/governance/TEACHING_KPI_SPECIFICATION.md`
+  - `edunova-blueprint/governance/TEACHING_LEGACY_MIGRATION_PLAN.md`
+  - `edunova-blueprint/governance/TEACHING_SCORECARD.md`
+  - `edunova-blueprint/governance/TEACHING_CERTIFICATION.md`
+  - `edunova-blueprint/verification/TEACH-005.md`
+
+#### Attendance BC (Discovery Complete)
+- **Classification:** Supporting Domain
+- **Aggregate Root:** SessionAttendance with open, publish, correct — 3-state lifecycle (RECORDING, PUBLISHED, CORRECTED → re-PUBLISHED cycle)
+- **Entities:** AttendanceEntry (student_id, status, minutes_late, reason, recorded_by, recorded_at) — child of SessionAttendance
+- **Value Objects:** AttendanceStatus (3-state: RECORDING, PUBLISHED, CORRECTED), AttendanceEntryStatus (PRESENT, ABSENT, EXCUSED, LATE), LateMinutes (positive int), AbsenceReason (non-empty string)
+- **Events:** 9 domain events — 5 internal (AttendanceSessionOpened, AttendanceRecorded, AttendanceCorrected, AttendanceLocked) + 4 integration (AttendancePublished, StudentPresent, StudentAbsent, StudentLate, StudentExcused → Finance BC)
+- **Business Rules:** 18 (BR-ATT-01 through BR-ATT-18) — 6 recording, 3 publication, 3 late arrival, 3 correction, 3 cross-domain
+- **Policies:** 5 config parameters (AttendanceThresholdPolicy, LateThresholdPolicy, ExcusedAbsencePolicy, AttendanceCorrectionPolicy, PublicationPolicy)
+- **ADR-021 Resolution:** Teacher marks attendance (primary); Admission handles exceptions (follow-up, justifications, corrections)
+- **Cross-domain:** Reads Teaching BC (Lesson) + Enrollment BC (students); emits to Finance BC + Admission BC
+- **Docs:**
+  - `edunova-blueprint/docs/attendance/ATTENDANCE_BUSINESS_DISCOVERY.md`
+  - `edunova-blueprint/governance/ATTENDANCE_BOUNDARY_REVIEW.md`
+  - `edunova-blueprint/governance/ATTENDANCE_PIPELINE.md`
+  - `edunova-blueprint/docs/teaching/TEACHING_BUSINESS_DISCOVERY.md` (shared section 3)
+
+#### Program BC (Reference Domain)
+- **Aggregate Root:** `Program` with factory `.create()`, lifecycle, level management, book/assessment assignment
+- **Entities:** `Level`, `BookPackage`, `AssessmentPlan`
+- **Value Objects:** `ProgramCode`, `LevelCode`, `BookPrice`, `ProgramStatus`
+- **Events:** 7 domain events
+- **Repository:** `ProgramRepository` ABC
+- **Policies:** `PromotionPolicy` and `PlacementPolicy` ABCs (skeletons)
+- **Application Commands:** 8 command classes
+- **Application Queries:** 4 query classes
+- **Application DTOs:** `ProgramDTO`, `LevelDTO`
+- **Handlers:** 8 command + 4 query handlers
+- **Tests:** 47 domain + 36 application + 17 infrastructure, all 100 passing
+- **Governance:** Full governance documentation set
+
+#### Admission BC
+- **Aggregate Root:** `AdmissionRequest` with factory `.create()`, 10 lifecycle methods, transition guards, event recording, version increment
+- **Entities:** `Person`, `Guardian`, `ContactAttempt`, `AdmissionNote`
+- **Value Objects:** `PhoneNumber`, `GuardianInformation`, `DesiredProgram`, `DesiredLevel`, `PreferredSchedule`, `AdmissionStatus` (9-state state machine)
+- **Events:** 10 domain events
+- **Exceptions:** `InvalidAdmissionStateError`
+- **Repository:** `AdmissionRepository` ABC
+- **Application:** 12 commands, 3 queries, 5 DTOs, 15 handlers
+- **Infrastructure:** `SqlAlchemyAdmissionRepository` with optimistic locking
+- **Tests:** 152 (105 domain + 33 application + 14 infrastructure)
+
+#### Enrollment BC
+- **Aggregate Root:** `Enrollment` with factory `.create()`, lifecycle (PENDING→ACTIVE→PROMOTED/TRANSFERRED/WITHDRAWN/FAILED/CANCELLED/COMPLETED terminal), activate (+ StudyContractRequested), promote (+ creates new Enrollment), transfer (+ creates new Enrollment), fail (+ creates new Enrollment), withdraw, cancel, complete
+- **Value Objects:** `EnrollmentStatus` (8-state state machine)
+- **Events:** 9 domain events
+- **Exceptions:** `InvalidEnrollmentStateError`
+- **Repository:** `EnrollmentRepository` ABC with 7 methods
+- **Application:** 8 commands, 4 queries, 1 DTO, 12 handlers
+- **Infrastructure:** `SqlAlchemyEnrollmentRepository` with 1 table, optimistic locking
+- **Tests:** 94 (52 domain + 25 application + 17 infrastructure)
+
+#### Assessment BC
+- **Domain Classification:** Core Domain — directly delivers certification of student achievement
+- **Aggregate Root:** `Assessment` (single aggregate for all 6 assessment types) with factory `.create()`, 4-state lifecycle (SCHEDULED → IN_PROGRESS → COMPLETED → PUBLISHED, 1 terminal state)
+- **Entities:** `AssessmentResult` (one per student), `SkillResult` (per skill per result), `AssessmentNote`
+- **Value Objects:** `AssessmentStatus` (4-state with ClassVar transition map), `AssessmentType` (6 values), `Grade` (A/B/C/D/F with `is_passing()`), `PassFail`, `Skill` (8 skills), `Score` (Decimal, 0–100)
+- **Events:** 10 domain events: `AssessmentScheduled`, `AssessmentStarted`, `AssessmentCompleted`, `AssessmentPublished` (internal); `StudentPassed`, `StudentFailed`, `SupplementaryRequired`, `PromotionApproved` (event-as-command), `GraduationApproved` (event-as-command), `PlacementDetermined` (event-as-command) — cross-domain
+- **Policies:** `PassingPolicy`, `SupplementaryPolicy`, `RetakePolicy` (config, owned); `PromotionPolicy`, `PlacementPolicy` (ABCs, consumed from Program BC) — all FROZEN
+- **Business Rules:** 26 (BR-ASM-01 through BR-ASM-26), 100% traceability — all FROZEN
+- **Architecture decisions:** 12 documented — single aggregate for all types, Entity for AssessmentResult/SkillResult, Score as Decimal, no Domain Service needed, policies-as-config, events-as-commands — all FROZEN
+- **Events catalog:** 10 events with full metadata (purpose, producer, consumers, payload, ordering, idempotency, version) — all FROZEN
+- **State machine:** 4 states, 6 allowed transitions, 5 forbidden, 5 state invariants, 3 actors — CERTIFIED AND FROZEN
+- **KPIs:** 12 operational KPIs specified with formula, target, frequency, drill-down, alert thresholds
+- **Cross-domain:** Read-only dependencies on Program BC (templates, policies, level structure), Enrollment BC (students), Group BC (membership); emits 6 events to Enrollment BC; consumes Teaching BC events (future); signals Finance BC (future) — all FROZEN
+- **Blueprint documents:** Domain Spec, Event Catalog, Policy Catalog, State Machine, KPI Specification — all FROZEN
+- **Application:** 8 commands, 6 queries, 3 DTOs, 14 handlers
+- **Infrastructure:** `SqlAlchemyAssessmentRepository` with 4 tables, optimistic locking
+- **Tests:** 129 (86 domain + 27 application + 16 infrastructure) — ALL PASSING
+
+#### Group BC
+- **Aggregate Root:** `Group` with factory `.create()`, lifecycle (PLANNED/ACTIVE/INACTIVE/CLOSED/CANCELLED), teacher assignment, schedule assignment, tuition adjustment, capacity adjustment, merge recommendation
+- **Entities:** `TeacherAssignment`, `ScheduleAssignment`, `TuitionHistoryEntry`, `CapacityHistoryEntry`
+- **Value Objects:** `GroupStatus` (5-state state machine)
+- **Events:** 9 domain events: `GroupCreated`, `GroupActivated`, `GroupClosed`, `GroupNameEdited`, `TeacherAssigned`, `ScheduleAssigned`, `TuitionAdjusted`, `CapacityAdjusted`, `MergeRecommended`
+- **Exceptions:** `InvalidGroupStateError`
+- **Repository:** `GroupRepository` ABC with 7 methods
+- **Application:** 11 commands, 3 queries, 5 DTOs, 14 handlers
+- **Infrastructure:** `SqlAlchemyGroupRepository` with 5 tables, optimistic locking
+- **Tests:** 120 (70 domain + 33 application + 17 infrastructure)
+
+### Key Decisions
+
+#### Program BC
+1. Program uses `DRAFT → ACTIVE → ARCHIVED → ACTIVE` lifecycle with `ProgramStatus` enforcing transitions
+2. Level configuration allowed in DRAFT; operations require ACTIVE, blocked when ARCHIVED
+3. `activate()` precondition: at least one Level must exist
+4. All domain events recorded by Program aggregate root
+5. Application handlers use `repo.next_id()` for entity IDs
+6. `CreateProgramHandler` checks `exists_by_code()` before creating
+
+#### Admission BC
+7. AdmissionRequest uses string IDs (not UUID) for external system compatibility
+8. `record_contact()` auto-appends `ContactAttempt` when transitioning from CONTACT_SCHEDULED
+9. `add_note()` and `add_contact_attempt()` are free operations (no status change or version increment)
+10. `enrollment_requested` emits `EnrollmentRequested` as event-as-command
+
+#### Enrollment BC
+16. Enrollment lifecycle: PENDING → ACTIVE (with StudyContractRequested) → 6 terminal states (PROMOTED, TRANSFERRED, WITHDRAWN, FAILED, CANCELLED, COMPLETED)
+17. `activate()` emits both `EnrollmentActivated` and `StudyContractRequested` events (BR-10: Finance creates Study Contract)
+18. `promote()`, `transfer()`, `fail()` close current enrollment AND application handler creates new enrollment in same UoW (BR-4, BR-5, BR-7)
+19. `cancel()` allowed from PENDING only (before activation)
+20. No child entities — Enrollment has no owned collections per BR-8/BR-9/BR-10/BR-11
+
+#### Group BC
+11. Group lifecycle: PLANNED → ACTIVE → INACTIVE → ACTIVE (cycle), CLOSED/CANCELLED (terminal)
+12. Capacity reduction to ≤ 3 auto-triggers `MergeRecommended` event (BR-13)
+13. Teacher assignment uses `from_lesson` (lesson number, not date) per BR-6
+14. All history lists (teacher, schedule, tuition, capacity) use delete-and-reinsert persistence pattern
+15. Name editing, teacher/schedule assignment, tuition/capacity adjustments allowed in any non-terminal state
+
+### Next Tasks
+
+| Task | Description |
+|---|---|---|
+| ID-005 | Identity Authentication Core — CERTIFIED (PasswordHasher, PasswordVerifier, TokenIssuer, TokenValidator, AuthenticationService, 50 infra tests) |
+| ID-006 | Identity Presentation Adapter — CERTIFIED (17 FastAPI endpoints, HTTP schemas, DI, auth middleware, OpenAPI, error mapping, 27 endpoint tests) |
+| ID-007 / TECH-002 | Legacy auth removal — COMPLETE (CERTIFIED, see `verification/TECH-002_CLEANUP_REPORT.md`). Orphaned legacy auth removed: `app/api/v1/auth.py`, `app/services/auth_service.py`, `app/schemas/auth.py`, `app/api/v1/users.py`, `app/repositories/user_role_repository.py`, `app/schemas/user.py`. Legacy current-user stack (`dependencies/auth.py`, `core/security.py`, `core/dependencies.py`, `models/user.py`, `models/user_role.py`, `repositories/user_repository.py`) RETAINED — still consumed by the 10 live business routers for `school_id` tenant scoping and by teacher provisioning; blocked on tenant-scoped identity (new capability). |
+| FIN-008 | Finance BC API Endpoints & DI Wiring | |
+| DWP-PROGRAM-005 | Program BC Infrastructure: API endpoints, DI wiring |
+| General | FastAPI endpoints / API layer for Teaching BC |
+| General | FastAPI endpoints / API layer for Assessment BC |
+| General | FastAPI endpoints / API layer for Group BC |
+| General | FastAPI endpoints / API layer for Enrollment BC |
+| General | FastAPI endpoints / API layer for Admission BC |
+| General | Implement concrete PromotionPolicy and PlacementPolicy |
+| General | Register events in DOMAIN_EVENT_CATALOG.md (governance) |
+
+### How to Run
+
+```bash
+cd backend
+
+# Domain tests (use --noconftest to skip PostgreSQL)
+python -m pytest tests/domains/identity -v --noconftest
+python -m pytest tests/domains/academic/test_program_domain.py -v --noconftest
+python -m pytest tests/domains/admission/test_admission_domain.py -v --noconftest
+python -m pytest tests/domains/group/test_group_domain.py -v --noconftest
+python -m pytest tests/domains/enrollment/test_enrollment_domain.py -v --noconftest
+python -m pytest tests/domains/assessment/test_assessment_domain.py -v --noconftest
+python -m pytest tests/domains/finance/test_finance_domain.py -v --noconftest
+
+# Application tests
+python -m pytest tests/application/program/test_program_application.py -v --noconftest
+python -m pytest tests/application/admission/test_admission_application.py -v --noconftest
+python -m pytest tests/application/group/test_group_application.py -v --noconftest
+python -m pytest tests/application/enrollment/test_enrollment_application.py -v --noconftest
+python -m pytest tests/application/assessment/test_assessment_application.py -v --noconftest
+python -m pytest tests/application/finance/test_finance_application.py -v --noconftest
+
+# Infrastructure tests (run separately per BC due to conftest isolation)
+python -m pytest tests/infrastructure/program/test_repository.py -v
+python -m pytest tests/infrastructure/admission/test_repository.py -v
+python -m pytest tests/infrastructure/group/test_repository.py -v
+python -m pytest tests/infrastructure/enrollment/test_repository.py -v
+python -m pytest tests/infrastructure/assessment/test_repository.py -v
+python -m pytest tests/infrastructure/finance/test_repository.py -v
+python -m pytest tests/infrastructure/identity -v
+
+# Integration tests (use --noconftest to skip root PostgreSQL fixture)
+python -m pytest tests/integration/test_finance_integration.py -v --noconftest
+
+# Lint & type check
+python -m ruff check app/domains/ app/application/ app/infrastructure/
+python -m mypy app/domains/ app/application/ app/infrastructure/
+```
+
+Note: The root `tests/conftest.py` has an `autouse` fixture requiring PostgreSQL. Domain & application tests must be run with `--noconftest`. Infrastructure tests use their own SQLite in-memory conftest.
+
+### Architecture
+
+```
+app/application/
+  __init__.py                    # Public API exports (all BCs)
+  command.py / query.py          # Command/Query/Handler (Kernel)
+  service.py / unit_of_work.py / transaction.py / event_publisher.py
+  admission/                     # 12 commands, 3 queries, 15 handlers
+  program/                       # 8 commands, 4 queries, 12 handlers
+  enrollment/                    # 8 commands, 4 queries, 12 handlers
+  group/                         # 11 commands, 3 queries, 14 handlers
+  assessment/                    # 8 commands, 6 queries, 14 handlers
+
+app/domains/
+  academic/                      # Program aggregate (certified)
+  admission/                     # AdmissionRequest aggregate
+  enrollment/                    # Enrollment aggregate
+  group/                         # Group aggregate
+
+app/domains/group/
+  entities/
+    group.py                     # Aggregate root
+    teacher_assignment.py        # Entity (owned by Group)
+    schedule_assignment.py       # Entity (owned by Group)
+    tuition_history_entry.py     # Entity (owned by Group)
+    capacity_history_entry.py    # Entity (owned by Group)
+  value_objects/
+    group_status.py              # 5-state state machine
+  events/                        # 9 domain events
+  exceptions/
+    invalid_group_state.py
+  repositories/
+    group_repository.py          # ABC
+
+app/domains/finance/
+  aggregates/
+    billing_account.py           # BillingAccount (AR) + PaymentRequestEntity
+    cash_session.py              # CashSession (AR)
+  entities/                      # 9 child entities (BillingContact, PaymentRequestLineItem, etc.)
+  value_objects/                 # 12 VOs (Money, PaymentRequestStatus, FeeType, etc.)
+  events/                        # 16 internal + 7 integration events
+  events/consumed/               # 8 consumed events
+  exceptions/
+    finance_exceptions.py        # 7 domain exceptions
+  repositories/
+    billing_account_repository.py  # ABC
+    cash_session_repository.py     # ABC
+  services/
+    finance_domain_service.py    # FinanceDomainService
+  policies/
+    billing_policy.py            # BillingPolicy (config, active)
+    discount_policy.py           # DiscountPolicy (config, active)
+    refund_policy.py             # RefundPolicy (config, active)
+    cash_session_policy.py       # CashSessionPolicy (config, active)
+    audit_policy.py              # AuditPolicy (config, active)
+
+app/infrastructure/persistence/enrollment/
+  enrollment_table.py             # 1 SQLAlchemy Core table
+  enrollment_mapper.py            # Domain ↔ persistence mapper
+  enrollment_repository.py        # SqlAlchemyEnrollmentRepository
+
+app/infrastructure/persistence/group/
+  group_table.py                 # 5 SQLAlchemy Core tables
+  group_mapper.py                # Domain ↔ persistence mapper
+  group_repository.py            # SqlAlchemyGroupRepository
+
+app/infrastructure/persistence/assessment/
+  assessment_table.py            # 4 SQLAlchemy Core tables
+  assessment_mapper.py           # Domain ↔ persistence mapper
+  assessment_repository.py       # SqlAlchemyAssessmentRepository
+```
+
+---
+
+*HANDOFF updated: 2026-08-01 (TECH-002 completed — Legacy Authentication Cleanup CERTIFIED — orphaned legacy auth removed; legacy current-user stack retained for the 10 live business routers pending a tenant-scoped identity capability)*

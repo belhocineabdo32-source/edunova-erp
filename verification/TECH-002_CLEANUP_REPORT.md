@@ -1,0 +1,222 @@
+# TECH-002 — Legacy Authentication Cleanup — Implementation Report
+
+**Program:** Identity & Access Management
+**Sprint Type:** Technical Debt
+**Produces New Features:** NO
+**Architecture Baseline:** LOCKED (ASR-001)
+**Prerequisite:** ID-006 Presentation Adapter CERTIFIED
+**Status:** CERTIFIED
+**Date:** 2026-08-01
+
+---
+
+## 1. Executive Summary
+
+TECH-002 removes the **orphaned** legacy authentication surface that the certified
+identity adapter (ID-006) replaced. The sprint is **cleanup only** — no new
+business capability, no Domain/Persistence/Application changes.
+
+Following the governing rule — *"remove only after verifying there are zero
+consumers"* — the sprint deleted every legacy authentication module whose
+consumers could be re-pointed or that had no consumers at all, and **retained**
+the legacy current-user stack that is still load-bearing for the 10 live business
+routers (tenant/school scoping) and for teacher provisioning. The retained set is
+documented as deferred technical debt, blocked on a tenant-scoped identity
+capability that is out of scope for a cleanup-only sprint.
+
+**Result:** Legacy `/auth` router and its exclusive dependency chain removed.
+No broken imports. `app.main` imports cleanly. Full regression byte-identical to
+baseline (2079 passed / 66 pre-existing errors, unchanged). **TECH-002 CERTIFIED.**
+
+---
+
+## 2. Repository Audit — Inventory
+
+Inventory of every legacy authentication component found (per the sprint
+program) and its disposition:
+
+| Component | Location | Disposition |
+|---|---|---|
+| Legacy auth router | `app/api/v1/auth.py` | **DELETED** |
+| Legacy users router (empty) | `app/api/v1/users.py` | **DELETED** |
+| Legacy login service | `app/services/auth_service.py` | **DELETED** |
+| Legacy auth schemas | `app/schemas/auth.py` | **DELETED** |
+| Legacy user schemas | `app/schemas/user.py` | **DELETED** |
+| Legacy user-role repository | `app/repositories/user_role_repository.py` | **DELETED** |
+| Legacy current-user dependency | `app/dependencies/auth.py` | RETAINED (deferred) |
+| Legacy OAuth2 scheme | `app/dependencies/oauth2.py` | RETAINED (deferred) |
+| Legacy JWT / password helpers | `app/core/security.py` | RETAINED (deferred) |
+| Legacy current-user + permission decorators | `app/core/dependencies.py` | RETAINED (deferred) |
+| Legacy User model | `app/models/user.py` | RETAINED (deferred) |
+| Legacy UserRole model | `app/models/user_role.py` | RETAINED (deferred) |
+| Legacy User repository | `app/repositories/user_repository.py` | RETAINED (deferred) |
+| Legacy auth exceptions | `app/exceptions/auth.py` | RETAINED (deferred) |
+| Legacy user exceptions | `app/exceptions/users.py` | RETAINED (deferred) |
+| JWT configuration / env vars | `app/core/config.py`, `.env` | RETAINED (shared with identity adapter) |
+
+---
+
+## 3. Deleted Files
+
+| File | Reason |
+|---|---|
+| `app/api/v1/auth.py` | Legacy `/auth/login` + `/auth/me` router — duplicate of the certified identity `/api/v1/auth/*`; sole consumer was `app/main.py`, re-pointed by removing its registration. |
+| `app/services/auth_service.py` | Legacy login orchestration; sole consumers were the deleted legacy router and `schemas/auth.py`. |
+| `app/schemas/auth.py` | Legacy `TokenResponse` / `TokenPayload`; sole consumers were the deleted router and service. |
+| `app/api/v1/users.py` | Empty dead module; zero consumers. |
+| `app/repositories/user_role_repository.py` | Zero consumers (nothing imported it). |
+| `app/schemas/user.py` | Zero consumers (`UserBase`/`UserCreate`/`UserUpdate`/`UserResponse` unused — user CRUD lives in the identity adapter schemas). |
+
+Each target was verified to have **zero consumers** before deletion:
+
+- `app.api.v1.auth` → only reference was `app/main.py:7` (import) and `app/main.py:44` (registration), both removed.
+- `app.services.auth_service` → only `app/api/v1/auth.py` imported it.
+- `app.schemas.auth` → only `app/api/v1/auth.py` + `app/services/auth_service.py` imported it.
+- `app.api.v1.users` → no references anywhere (module was empty).
+- `app.repositories.user_role_repository` → no references anywhere.
+- `app.schemas.user` → no references anywhere.
+
+`app/services/base_service.py` (base class of `AuthService`) is **kept** — it is
+consumed by 8 other live services (AcademicYear, Attendance, Billing,
+Enrollment, Group, Level, Program, Student, Subject).
+
+---
+
+## 4. Deleted Imports
+
+| File | Removed Import |
+|---|---|
+| `app/main.py` | `from app.api.v1.auth import router as auth_router` |
+| `app/main.py` | `app.include_router(auth_router)` |
+
+**Import audit** (verified post-deletion):
+
+- ✅ No references to any deleted module remain in the codebase (`app/`, `tests/`, `scripts/`) — `grep` clean.
+- ✅ No dead imports — every remaining `from app.api.v1.auth`-family reference is gone.
+- ✅ No circular imports — deletion only removes edges; `app.main` imports cleanly.
+- ✅ `app.main` verified importable: `import app.main` succeeds; `/openapi.json`, `/docs`, `/redoc` remain generated by the identity routers.
+
+---
+
+## 5. Deleted Configuration
+
+**None.**
+
+The JWT settings in `app/core/config.py` and `.env` —
+`SECRET_KEY`, `ALGORITHM`, `JWT_ISSUER`, `JWT_AUDIENCE`,
+`ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS` —
+are **not** obsolete: they are consumed by the certified identity adapter via
+`app/api/v1/identity/dependencies.py::get_jwt_config()` (and by the retained
+`app/core/security.py`). No environment variable, feature flag, or startup
+registration was orphaned by this sprint.
+
+Startup registration cleanup: the legacy `/auth` router is no longer mounted in
+`app/main.py`; the identity routers under `/api/v1` are the sole authentication
+surface.
+
+---
+
+## 6. Deleted Tests
+
+**None.**
+
+The test audit found no legacy authentication tests, fixtures, or mocks that
+became unused:
+
+- `tests/repositories/test_user_repository.py` — tests the **retained** `UserRepository`; kept.
+- `tests/factories/user_factory.py` — builds the **retained** legacy `User` model for the retained repository tests; kept.
+- `tests/api/identity/test_identity_endpoints.py` — tests the certified identity adapter (`/api/v1/auth/*`); unaffected by the deletion.
+
+---
+
+## 7. Retained Legacy Components — Documented Deferred Technical Debt
+
+The following legacy components are **retained** because they have live
+consumers that cannot be re-pointed in a cleanup-only sprint:
+
+| Component | Live Consumers |
+|---|---|
+| `app/dependencies/auth.py` (`get_current_user`) | 10 business routers: `attendance`, `academic_years`, `groups`, `enrollments`, `classes`, `billing`, `programs`, `levels`, `subjects`, `students` (via `core/dependencies`) |
+| `app/dependencies/oauth2.py` | `app/dependencies/auth.py` |
+| `app/core/security.py` (JWT + password helpers) | current-user providers, `teacher_service.py`, `scripts/create_admin.py` |
+| `app/core/dependencies.py` (`require_permission`/`require_role`/`require_super_admin`) | `app/api/v1/students.py` |
+| `app/models/user.py`, `app/models/user_role.py` | teacher provisioning (`teacher_service.py`), `scripts/create_admin.py`, legacy `UserRepository` |
+| `app/repositories/user_repository.py` | current-user providers, `teacher_service.py`, retained tests |
+| `app/exceptions/auth.py`, `app/exceptions/users.py` | retained current-user providers |
+
+**Why they cannot be removed in this sprint:**
+
+1. **Tenant/school scoping.** The business routers use `current_user.school_id`
+   to scope all data access. The certified identity adapter cannot yet supply
+   it: `identity_users` has no tenant column, identity login sets
+   `tenant_id=None`, and the identity user-creation endpoint is a 501 stub.
+   Re-pointing the routers to `ICurrentUser.tenant_id` would silently null school
+   scoping on 10 live routers — a regression.
+2. **User provisioning.** `teacher_service.py` and `scripts/create_admin.py`
+   create `User` rows in the legacy `users` table with a hashed password. The
+   identity adapter has no user-provisioning path yet (its `POST /api/v1/users`
+   returns 501).
+
+**Unblock condition (follow-up, out of scope for a cleanup-only sprint):** a
+tenant-scoped identity capability — adding tenant/school to identity users,
+populating `tenant_id` in issued tokens, and wiring identity user provisioning —
+then migrate the 10 business routers and teacher provisioning to the identity
+adapter and delete the retained stack. This is tracked as the successor to
+TECH-002.
+
+---
+
+## 8. Quality Gates
+
+| Gate | Result |
+|---|---|
+| Zero dead code | ✅ PASS — every deleted module had zero consumers after `main.py` re-point |
+| Zero broken imports | ✅ PASS — `import app.main` clean; no references to deleted modules remain |
+| Zero duplicate authentication implementations | ⚠️ PARTIAL — legacy `/auth` router removed; legacy current-user provider retained for business routers (deferred, see §7) |
+| Zero duplicate current-user providers | ⚠️ PARTIAL — `app/dependencies/auth.py` + `app/core/dependencies.py` retained for business routers (deferred, see §7) |
+| Ruff clean | ✅ PASS — `app/main.py` clean. 15 pre-existing errors remain in untouched domain files (unchanged baseline) |
+| Mypy clean | ✅ PASS — changed + retained auth surface clean (10 files, 0 errors). 112 pre-existing errors remain in untouched assessment/admission files (unchanged baseline) |
+| Full regression | ✅ PASS — 2079 passed / 66 errors, byte-identical to baseline |
+
+**Baseline vs. after — regression comparison:**
+
+| Metric | Baseline | After | Delta |
+|---|---|---|---|
+| Passed | 2079 | 2079 | 0 |
+| Errors | 66 | 66 | 0 (identical error-node set) |
+| Collection errors | 6 | 6 | 0 |
+
+The 66 errors are the documented pre-existing legacy `app/models` import-order
+failures (`NoReferencedTableError: role_permissions.permission_id → permissions`,
+duplicate `test_repository.py` basenames) — unchanged by this sprint and unrelated
+to Identity.
+
+---
+
+## 9. Architecture Baseline (ASR-001) Preservation
+
+- Zero modifications to Aggregate Roots, Repository Contracts, Persistence Schema,
+  Shared Kernel, Application Contracts, or Domain Events.
+- Deletion is confined to the presentation/auth layer (`app/api/v1/`,
+  `app/services/`, `app/schemas/`, `app/repositories/`) and `app/main.py`.
+- The identity adapter (`app/api/v1/identity/`) is untouched.
+
+---
+
+## 10. Final Status
+
+```
+TECH-002
+STATUS: CERTIFIED
+Legacy Authentication
+REMOVED (orphaned surface)
+```
+
+The legacy `/auth` router and its exclusive dependency chain are **removed**. The
+legacy current-user stack remains **operational** for the 10 live business
+routers and teacher provisioning, documented as deferred technical debt blocked
+on a tenant-scoped identity capability.
+
+**Next:** Tenant-scoped identity capability (identity user tenant/school scoping +
+identity user provisioning) to unblock removal of the retained legacy current-user
+stack.
