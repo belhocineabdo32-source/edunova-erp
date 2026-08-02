@@ -16,6 +16,10 @@
 
 **BCMP-PROGRAM-001 — Program Governance Review COMPLETE (PASS WITH RECOMMENDATIONS).** Read-only review of both modernization sprints: program healthy, STOP GATE proven, 11 reusable patterns (P1–P11) documented, risk register refreshed (RR-1…RR-10), 8 recommendations (BCMP-002R independent review, mandatory Phase-0 Discovery + independent review for B+C, gates G1–G8, storage-vocabulary freeze, commit-per-sprint). **BCMP-003 UNBLOCKED** (F-02 island resolution first). Report: `verification/BCMP_PROGRAM_001_REVIEW.md`.
 
+**BCMP-003 Discovery COMPLETE (STOP GATE HIT — CRITICAL R-1/R-2).** READ-ONLY Phase 0: production `groups` table verified live (16 cols, PG enum `groupstatus`, uq_group_code_per_school, 4 FKs); pre-existing island layers (`domains/group` + `application/group` + `infrastructure/persistence/group` + `domains/academic/group`) proven fictional — 4 history tables absent from live PG, 11-col vs 16-col, PLANNED vs PLANNING vocab, no tenant field (ADR-027 violation); island 100% unwired; 121 island tests assert fiction. Legacy surface healthy (5 endpoints, permission-gated + tenant-scoped). Report: `verification/BCMP-003_DISCOVERY_REPORT.md`.
+
+**ADR-030 — Group Domain Modernization APPROVED.** Resolves the STOP GATE: production-aligned Group catalog ratified (1:1 with live `groups` table, tenant_id=school_id zero translation), 6-state lifecycle (PG `groupstatus` name-tokens; transition matrix + rejected transitions; additive `TransitionGroup` = POST /groups/{id}/status), 4 events with tenant_id, additive schema (version + tenant_id + index only), delete-guard → 409, **no ACL** (zero-divergence), **island retirement approved** (baseline 2,496−121+TBD), legacy single-writer until cut-over. **BCMP-003 UNBLOCKED.** ADR: `docs/architecture/adr/ADR-030-group-domain-modernization.md`.
+
 **BCMP-002R — Independent Certification Review COMPLETE (PASS WITH FINDINGS).** Live re-verification of BCMP-002: runtime chain, ADR-029 catalog (exact except F-1/F-2), migration roundtrip, all gates re-run. 2 MEDIUM + 4 LOW findings. Report: `verification/BCMP-002R_CERTIFICATION_REVIEW.md`.
 
 **BCMP-002A — Findings Resolution COMPLETE (6/6 RESOLVED).** F-1: `EnrollmentPaused`/`EnrollmentResumed` carry `tenant_id` (§7.3). F-2: promote/transfer/fail **re-enrollment removed** (STOP determination — terminal-only per ADR-029 §7.2/§6.2; legacy HEAD had no such endpoints). F-3: `remove()` tenant-scoped; all writes refuse unscoped repos. F-4: `list_assignments()` tenant-scoped. F-5: all 12 events exported. F-6: report counts/vocabulary corrected. Report: `verification/BCMP-002A_IMPLEMENTATION_REPORT.md`.
@@ -387,7 +391,7 @@
 | DWP-PROGRAM-005 | Program BC Infrastructure: API endpoints, DI wiring |
 | General | FastAPI endpoints / API layer for Teaching BC | **DONE — BCMP-001 (CERTIFIED, `app/api/v1/lessons.py`)** |
 | BCMP-002 | Enrollment modernization per ADR-029 (B+C) — **DONE — 2026-08-02 (CERTIFIED 13/13, see `verification/BCMP-002_CERTIFICATION_REPORT.md`)** |
-| BCMP-003 | Group BC modernization per ADR-028 (B+C): additive groups columns + 4 history tables + ACL for generic PUT/DELETE + cut-over + legacy removal — **UNBLOCKED by BCMP-PROGRAM-001** (resolve F-02 island first) |
+| BCMP-003 | Group BC modernization per ADR-030 (B+C): island retirement (3 packages + academic + 121 tests) → additive migration (version + tenant_id + index) → production-aligned DDD domain (6-state lifecycle, 4 events) → tenant-scoped repo → router (5 legacy + 1 additive TransitionGroup) → cut-over → certification 13/13 — **UNBLOCKED by ADR-030** |
 | BCMP-002R | Independent certification review of BCMP-002 — **DONE — 2026-08-02 (PASS WITH FINDINGS: 2 MEDIUM F-1/F-2, 4 LOW F-3…F-6; see `verification/BCMP-002R_CERTIFICATION_REVIEW.md`)** |
 | BCMP-002A | Enrollment findings resolution — **DONE — 2026-08-02 (6/6 RESOLVED; F-2 re-enrollment removed per directive; see `verification/BCMP-002A_IMPLEMENTATION_REPORT.md`)** |
 | BCMP-002AR | Independent certification review of BCMP-002A — next per BCMP-PROGRAM-001 |
@@ -514,4 +518,4 @@ app/infrastructure/persistence/assessment/
 
 ---
 
-*HANDOFF updated: 2026-08-02 (v10.33.0 — BCMP Execution Standard ratified at docs/governance/BCMP_EXECUTION_STANDARD.md: Discovery → ADR → Implementation → Independent Review → Corrective Sprint → Focused Review → Commit → Next BC; BCMP-002AR PASS, Enrollment certification restored; next: BCMP-003 per roadmap; 2,496 tests, OpenAPI 60 paths, alembic single head d3e8b5f1a902)*
+*HANDOFF updated: 2026-08-02 (v10.34.0 — ADR-030 APPROVED: Group production-aligned catalog ratified, island retirement approved (3 packages + academic + 121 tests), additive version+tenant_id, no ACL; BCMP-003 UNBLOCKED; baseline recompute 2,496−121+TBD; next: BCMP-003 implementation per ADR-030; OpenAPI 60 paths, alembic single head d3e8b5f1a902)*

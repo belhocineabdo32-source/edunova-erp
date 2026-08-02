@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-02 (ADR-029)
+**Updated:** 2026-08-02 (ADR-030)
 **Scope:** EduNova Core Domain
 
 ---
@@ -18,6 +18,7 @@
 | ADR-027 | Identity Tenant Strategy | APPROVED | 2026-08-01 |
 | ADR-028 | Business Context Modernization Strategy | APPROVED | 2026-08-02 |
 | ADR-029 | Enrollment Domain Extension Strategy | APPROVED | 2026-08-02 |
+| ADR-030 | Group Domain Modernization Strategy | APPROVED | 2026-08-02 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -50,6 +51,10 @@ Adopts the hybrid per-BC modernization strategy (Option D) with DDD-first as the
 ## ADR-029 — Enrollment Domain Extension Strategy
 
 Ratifies **Option D — Hybrid** (domain extension first, residual ACL for documented equivalences only) to resolve the BCMP-001 Discovery STOP GATE conflicts (R-1 schema, R-2 lifecycle, R-3 API, R-4 business rules, R-5 group-assignment history). Approves **additive** extension of the frozen Enrollment aggregate: 3 new states (`WAITING_PLACEMENT`/`WAITING_PAYMENT`/`PAUSED`), 3 new commands (`AssignGroup`/`Pause`/`Resume`), modified guards (group-required activate, complete-while-paused, optional group at create), subject/program/level references, `tenant_id` invariant (ADR-027), GroupAssignment history persistence, and uniqueness invariant (partial index). Official 11-state lifecycle with 19 transitions, guards, 12 events, rejected transitions, and a bounded read-equivalence table (`graduated`→COMPLETED, active-cancel→WITHDRAWN — accepted mismatches). Strangler migration per ADR-028; ACL removed after cut-over; ADR-021 exception bounded and additive-only. Governance only — zero code/schema changes. **Unblocks BCMP-002 (Enrollment).** **Implemented by BCMP-002 — CERTIFIED 13/13 (2026-08-02; reports `verification/BCMP-002_IMPLEMENTATION_REPORT.md` / `BCMP-002_CERTIFICATION_REPORT.md`).** See `docs/architecture/adr/ADR-029-enrollment-domain-extension.md`.
+
+## ADR-030 — Group Domain Modernization Strategy
+
+Resolves every BCMP-003 Discovery STOP-GATE finding (R-1/R-2 CRITICAL: pre-existing DDD island layers — `domains/group`, `application/group`, `infrastructure/persistence/group`, `domains/academic/group` — built on a fictional schema: 4 history tables absent from live PG, no tenant concept, island-only status vocabulary). Ratifies the **production-aligned Group catalog**: aggregate mapped 1:1 to the live 16-column `groups` table (tenant_id = school_id zero translation, code-unique-per-tenant, capacity/relationship invariants), 6-state lifecycle = PG `groupstatus` name-tokens with ratified transition matrix + rejected transitions, 4 public events (GroupCreated/GroupUpdated/GroupStatusChanged/GroupDeleted) all carrying `tenant_id` (ADR-029 §7.3 analog), commands incl. additive `TransitionGroup` (POST /groups/{id}/status) while 5 legacy endpoints preserved verbatim, delete-guard → 409 (FK consumers freeze identity). **Additive schema only**: `groups.version` + `groups.tenant_id` (backfill from school_id) + index; no enum changes (PG<16). **No ACL required** (zero-divergence catalog — zero-translation mapper, §7.4 precedent). **Island retirement approved**: 3 island packages + academic island + 121 island tests retired; read_repository fixture swapped to production-anchored aggregate; baseline recomputed (2,496 − 121 + TBD, G5). Legacy single-writer until cut-over; parallel writes prohibited. Governance only — zero code/schema changes. **Unblocks BCMP-003 (Group).** See `docs/architecture/adr/ADR-030-group-domain-modernization.md`.
 
 ## ADR-022 — CORE-001A Certification Note Resolutions
 

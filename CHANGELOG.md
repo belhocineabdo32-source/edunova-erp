@@ -2,6 +2,18 @@
 
 ---
 
+## [10.34.0] — 2026-08-02
+
+### Architecture
+- **ADR-030 — Group Domain Modernization Strategy APPROVED** (`docs/architecture/adr/ADR-030-group-domain-modernization.md`): resolves all BCMP-003 Discovery findings (R-1…R-8). Ratifies production-aligned Group aggregate (1:1 with live `groups` table; tenant_id = school_id zero translation), 6-state lifecycle = PG `groupstatus` name-tokens with transition matrix + rejected transitions, 4 public events (all with `tenant_id` per §7.3 analog), additive `TransitionGroup` command (`POST /groups/{id}/status`) while preserving 5 legacy endpoints, delete-guard → 409. Additive schema only: `groups.version` + `groups.tenant_id` + index (no enum changes). **No ACL required** (zero-divergence — zero-translation mapper). **Island retirement approved**: `domains/group` + `application/group` + `infrastructure/persistence/group` + `domains/academic/group` + 121 island tests retired; read_repository fixture swapped; baseline recomputed (2,496 − 121 + TBD). Legacy single-writer until cut-over. **BCMP-003 UNBLOCKED.** Governance only — zero code/schema changes.
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.34.0; BCMP-003 Discovery + ADR-030 recorded; next → BCMP-003 implementation
+- `HANDOFF.md` — ADR-030 ratified; footer
+- `ADR_INDEX.md` — ADR-030 entry
+
+---
+
 ## [10.33.0] — 2026-08-02
 
 ### Governance
