@@ -6,10 +6,6 @@ from typing import ClassVar, Generic
 import pytest
 
 from app.domains.academic.entities.program import Program
-from app.domains.academic.group.entities.group import Group as AcademicGroup
-from app.domains.academic.group.repositories.group_repository import (
-    GroupRepository as AcademicGroupRepository,
-)
 from app.domains.academic.repositories.program_repository import ProgramRepository
 from app.domains.admission.entities.admission_request import AdmissionRequest
 from app.domains.admission.repositories.admission_repository import AdmissionRepository
@@ -33,8 +29,6 @@ from app.domains.finance.repositories.billing_account_repository import (
 from app.domains.finance.repositories.cash_session_repository import (
     CashSessionRepository,
 )
-from app.domains.group.entities.group import Group
-from app.domains.group.repositories.group_repository import GroupRepository
 from app.domains.scheduling.entities.schedule import Schedule
 from app.domains.scheduling.repositories.schedule_repository import ScheduleRepository
 from app.domains.shared.identifier import EnrollmentId
@@ -277,14 +271,12 @@ class TestSubclassCompat:
 
 REPOSITORY_CONTRACTS = [
     ("program", ProgramRepository, Program, str),
-    ("academic_group", AcademicGroupRepository, AcademicGroup, str),
     ("admission", AdmissionRepository, AdmissionRequest, str),
     ("assessment", AssessmentRepository, Assessment, str),
     ("attendance", AttendanceRepository, SessionAttendance, str),
     ("enrollment", EnrollmentRepository, Enrollment, EnrollmentId),
     ("billing_account", BillingAccountRepository, BillingAccount, str),
     ("cash_session", CashSessionRepository, CashSession, str),
-    ("group", GroupRepository, Group, str),
     ("schedule", ScheduleRepository, Schedule, str),
     ("lesson", LessonRepository, Lesson, str),
     ("workflow", WorkflowRepository, WorkflowDefinition, str),

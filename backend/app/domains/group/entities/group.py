@@ -1,302 +1,201 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from typing import Any
 
-from app.domains.group.entities.capacity_history_entry import CapacityHistoryEntry
-from app.domains.group.entities.schedule_assignment import ScheduleAssignment
-from app.domains.group.entities.teacher_assignment import TeacherAssignment
-from app.domains.group.entities.tuition_history_entry import TuitionHistoryEntry
-from app.domains.group.events.capacity_adjusted import CapacityAdjusted
-from app.domains.group.events.group_activated import GroupActivated
-from app.domains.group.events.group_closed import GroupClosed
 from app.domains.group.events.group_created import GroupCreated
-from app.domains.group.events.group_name_edited import GroupNameEdited
-from app.domains.group.events.merge_recommended import MergeRecommended
-from app.domains.group.events.schedule_assigned import ScheduleAssigned
-from app.domains.group.events.teacher_assigned import TeacherAssigned
-from app.domains.group.events.tuition_adjusted import TuitionAdjusted
-from app.domains.group.exceptions import InvalidGroupStateError
+from app.domains.group.events.group_deleted import GroupDeleted
+from app.domains.group.events.group_status_changed import GroupStatusChanged
+from app.domains.group.events.group_updated import GroupUpdated
+from app.domains.group.exceptions import (
+    InvalidGroupConfigurationError,
+    InvalidGroupStateError,
+)
 from app.domains.group.value_objects.group_status import GroupStatus
 from app.domains.shared.aggregate_root import AggregateRoot
-from app.domains.shared.concurrency_token import ConcurrencyToken
-from app.domains.shared.domain_event import DomainEvent
+from app.domains.shared.identifier import GroupId
+
+# Ratified mutable attributes (ADR-030 §4 — details update surface).
+_MUTABLE_DETAILS = frozenset(
+    {
+        "subject_id",
+        "program_id",
+        "level_id",
+        "code",
+        "name",
+        "branch",
+        "min_capacity",
+        "max_capacity",
+        "is_active",
+    }
+)
 
 
 @dataclass(kw_only=True)
-class Group(AggregateRoot[str]):
-    _concurrency_token: ConcurrencyToken = field(
-        default_factory=ConcurrencyToken.initial, repr=False,
-    )
-    _base_token: ConcurrencyToken = field(
-        default_factory=ConcurrencyToken.initial, repr=False,
-    )
+class Group(AggregateRoot[GroupId]):
+    """Production-anchored Group aggregate (ADR-030 §4) — 1:1 with the live
+    ``groups`` table. No invented concepts: no occupancy, no tuition, no
+    schedule/teacher assignments (finance/teaching BC territory)."""
+
+    tenant_id: str
+    subject_id: str
+    program_id: str
+    level_id: str
+    code: str
     name: str
-    status: str = GroupStatus.PLANNED
-    program_code: str = ""
-    program_name: str = ""
-    level_code: str = ""
-    level_name: str = ""
-    capacity: int = 0
-    tuition_amount: Decimal = Decimal(0)
-    tuition_currency: str = "DZD"
-    teacher_assignments: list[TeacherAssignment] = field(default_factory=list)
-    schedule_assignments: list[ScheduleAssignment] = field(default_factory=list)
-    tuition_history: list[TuitionHistoryEntry] = field(default_factory=list)
-    capacity_history: list[CapacityHistoryEntry] = field(default_factory=list)
+    branch: str | None = None
+    min_capacity: int = 1
+    max_capacity: int = 30
+    status: GroupStatus = GroupStatus.PLANNING
+    is_active: bool = True
+    created_at: datetime | None = None
+    created_by: str | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
 
-    @property
-    def version(self) -> int:
-        return self._concurrency_token.version
-
-    def _increment_version(self) -> None:
-        self._concurrency_token = self._concurrency_token.increment()
+    @staticmethod
+    def _validate_capacity(min_capacity: int, max_capacity: int) -> None:
+        if min_capacity > max_capacity:
+            raise InvalidGroupConfigurationError(
+                f"min_capacity ({min_capacity}) cannot exceed "
+                f"max_capacity ({max_capacity})"
+            )
 
     @staticmethod
     def create(
+        *,
+        tenant_id: str,
+        subject_id: str,
+        program_id: str,
+        level_id: str,
+        code: str,
         name: str,
-        program_code: str,
-        program_name: str,
-        level_code: str = "",
-        level_name: str = "",
-        capacity: int = 0,
-        group_id: str | None = None,
+        branch: str | None = None,
+        min_capacity: int = 1,
+        max_capacity: int = 30,
+        group_id: GroupId | None = None,
     ) -> Group:
+        Group._validate_capacity(min_capacity, max_capacity)
         group = Group(
-            id=group_id or str(uuid.uuid4()),
+            id=group_id or GroupId(str(uuid.uuid4())),
+            tenant_id=tenant_id,
+            subject_id=subject_id,
+            program_id=program_id,
+            level_id=level_id,
+            code=code,
             name=name,
-            program_code=program_code,
-            program_name=program_name,
-            level_code=level_code,
-            level_name=level_name,
-            capacity=capacity,
+            branch=branch,
+            min_capacity=min_capacity,
+            max_capacity=max_capacity,
+            status=GroupStatus.PLANNING,
+            is_active=True,
         )
         group.record_event(
             GroupCreated(
-                aggregate_id=group.id,
+                aggregate_id=str(group.id),
                 aggregate_type="Group",
                 group_id=group.id,
+                tenant_id=tenant_id,
+                subject_id=subject_id,
+                program_id=program_id,
+                level_id=level_id,
+                code=code,
                 name=name,
-                program_code=program_code,
-                level_code=level_code,
+                branch=branch,
+                min_capacity=min_capacity,
+                max_capacity=max_capacity,
+                status=group.status.value,
             )
         )
         return group
 
-    def activate(self) -> None:
-        self._transition(
-            target=GroupStatus.ACTIVE,
-            event_factory=lambda: GroupActivated(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-            ),
-        )
-
-    def deactivate(self, reason: str = "") -> None:
-        self._transition(
-            target=GroupStatus.INACTIVE,
-            event_factory=lambda: GroupClosed(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                reason=reason,
-            ),
-        )
-
-    def close(self, reason: str = "") -> None:
-        self._transition(
-            target=GroupStatus.CLOSED,
-            event_factory=lambda: GroupClosed(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                reason=reason,
-            ),
-        )
-
-    def cancel(self, reason: str = "") -> None:
-        self._transition(
-            target=GroupStatus.CANCELLED,
-            event_factory=lambda: GroupClosed(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                reason=reason,
-            ),
-        )
-
-    def edit_name(self, new_name: str) -> None:
-        self._assert_not_terminal()
-        old_name = self.name
-        self.name = new_name
-        self._increment_version()
-        self.record_event(
-            GroupNameEdited(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                old_name=old_name,
-                new_name=new_name,
-            )
-        )
-
-    def assign_teacher(
-        self,
-        teacher_id: str,
-        teacher_name: str,
-        from_lesson: int = 1,
-        assigned_by: str = "",
-    ) -> TeacherAssignment:
-        self._assert_not_terminal()
-        assignment = TeacherAssignment(
-            id=uuid.uuid4(),
-            teacher_id=teacher_id,
-            teacher_name=teacher_name,
-            from_lesson=from_lesson,
-            assigned_at=datetime.now(),
-            assigned_by=assigned_by,
-        )
-        self.teacher_assignments.append(assignment)
-        self._increment_version()
-        self.record_event(
-            TeacherAssigned(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                teacher_id=teacher_id,
-                teacher_name=teacher_name,
-                from_lesson=from_lesson,
-            )
-        )
-        return assignment
-
-    def assign_schedule(
-        self,
-        days: tuple[str, ...],
-        time_slot: str,
-        room: str = "",
-        assigned_by: str = "",
-    ) -> ScheduleAssignment:
-        self._assert_not_terminal()
-        assignment = ScheduleAssignment(
-            id=uuid.uuid4(),
-            days=days,
-            time_slot=time_slot,
-            room=room,
-            assigned_at=datetime.now(),
-            assigned_by=assigned_by,
-        )
-        self.schedule_assignments.append(assignment)
-        self._increment_version()
-        self.record_event(
-            ScheduleAssigned(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                days=days,
-                time_slot=time_slot,
-                room=room,
-            )
-        )
-        return assignment
-
-    def adjust_tuition(
-        self,
-        amount: Decimal,
-        currency: str = "DZD",
-        changed_by: str = "",
-    ) -> TuitionHistoryEntry:
-        self._assert_not_terminal()
-        entry = TuitionHistoryEntry(
-            id=uuid.uuid4(),
-            amount=amount,
-            currency=currency,
-            effective_from=datetime.now(),
-            changed_at=datetime.now(),
-            changed_by=changed_by,
-        )
-        self.tuition_history.append(entry)
-        self.tuition_amount = amount
-        self.tuition_currency = currency
-        self._increment_version()
-        self.record_event(
-            TuitionAdjusted(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                amount=amount,
-                currency=currency,
-            )
-        )
-        return entry
-
-    def adjust_capacity(
-        self,
-        new_capacity: int,
-        reason: str,
-        changed_by: str = "",
-    ) -> CapacityHistoryEntry:
-        self._assert_not_terminal()
-        entry = CapacityHistoryEntry(
-            id=uuid.uuid4(),
-            capacity=new_capacity,
-            reason=reason,
-            changed_at=datetime.now(),
-            changed_by=changed_by,
-        )
-        self.capacity_history.append(entry)
-        old_capacity = self.capacity
-        self.capacity = new_capacity
-        self._increment_version()
-        self.record_event(
-            CapacityAdjusted(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                new_capacity=new_capacity,
-                reason=reason,
-            )
-        )
-        if new_capacity < old_capacity and new_capacity <= 3:
-            self.record_event(
-                MergeRecommended(
-                    aggregate_id=self.id,
-                    aggregate_type="Group",
-                    group_id=self.id,
-                    reason=f"Capacity reduced to {new_capacity}",
-                )
-            )
-        return entry
-
-    def recommend_merge(self, reason: str) -> None:
-        self.record_event(
-            MergeRecommended(
-                aggregate_id=self.id,
-                aggregate_type="Group",
-                group_id=self.id,
-                reason=reason,
-            )
-        )
-
-    def _assert_not_terminal(self) -> None:
-        if self.status in (GroupStatus.CLOSED, GroupStatus.CANCELLED):
+    def transition(self, target: GroupStatus) -> None:
+        """Matrix-gated status transition (ADR-030 §5). ARCHIVED is immutable;
+        COMPLETED may only transition to ARCHIVED (ratified)."""
+        if self.status is GroupStatus.ARCHIVED:
             raise InvalidGroupStateError(
-                f"Cannot modify group in terminal state: {self.status}"
+                "Group is ARCHIVED (terminal) — no further transitions"
             )
-
-    def _transition(
-        self,
-        target: str,
-        event_factory: Callable[[], DomainEvent],
-    ) -> None:
         if not GroupStatus.can_transition_to(self.status, target):
             raise InvalidGroupStateError(
-                f"Cannot transition from {self.status} to {target}"
+                f"Cannot transition from {self.status.value} to {target.value}"
             )
+        if target == self.status:
+            raise InvalidGroupStateError(
+                f"Group is already {self.status.value}"
+            )
+        old = self.status
         self.status = target
         self._increment_version()
-        self.record_event(event_factory())
+        self.record_event(
+            GroupStatusChanged(
+                aggregate_id=str(self.id),
+                aggregate_type="Group",
+                group_id=self.id,
+                tenant_id=self.tenant_id,
+                old_status=old.value,
+                new_status=target.value,
+            )
+        )
+
+    def apply_update(self, changes: dict[str, Any]) -> None:
+        """Ratified detail updates (ADR-030 §5 — PUT parity surface). Status is
+        handled by :meth:`transition` (lifecycle matrix), never here."""
+        self._assert_not_terminal_for_write()
+        unknown = set(changes) - _MUTABLE_DETAILS
+        if unknown:
+            raise InvalidGroupStateError(
+                f"Unsupported group fields: {sorted(unknown)}"
+            )
+        if "min_capacity" in changes or "max_capacity" in changes:
+            self._validate_capacity(
+                changes.get("min_capacity", self.min_capacity),
+                changes.get("max_capacity", self.max_capacity),
+            )
+        changed: dict[str, tuple[Any, Any]] = {}
+        for field_name, new_value in changes.items():
+            old_value = getattr(self, field_name)
+            if old_value == new_value:
+                continue
+            setattr(self, field_name, new_value)
+            changed[field_name] = (old_value, new_value)
+        if changed:
+            self._increment_version()
+            self.record_event(
+                GroupUpdated(
+                    aggregate_id=str(self.id),
+                    aggregate_type="Group",
+                    group_id=self.id,
+                    tenant_id=self.tenant_id,
+                    changed=changed,
+                )
+            )
+
+    def mark_deleted(self) -> None:
+        """Delete flow (ADR-030 §5): only PLANNING groups are deletable."""
+        if self.status is not GroupStatus.PLANNING:
+            raise InvalidGroupStateError(
+                "Only PLANNING groups can be deleted; "
+                f"current status: {self.status.value}"
+            )
+        self._increment_version()
+        self.record_event(
+            GroupDeleted(
+                aggregate_id=str(self.id),
+                aggregate_type="Group",
+                group_id=self.id,
+                tenant_id=self.tenant_id,
+            )
+        )
+
+    def _assert_not_terminal_for_write(self) -> None:
+        if self.status is GroupStatus.ARCHIVED:
+            raise InvalidGroupStateError(
+                "Group is ARCHIVED (terminal) — no further changes"
+            )
+        if self.status is GroupStatus.COMPLETED:
+            raise InvalidGroupStateError(
+                "Group is COMPLETED (terminal) — no further changes"
+            )

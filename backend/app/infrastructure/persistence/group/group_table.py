@@ -1,81 +1,48 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
-    ForeignKey,
     Integer,
     MetaData,
-    Numeric,
     String,
     Table,
+    UniqueConstraint,
 )
 
+# ADR-030 §4 — production-anchored core table (live `groups` shape verified in
+# BCMP-003 Discovery + additive version/tenant_id from migration 1f2e9a40c5d1).
 metadata = MetaData()
 
 group_table = Table(
     "groups",
     metadata,
     Column("id", String(36), primary_key=True),
-    Column("name", String(255), nullable=False, default=""),
-    Column("status", String(20), nullable=False, default="PLANNED"),
-    Column("program_code", String(20), nullable=False, default=""),
-    Column("program_name", String(255), nullable=False, default=""),
-    Column("level_code", String(20), nullable=False, default=""),
-    Column("level_name", String(255), nullable=False, default=""),
-    Column("capacity", Integer, nullable=False, default=0),
-    Column("tuition_amount", Numeric(12, 2), nullable=False, default=0),
-    Column("tuition_currency", String(3), nullable=False, default="DZD"),
-    Column("version", Integer, nullable=False, default=1),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
-)
-
-group_teacher_assignment_table = Table(
-    "group_teacher_assignments",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("group_id", String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False),
-    Column("teacher_id", String(36), nullable=False, default=""),
-    Column("teacher_name", String(255), nullable=False, default=""),
-    Column("from_lesson", Integer, nullable=False, default=1),
-    Column("assigned_at", DateTime(timezone=True), nullable=True),
-    Column("assigned_by", String(100), nullable=False, default=""),
-)
-
-group_schedule_assignment_table = Table(
-    "group_schedule_assignments",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("group_id", String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False),
-    Column("days", String(255), nullable=False, default=""),
-    Column("time_slot", String(50), nullable=False, default=""),
-    Column("room", String(50), nullable=False, default=""),
-    Column("assigned_at", DateTime(timezone=True), nullable=True),
-    Column("assigned_by", String(100), nullable=False, default=""),
-)
-
-group_tuition_history_table = Table(
-    "group_tuition_history",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("group_id", String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False),
-    Column("amount", Numeric(12, 2), nullable=False, default=0),
-    Column("currency", String(3), nullable=False, default="DZD"),
-    Column("effective_from", DateTime(timezone=True), nullable=True),
-    Column("changed_at", DateTime(timezone=True), nullable=True),
-    Column("changed_by", String(100), nullable=False, default=""),
-)
-
-group_capacity_history_table = Table(
-    "group_capacity_history",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("group_id", String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False),
-    Column("capacity", Integer, nullable=False, default=0),
-    Column("reason", String(500), nullable=False, default=""),
-    Column("changed_at", DateTime(timezone=True), nullable=True),
-    Column("changed_by", String(100), nullable=False, default=""),
+    # FKs live in PG (migration ff5db1e83255); core table mirrors shapes only
+    # (BCMP-002 enrollment_table precedent).
+    Column("school_id", String(36), nullable=False),
+    Column("subject_id", String(36), nullable=False),
+    Column("program_id", String(36), nullable=False),
+    Column("level_id", String(36), nullable=False),
+    Column("code", String(20), nullable=False),
+    Column("name", String(100), nullable=False),
+    Column("branch", String(100), nullable=True),
+    Column("min_capacity", Integer, nullable=False),
+    Column("max_capacity", Integer, nullable=False),
+    # PG enum "groupstatus" — storage vocabulary is the enum NAME tokens
+    # (PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED); the mapper stores
+    # `GroupStatus.value` directly (zero translation, ADR-030 §4).
+    Column("status", String(20), nullable=False),
+    Column("is_active", Boolean, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("created_by", String(36), nullable=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("updated_by", String(36), nullable=True),
+    # BCMP-003 additive (ADR-030 §7): tenant mirror + ConcurrencyToken.
+    Column("tenant_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+    UniqueConstraint(
+        "school_id", "code", name="uq_group_code_per_school"
+    ),
 )

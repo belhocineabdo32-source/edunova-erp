@@ -1,17 +1,14 @@
-from __future__ import annotations
+from dataclasses import dataclass
 
 from app.application.query import Query
+from app.domains.shared.identifier import GroupId
 
 
+@dataclass(frozen=True)
 class GetGroupByIdQuery(Query):
-    def __init__(self, group_id: str) -> None:
-        self.group_id = group_id
+    group_id: GroupId
 
 
+@dataclass(frozen=True)
 class ListGroupsQuery(Query):
     pass
-
-
-class ListGroupsByStatusQuery(Query):
-    def __init__(self, status: str) -> None:
-        self.status = status

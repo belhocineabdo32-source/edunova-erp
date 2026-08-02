@@ -2,6 +2,29 @@
 
 ---
 
+## [10.35.0] — 2026-08-02
+
+### BCMP-003 — Group Domain Modernization IMPLEMENTED (per ADR-030)
+- **Island retirement (Phase 1):** `app/domains/group/` + `app/application/group/` + `app/infrastructure/persistence/group/` + `app/domains/academic/group/` retired after zero-consumer audits (R-1/R-2/R-4); 121 island tests removed; `test_read_repository.py` fixture rewritten (AcademicGroup → production-anchored); island exports removed from `app/application/__init__.py`. Legacy `GroupService`/`app/models/group.py`/schemas retained additively (single-writer until cut-over).
+- **Additive migration `1f2e9a40c5d1` (Phase 2):** `groups.version` INTEGER NOT NULL server_default '1' (ConcurrencyToken), `groups.tenant_id` STRING(36) backfilled from `school_id` (ADR-027 zero translation), `ix_groups_tenant_id`. No new tables/enums/drops. Applied to dev PG (0 mismatches, 2 production rows backfilled); roundtrip verified; single head.
+- **Production-anchored Group domain (Phase 3):** `GroupStatus` = exact PG `groupstatus` NAME-tokens (PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED) with ratified transition matrix; `Group` aggregate (create→PLANNING, `transition()` matrix-gated, `apply_update()` details-only — status is not a detail field, `mark_deleted()` PLANNING-only, min≤max capacity invariant, `is_active` plain attribute); 4 events v1 (Created/Updated/StatusChanged/Deleted) all carrying `group_id` + `tenant_id`; zero Shared Kernel changes.
+- **Infrastructure (Phase 4):** 18-col core `group_table.py` (no FKs, BCMP-002 precedent), zero-translation mapper (restores `_version` + `_base_version`), `SqlAlchemyGroupRepository` — tenant-scoped (`_scoped`), unscoped writes raise ValueError, optimistic `WHERE version = base` → ConflictError → 409, delete guard over 4 reference tables (incl. `enrollments.current_group_id`) → 409, commit-free.
+- **Application (Phase 5):** 4 commands + 2 queries (marker-typed), 6 handlers returning Result/Failure (NOT_FOUND/CONFLICT/INVALID_STATE/VALIDATION), `_ReferenceValidator` = legacy-parity same-tenant refs + level↔program consistency; no business logic in routers.
+- **API cut-over (Phase 6):** 5 legacy endpoints verbatim + additive `POST /groups/{id}/status` (OpenAPI 60 → 61 paths); permission-gated (`groups.view/create/update/delete`) + tenant-isolated (cross-tenant → 403 ownership probe); error mapping 404/409/422/400; `version` in responses; status vocabulary = uppercase name-tokens (ratified deviation).
+
+### Quality gates
+- **Tests:** 2,423 passed (2,496 − 121 island − 8 registry − 35 framework Δ + 91 new: 33 domain + 16 infra + 20 app + 22 API) · ruff clean · mypy clean (659 files) · compileall + configure_mappers OK · OpenAPI 61 paths · alembic single head `1f2e9a40c5d1` = dev current · live-PG smoke passed (18 cols, enum intact, backfill 0 mismatches) · domain-freeze diff empty.
+- **Reports:** `verification/BCMP-003_IMPLEMENTATION_REPORT.md` (Migration/Repository/Authorization matrices, runtime flow, regression summary, baseline reconciliation, certification evidence).
+- **Next:** BCMP-003R independent certification review (READ-ONLY, live evidence only).
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.35.0; BCMP-003 implementation recorded; next → BCMP-003R
+- `HANDOFF.md` — BCMP-003 Current State bullet; Group BC section rewritten (production-anchored); next-tasks table rows; footer
+- `CHANGELOG.md` — [10.35.0] entry
+- `backend/` — new Group packages (domain/application/infrastructure), DDD router, migration `1f2e9a40c5d1`, 91 new tests, island deletions
+
+---
+
 ## [10.34.0] — 2026-08-02
 
 ### Architecture

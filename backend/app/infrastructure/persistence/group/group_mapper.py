@@ -1,154 +1,64 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from decimal import Decimal
-from uuid import UUID
 
-from sqlalchemy import RowMapping
-
-from app.domains.group.entities.capacity_history_entry import CapacityHistoryEntry
 from app.domains.group.entities.group import Group
-from app.domains.group.entities.schedule_assignment import ScheduleAssignment
-from app.domains.group.entities.teacher_assignment import TeacherAssignment
-from app.domains.group.entities.tuition_history_entry import TuitionHistoryEntry
-from app.domains.shared.concurrency_token import ConcurrencyToken
-
-# ---------------------------------------------------------------------------
-# Domain -> Persistence
-# ---------------------------------------------------------------------------
+from app.domains.group.value_objects.group_status import GroupStatus
+from app.domains.shared.identifier import GroupId
 
 
-def group_to_row(group: Group) -> dict:
-    return {
-        "id": group.id,
-        "name": group.name,
-        "status": group.status,
-        "program_code": group.program_code,
-        "program_name": group.program_name,
-        "level_code": group.level_code,
-        "level_name": group.level_name,
-        "capacity": group.capacity,
-        "tuition_amount": float(group.tuition_amount),
-        "tuition_currency": group.tuition_currency,
-        "version": group.version,
-        "updated_at": datetime.now(timezone.utc),
-    }
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-def teacher_assignment_to_row(assignment: TeacherAssignment, group_id: str) -> dict:
-    return {
-        "id": str(assignment.id),
-        "group_id": group_id,
-        "teacher_id": assignment.teacher_id,
-        "teacher_name": assignment.teacher_name,
-        "from_lesson": assignment.from_lesson,
-        "assigned_at": assignment.assigned_at,
-        "assigned_by": assignment.assigned_by,
-    }
-
-
-def schedule_assignment_to_row(assignment: ScheduleAssignment, group_id: str) -> dict:
-    return {
-        "id": str(assignment.id),
-        "group_id": group_id,
-        "days": ",".join(assignment.days),
-        "time_slot": assignment.time_slot,
-        "room": assignment.room,
-        "assigned_at": assignment.assigned_at,
-        "assigned_by": assignment.assigned_by,
-    }
-
-
-def tuition_history_entry_to_row(entry: TuitionHistoryEntry, group_id: str) -> dict:
-    return {
-        "id": str(entry.id),
-        "group_id": group_id,
-        "amount": float(entry.amount),
-        "currency": entry.currency,
-        "effective_from": entry.effective_from,
-        "changed_at": entry.changed_at,
-        "changed_by": entry.changed_by,
-    }
-
-
-def capacity_history_entry_to_row(entry: CapacityHistoryEntry, group_id: str) -> dict:
-    return {
-        "id": str(entry.id),
-        "group_id": group_id,
-        "capacity": entry.capacity,
-        "reason": entry.reason,
-        "changed_at": entry.changed_at,
-        "changed_by": entry.changed_by,
-    }
-
-
-# ---------------------------------------------------------------------------
-# Persistence -> Domain
-# ---------------------------------------------------------------------------
-
-
-def row_to_group(group_row: RowMapping) -> Group:
+def row_to_group(row) -> Group:
     group = Group(
-        id=group_row["id"],
-        name=group_row.get("name", ""),
-        status=group_row.get("status", "PLANNED"),
-        program_code=group_row.get("program_code", ""),
-        program_name=group_row.get("program_name", ""),
-        level_code=group_row.get("level_code", ""),
-        level_name=group_row.get("level_name", ""),
-        capacity=group_row.get("capacity", 0),
-        tuition_amount=Decimal(str(group_row.get("tuition_amount", 0))),
-        tuition_currency=group_row.get("tuition_currency", "DZD"),
+        id=GroupId(row["id"]),
+        tenant_id=row["tenant_id"],
+        subject_id=row["subject_id"],
+        program_id=row["program_id"],
+        level_id=row["level_id"],
+        code=row["code"],
+        name=row["name"],
+        branch=row["branch"],
+        min_capacity=row["min_capacity"],
+        max_capacity=row["max_capacity"],
+        status=GroupStatus(row["status"]),
+        is_active=row["is_active"],
+        created_at=row["created_at"],
+        created_by=row["created_by"],
+        updated_at=row["updated_at"],
+        updated_by=row["updated_by"],
     )
-    _set_version(group, group_row)
+    # ConcurrencyToken (P4): restore BOTH the current version and the base
+    # version the row was read at (BCMP-002 enrollment-mapper precedent).
+    group._version = row["version"]
+    group._base_version = row["version"]
     return group
 
 
-def row_to_teacher_assignment(row: RowMapping) -> TeacherAssignment:
-    return TeacherAssignment(
-        id=UUID(row["id"]),
-        teacher_id=row.get("teacher_id", ""),
-        teacher_name=row.get("teacher_name", ""),
-        from_lesson=row.get("from_lesson", 1),
-        assigned_at=row.get("assigned_at"),
-        assigned_by=row.get("assigned_by", ""),
-    )
-
-
-def row_to_schedule_assignment(row: RowMapping) -> ScheduleAssignment:
-    days_str = row.get("days", "")
-    days: tuple[str, ...] = tuple(days_str.split(",")) if days_str else ()
-    return ScheduleAssignment(
-        id=UUID(row["id"]),
-        days=days,
-        time_slot=row.get("time_slot", ""),
-        room=row.get("room", ""),
-        assigned_at=row.get("assigned_at"),
-        assigned_by=row.get("assigned_by", ""),
-    )
-
-
-def row_to_tuition_history_entry(row: RowMapping) -> TuitionHistoryEntry:
-    return TuitionHistoryEntry(
-        id=UUID(row["id"]),
-        amount=Decimal(str(row.get("amount", 0))),
-        currency=row.get("currency", "DZD"),
-        effective_from=row.get("effective_from"),
-        changed_at=row.get("changed_at"),
-        changed_by=row.get("changed_by", ""),
-    )
-
-
-def row_to_capacity_history_entry(row: RowMapping) -> CapacityHistoryEntry:
-    return CapacityHistoryEntry(
-        id=UUID(row["id"]),
-        capacity=row.get("capacity", 0),
-        reason=row.get("reason", ""),
-        changed_at=row.get("changed_at"),
-        changed_by=row.get("changed_by", ""),
-    )
-
-
-def _set_version(group: Group, row: RowMapping) -> None:
-    object.__setattr__(group, "_concurrency_token", ConcurrencyToken(version=row["version"]))
-    object.__setattr__(group, "_base_token", ConcurrencyToken(version=row["version"]))
+def group_to_row(group: Group, *, tenant_id: str) -> dict:
+    """Aggregate → storage row. Zero-translation mapper (ADR-030 §8):
+    ``tenant_id`` and ``school_id`` are both written from the aggregate's
+    tenant (ADR-027 — school_id IS tenant_id; single writer ⇒ no drift)."""
+    now = _now()
+    return {
+        "id": str(group.id),
+        "tenant_id": tenant_id,
+        "school_id": tenant_id,
+        "subject_id": group.subject_id,
+        "program_id": group.program_id,
+        "level_id": group.level_id,
+        "code": group.code,
+        "name": group.name,
+        "branch": group.branch,
+        "min_capacity": group.min_capacity,
+        "max_capacity": group.max_capacity,
+        "status": group.status.value,  # enum NAME token = storage vocabulary
+        "is_active": group.is_active,
+        "created_at": group.created_at or now,
+        "created_by": group.created_by,
+        "updated_at": group.updated_at or now,
+        "updated_by": group.updated_by,
+        "version": group.version,
+    }

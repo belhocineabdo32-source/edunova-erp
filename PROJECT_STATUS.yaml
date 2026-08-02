@@ -2,7 +2,7 @@ project: EduNova ERP
 status: CORE_FROZEN
 phase: 3  # Core Domain Frozen — development occurs around, not inside, 8 certified BCs
 updated: 2026-08-02
-version: 10.34.0
+version: 10.35.0
 reference_domain:
   status: CERTIFIED
   domain: Program BC
@@ -144,6 +144,7 @@ modernization_strategy:
     deliverable: docs/architecture/adr/ADR-029-enrollment-domain-extension.md
     decision: "Option D hybrid — Enrollment domain extension (additive): WAITING_PLACEMENT/WAITING_PAYMENT/PAUSED states; AssignGroup/Pause/Resume commands; group-required activate; subject/program/level refs; tenant_id invariant; GroupAssignment history; uniqueness partial index; official 11-state lifecycle; residual ACL only for documented read equivalences; ADR-021 bounded exception. Unblocks BCMP-002."
   program:
+    - "BCMP-003 Group (B+C) — COMPLETED 2026-08-02 per ADR-030 (island retirement + 121 tests, additive migration 1f2e9a40c5d1, production-anchored 6-state domain, tenant-scoped repo, 5 legacy endpoints + POST /groups/{id}/status, 2,423 tests; report verification/BCMP-003_IMPLEMENTATION_REPORT.md)"
     - "BCMP-003 Discovery — COMPLETED 2026-08-02 (STOP GATE HIT: CRITICAL R-1/R-2 — pre-existing DDD island built on fictional schema; report verification/BCMP-003_DISCOVERY_REPORT.md)"
     - "ADR-030 Group Domain Modernization — APPROVED 2026-08-02 (production-aligned catalog, 6-state lifecycle, 4 events w/ tenant_id, additive version+tenant_id, island retirement + 121 tests, no ACL, BCMP-003 UNBLOCKED)"
     - "BCMP-002A Findings Resolution — COMPLETED 2026-08-02 (6/6 BCMP-002R findings RESOLVED; F-2 re-enrollment removed per directive — not ratified by ADR-029; report verification/BCMP-002A_IMPLEMENTATION_REPORT.md)"
@@ -160,7 +161,8 @@ modernization_strategy:
   finding_source: verification/PSR-001_PLATFORM_STABILIZATION_REVIEW.md (F-01)
 
 next:
-  - "BCMP-003 (Group modernization, per ADR-030) — island retirement first (3 packages + academic island + 121 tests), then additive migration version+tenant_id, production-anchored DDD domain, tenant-scoped repo, router 5 legacy + 1 additive, cut-over, certification 13/13"
+  - "BCMP-003R — independent certification review of BCMP-003 (READ-ONLY, live evidence, mandatory B+C per Execution Standard)"
+  - "BCMP-003A / BCMP-003AR — corrective sprint + focused review (findings-only, OGR-001) if BCMP-003R finds defects"
   - "BCMP-004 (Program) / BCMP-005 (Attendance) — ADR-028 roadmap"
   - "Mount app/api/v1/subjects.py (router authored + permission-gated but not registered in main.py — deferred, out of ID-008A scope)"
 

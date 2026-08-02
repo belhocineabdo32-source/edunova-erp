@@ -44,6 +44,16 @@ class Group(Base):
         default=lambda: str(uuid.uuid4()),
     )
 
+    # BCMP-003 additive columns (ADR-030 §7): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
     school_id: Mapped[str] = mapped_column(
         ForeignKey("schools.id"),
         nullable=False,

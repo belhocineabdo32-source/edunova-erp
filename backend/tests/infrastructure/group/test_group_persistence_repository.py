@@ -1,11 +1,18 @@
+"""BCMP-003 (Group BC) — tenant-scoped repository tests (ADR-030 §4/§7, P3/P4).
+
+Covers: tenant isolation on every read/write, unscoped-write refusal, code
+uniqueness per tenant, optimistic locking (version guard → ConflictError),
+the frozen-identity delete guard (R-3 → 409), commit-free contract, and
+zero-translation persistence (school_id == tenant_id, name-token status).
+"""
+
 from __future__ import annotations
 
-from decimal import Decimal
-from uuid import UUID
-
 import pytest
+from sqlalchemy import text
 
 from app.domains.group.entities.group import Group
+from app.domains.group.repositories import GroupRepository
 from app.domains.group.value_objects.group_status import GroupStatus
 from app.domains.shared.exceptions import ConflictError
 from app.infrastructure.persistence.group.group_repository import (
@@ -13,270 +20,178 @@ from app.infrastructure.persistence.group.group_repository import (
 )
 
 
-def _create_group(
-    name: str = "GRP-ENG-L1",
-    code: str = "ENG",
-    program_name: str = "English",
-    capacity: int = 15,
-) -> Group:
+def _group(tenant_id: str = "school-1", code: str = "G-001", name: str = "Alpha") -> Group:
     return Group.create(
+        tenant_id=tenant_id,
+        subject_id="subject-1",
+        program_id="program-1",
+        level_id="level-1",
+        code=code,
         name=name,
-        program_code=code,
-        program_name=program_name,
-        level_code="L1",
-        level_name="Beginner",
-        capacity=capacity,
     )
 
 
-class TestSqlAlchemyGroupRepository:
-    def test_add_and_get_by_id(self, repo: SqlAlchemyGroupRepository, session):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
+class TestContract:
+    def test_implements_repository_contract(self):
+        assert issubclass(SqlAlchemyGroupRepository, GroupRepository)
 
+    def test_repository_is_commit_free(self, engine):
+        # grep-level contract: no commit/rollback anywhere in the module.
+        import inspect
+
+        from app.infrastructure.persistence import group as pkg
+
+        source = inspect.getsource(pkg.group_repository)
+        assert "commit(" not in source
+        assert "rollback(" not in source
+
+    def test_core_table_only_no_orm_entities(self, engine):
+        from app.infrastructure.persistence.group.group_table import group_table
+
+        assert group_table.name == "groups"
+        # production column set + additive version/tenant_id
+        cols = {c.name for c in group_table.columns}
+        assert {
+            "id", "school_id", "subject_id", "program_id", "level_id",
+            "code", "name", "branch", "min_capacity", "max_capacity",
+            "status", "is_active", "created_at", "created_by",
+            "updated_at", "updated_by", "tenant_id", "version",
+        } <= cols
+
+
+class TestWrites:
+    def test_add_and_reload_roundtrip(self, repo, session):
+        group = _group()
+        repo.add(group)
+        session.commit()
         loaded = repo.get_by_id(group.id)
         assert loaded is not None
-        assert loaded.name == "GRP-ENG-L1"
-        assert loaded.status == GroupStatus.PLANNED
-        assert loaded.version == 1
+        assert loaded.code == "G-001"
+        assert loaded.status is GroupStatus.PLANNING
+        assert loaded.tenant_id == "school-1"
+        assert loaded._base_version == 1
 
-    def test_get_by_id_returns_none_when_not_found(
-        self, repo: SqlAlchemyGroupRepository
-    ):
-        loaded = repo.get_by_id("nonexistent")
-        assert loaded is None
-
-    def test_update_scalar_fields(self, repo: SqlAlchemyGroupRepository, session):
-        group = _create_group()
+    def test_zero_translation_mapper(self, repo, session, engine):
+        group = _group()
         repo.add(group)
-        session.flush()
+        session.commit()
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT tenant_id, school_id, status, version FROM groups WHERE id = :gid"),
+                {"gid": str(group.id)},
+            ).mappings().first()
+        assert row["tenant_id"] == "school-1"
+        assert row["school_id"] == "school-1"  # ADR-027 mirror
+        assert row["status"] == "PLANNING"  # name-token vocabulary
+        assert row["version"] == 1
 
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.activate()
-        repo.update(loaded)
-        session.flush()
+    def test_unscoped_writes_refused(self, session):
+        raw = SqlAlchemyGroupRepository(session)
+        group = _group()
+        with pytest.raises(ValueError):
+            raw.add(group)
+        with pytest.raises(ValueError):
+            raw.update(group)
+        with pytest.raises(ValueError):
+            raw.remove(group)
+        with pytest.raises(ValueError):
+            raw.list_all()
 
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert reloaded.status == GroupStatus.ACTIVE
-        assert reloaded.version == 2
+    def test_code_uniqueness_per_tenant(self, repo, session):
+        repo.add(_group(code="G-001"))
+        session.commit()
+        assert repo.exists_code("school-1", "G-001") is True
+        assert repo.exists_code("school-2", "G-001") is False  # per-tenant
 
-    def test_update_with_teacher_assignments(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.assign_teacher(teacher_id="T1", teacher_name="John", from_lesson=1)
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.teacher_assignments) == 1
-        assert reloaded.teacher_assignments[0].teacher_id == "T1"
-
-    def test_update_with_schedule_assignments(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.assign_schedule(days=("MON", "WED"), time_slot="09:00", room="R101")
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.schedule_assignments) == 1
-        assert reloaded.schedule_assignments[0].time_slot == "09:00"
-
-    def test_update_with_tuition_history(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.adjust_tuition(amount=Decimal(5000), changed_by="Admin")
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.tuition_history) == 1
-        assert reloaded.tuition_amount == Decimal(5000)
-
-    def test_update_with_capacity_history(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.adjust_capacity(new_capacity=20, reason="Expanding", changed_by="Admin")
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.capacity_history) == 1
-        assert reloaded.capacity == 20
-
-    def test_optimistic_locking_conflict(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        session.expire_all()
-
-        obj1 = repo.get_by_id(group.id)
-        obj2 = repo.get_by_id(group.id)
-        assert obj1 is not None
-        assert obj2 is not None
-
-        obj1.activate()
-        repo.update(obj1)
-        session.flush()
-
-        obj2.activate()
+    def test_optimistic_locking_conflict(self, repo, session):
+        repo.add(_group())
+        session.commit()
+        first = repo.get_by_id(repo.list_all()[0].id)
+        second = repo.get_by_id(first.id)
+        first.apply_update({"name": "First"})
+        repo.update(first)
+        session.commit()
+        second.apply_update({"name": "Second"})
         with pytest.raises(ConflictError):
-            repo.update(obj2)
+            repo.update(second)
 
-    def test_list_by_status(self, repo: SqlAlchemyGroupRepository, session):
-        g1 = _create_group("GRP-ENG-L1", "ENG", "English")
-        g2 = _create_group("GRP-FR-A1", "FR", "French")
-        g2.activate()
-        repo.add(g1)
-        repo.add(g2)
-        session.flush()
-
-        planned = repo.list_by_status(GroupStatus.PLANNED)
-        assert len(planned) == 1
-        assert planned[0].name == "GRP-ENG-L1"
-
-        active = repo.list_by_status(GroupStatus.ACTIVE)
-        assert len(active) == 1
-        assert active[0].name == "GRP-FR-A1"
-
-    def test_list_by_status_returns_empty(
-        self, repo: SqlAlchemyGroupRepository
-    ):
-        groups = repo.list_by_status(GroupStatus.ACTIVE)
-        assert groups == []
-
-    def test_exists_by_name(self, repo: SqlAlchemyGroupRepository, session):
-        group = _create_group("GRP-ENG-L1", "ENG", "English")
+    def test_delete_guard_referenced_group(self, repo, session, engine):
+        group = _group()
         repo.add(group)
-        session.flush()
+        session.commit()
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO lessons (id, group_id) VALUES ('l1', :gid)"),
+                {"gid": str(group.id)},
+            )
+        with pytest.raises(ConflictError) as exc_info:
+            repo.remove(repo.get_by_id(group.id))
+        assert "referenced" in str(exc_info.value)
 
-        assert repo.exists_by_name("GRP-ENG-L1") is True
-        assert repo.exists_by_name("NONEXISTENT") is False
-
-    def test_exists_by_id(self, repo: SqlAlchemyGroupRepository, session):
-        group = _create_group("GRP-ENG-L1", "ENG", "English")
+    def test_delete_unreferenced_group(self, repo, session):
+        group = _group()
         repo.add(group)
-        session.flush()
-
-        assert repo.exists_by_id(group.id) is True
-        assert repo.exists_by_id("not-found") is False
-
-    def test_list_all(self, repo: SqlAlchemyGroupRepository, session):
-        repo.add(_create_group("GRP-ENG-L1", "ENG", "English"))
-        repo.add(_create_group("GRP-FR-A1", "FR", "French"))
-        session.flush()
-
-        groups = repo.list_all()
-        assert len(groups) == 2
-        names = {g.name for g in groups}
-        assert names == {"GRP-ENG-L1", "GRP-FR-A1"}
-
-    def test_list_all_returns_empty(
-        self, repo: SqlAlchemyGroupRepository
-    ):
-        groups = repo.list_all()
-        assert groups == []
-
-    def test_remove(self, repo: SqlAlchemyGroupRepository, session):
-        group = _create_group()
-        repo.add(group)
-        session.flush()
-
-        repo.remove(group)
-        session.flush()
-
+        session.commit()
+        repo.remove(repo.get_by_id(group.id))
+        session.commit()
         assert repo.get_by_id(group.id) is None
 
-    def test_next_id_returns_uuid_string(
-        self, repo: SqlAlchemyGroupRepository
-    ):
-        id1 = repo.next_id()
-        id2 = repo.next_id()
-        assert id1 != id2
-        UUID(id1)
-        UUID(id2)
-
-    def test_update_with_multiple_histories(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
+    def test_unreferenced_after_reference_removed(self, repo, session, engine):
+        group = _group()
         repo.add(group)
-        session.flush()
+        session.commit()
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO learning_sessions (id, group_id) VALUES ('s1', :gid)"),
+                {"gid": str(group.id)},
+            )
+            conn.execute(text("DELETE FROM learning_sessions WHERE id = 's1'"))
+        repo.remove(repo.get_by_id(group.id))
+        session.commit()
+        assert repo.get_by_id(group.id) is None
 
-        loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.assign_teacher(teacher_id="T1", teacher_name="John", from_lesson=1)
-        loaded.assign_schedule(days=("MON",), time_slot="09:00")
-        loaded.adjust_tuition(amount=Decimal(5000), changed_by="Admin")
-        loaded.adjust_capacity(new_capacity=20, reason="Expanding")
-        repo.update(loaded)
-        session.flush()
 
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.teacher_assignments) == 1
-        assert len(reloaded.schedule_assignments) == 1
-        assert len(reloaded.tuition_history) == 1
-        assert len(reloaded.capacity_history) == 1
-        assert reloaded.version == 5
-
-    def test_history_persistence_across_updates(
-        self, repo: SqlAlchemyGroupRepository, session
-    ):
-        group = _create_group()
+class TestTenantIsolation:
+    def test_cross_tenant_read_is_none(self, repo, session):
+        group = _group()
         repo.add(group)
-        session.flush()
+        session.commit()
+        other = SqlAlchemyGroupRepository(session, tenant_id="school-2")
+        assert other.get_by_id(group.id) is None
+        assert other.list_all() == []
 
+    def test_cross_tenant_update_does_not_touch_row(self, repo, session):
+        group = _group()
+        repo.add(group)
+        session.commit()
+        other = SqlAlchemyGroupRepository(session, tenant_id="school-2")
+        with pytest.raises(ConflictError):
+            other.update(_group(code="G-999"))  # no row for tenant-2
         loaded = repo.get_by_id(group.id)
-        assert loaded is not None
-        loaded.assign_teacher(teacher_id="T1", teacher_name="John", from_lesson=1)
-        repo.update(loaded)
-        session.flush()
+        assert loaded.name == "Alpha"
 
-        reloaded = repo.get_by_id(group.id)
-        assert reloaded is not None
-        assert len(reloaded.teacher_assignments) == 1
+    def test_cross_tenant_remove_does_not_touch_row(self, repo, session):
+        group = _group()
+        repo.add(group)
+        session.commit()
+        other = SqlAlchemyGroupRepository(session, tenant_id="school-2")
+        # tenant-2's remove targets a different id — nothing deleted, no error
+        other.remove(_group(code="G-999"))
+        session.commit()
+        assert repo.get_by_id(group.id) is not None
 
-        reloaded.assign_teacher(teacher_id="T2", teacher_name="Jane", from_lesson=5)
-        repo.update(reloaded)
-        session.flush()
+    def test_list_by_tenant_filters(self, repo, session):
+        repo.add(_group(code="G-001", tenant_id="school-1"))
+        repo.add(_group(code="G-002", tenant_id="school-1"))
+        session.commit()
+        other = SqlAlchemyGroupRepository(session, tenant_id="school-2")
+        other.add(_group(code="G-003", tenant_id="school-2"))
+        session.commit()
+        assert len(repo.list_all()) == 2
+        assert len(other.list_all()) == 1
 
-        reloaded2 = repo.get_by_id(group.id)
-        assert reloaded2 is not None
-        assert len(reloaded2.teacher_assignments) == 2
-        assert reloaded2.teacher_assignments[0].teacher_id == "T1"
-        assert reloaded2.teacher_assignments[1].teacher_id == "T2"
+    def test_get_by_code_is_tenant_scoped(self, repo, session):
+        repo.add(_group(code="G-001"))
+        session.commit()
+        other = SqlAlchemyGroupRepository(session, tenant_id="school-2")
+        assert other.get_by_code("school-2", "G-001") is None

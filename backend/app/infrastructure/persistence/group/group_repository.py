@@ -1,195 +1,147 @@
-from __future__ import annotations
-
-from uuid import uuid4
-
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.domains.group.entities.group import Group
 from app.domains.group.repositories import GroupRepository
 from app.domains.shared.exceptions import ConflictError
+from app.domains.shared.identifier import GroupId
 from app.infrastructure.persistence.group.group_mapper import (
-    capacity_history_entry_to_row,
     group_to_row,
-    row_to_capacity_history_entry,
     row_to_group,
-    row_to_schedule_assignment,
-    row_to_teacher_assignment,
-    row_to_tuition_history_entry,
-    schedule_assignment_to_row,
-    teacher_assignment_to_row,
-    tuition_history_entry_to_row,
 )
-from app.infrastructure.persistence.group.group_table import (
-    group_capacity_history_table,
-    group_schedule_assignment_table,
-    group_table,
-    group_teacher_assignment_table,
-    group_tuition_history_table,
+from app.infrastructure.persistence.group.group_table import group_table
+
+# Reference tables whose rows freeze `groups.id` identity (ADR-030 R-3/R-6;
+# BCMP-003 Discovery D2): deletion of a referenced group → ConflictError → 409.
+# ``enrollments`` references groups via ``current_group_id`` (legacy column).
+REFERENCE_TABLES = (
+    "enrollment_group_assignments",
+    "lessons",
+    "learning_sessions",
+    "enrollments",
 )
+_REFERENCE_COLUMN = {
+    "enrollments": "current_group_id",
+}
 
 
 class SqlAlchemyGroupRepository(GroupRepository):
-    def __init__(self, session: Session) -> None:
-        self._session = session
+    """Tenant-scoped Group repository (ADR-030 §4, P3).
 
-    def next_id(self) -> str:
-        return str(uuid4())
+    - every query/write filtered by ``tenant_id`` (``_scoped``); unscoped
+      writes refused
+    - optimistic locking: UPDATE ... WHERE version = base → ConflictError (P4)
+    - commit-free: no commit/rollback here — UoW owns transactions
+    - ``remove()`` guards the frozen identity (R-3): referenced groups cannot
+      be deleted (409)
+    """
+
+    def __init__(self, session: Session, tenant_id: str | None = None) -> None:
+        self._session = session
+        self._tenant_id = tenant_id
+
+    def _scoped(self, query):
+        if self._tenant_id is not None:
+            return query.where(group_table.c.tenant_id == self._tenant_id)
+        return query
+
+    # ---- reads -----------------------------------------------------------
+
+    def get_by_id(self, id: GroupId) -> Group | None:
+        row = self._session.execute(
+            self._scoped(
+                select(group_table).where(group_table.c.id == str(id))
+            )
+        ).mappings().first()
+        return row_to_group(row) if row else None
+
+    def exists_by_id(self, id: GroupId) -> bool:
+        return self.get_by_id(id) is not None
+
+    def list_all(self) -> list[Group]:
+        if self._tenant_id is None:
+            raise ValueError("list_all() requires a tenant_id")
+        return self.list_by_tenant(self._tenant_id)
+
+    def list_by_tenant(self, tenant_id: str) -> list[Group]:
+        rows = self._session.execute(
+            select(group_table)
+            .where(group_table.c.tenant_id == tenant_id)
+            .order_by(group_table.c.name)
+        ).mappings().all()
+        return [row_to_group(r) for r in rows]
+
+    def get_by_code(self, tenant_id: str, code: str) -> Group | None:
+        row = self._session.execute(
+            select(group_table).where(
+                group_table.c.tenant_id == tenant_id,
+                group_table.c.code == code,
+            )
+        ).mappings().first()
+        return row_to_group(row) if row else None
+
+    def exists_code(self, tenant_id: str, code: str) -> bool:
+        return self.get_by_code(tenant_id, code) is not None
+
+    # ---- writes (all refuse unscoped repositories — ADR-028 §9) ----------
 
     def add(self, group: Group) -> None:
+        if self._tenant_id is None:
+            raise ValueError("add() requires a tenant_id")
         self._session.execute(
-            insert(group_table).values(**group_to_row(group))
+            insert(group_table).values(
+                **group_to_row(group, tenant_id=self._tenant_id)
+            )
         )
-        self._save_children(group)
-
-    def get_by_id(self, group_id: str) -> Group | None:
-        group_row = self._session.execute(
-            select(group_table).where(group_table.c.id == group_id)
-        ).mappings().one_or_none()
-        if group_row is None:
-            return None
-
-        group_obj = row_to_group(group_row)
-
-        teacher_rows = self._session.execute(
-            select(group_teacher_assignment_table)
-            .where(group_teacher_assignment_table.c.group_id == group_id)
-            .order_by(group_teacher_assignment_table.c.assigned_at)
-        ).mappings().all()
-        for r in teacher_rows:
-            group_obj.teacher_assignments.append(row_to_teacher_assignment(r))
-
-        schedule_rows = self._session.execute(
-            select(group_schedule_assignment_table)
-            .where(group_schedule_assignment_table.c.group_id == group_id)
-            .order_by(group_schedule_assignment_table.c.assigned_at)
-        ).mappings().all()
-        for r in schedule_rows:
-            group_obj.schedule_assignments.append(row_to_schedule_assignment(r))
-
-        tuition_rows = self._session.execute(
-            select(group_tuition_history_table)
-            .where(group_tuition_history_table.c.group_id == group_id)
-            .order_by(group_tuition_history_table.c.effective_from)
-        ).mappings().all()
-        for r in tuition_rows:
-            group_obj.tuition_history.append(row_to_tuition_history_entry(r))
-
-        capacity_rows = self._session.execute(
-            select(group_capacity_history_table)
-            .where(group_capacity_history_table.c.group_id == group_id)
-            .order_by(group_capacity_history_table.c.changed_at)
-        ).mappings().all()
-        for r in capacity_rows:
-            group_obj.capacity_history.append(row_to_capacity_history_entry(r))
-
-        return group_obj
-
-    def exists_by_id(self, id: str) -> bool:
-        result = self._session.execute(
-            select(group_table.c.id).where(group_table.c.id == id)
-        ).first()
-        return result is not None
 
     def update(self, group: Group) -> None:
-        expected_version = group._base_token.version
+        if self._tenant_id is None:
+            raise ValueError("update() requires a tenant_id")
+        expected_version = group._base_version
         result = self._session.execute(
-            update(group_table)
-            .where(group_table.c.id == group.id)
-            .where(group_table.c.version == expected_version)
-            .values(**group_to_row(group))
+            self._scoped(
+                update(group_table)
+                .where(group_table.c.id == str(group.id))
+                .where(group_table.c.version == expected_version)
+            ).values(**group_to_row(group, tenant_id=self._tenant_id))
         )
         if result.rowcount == 0:  # type: ignore[attr-defined]
             raise ConflictError(
                 entity_type="Group",
                 detail=f"Group {group.id} was modified by another transaction",
             )
+        group._base_version = group.version
 
-        self._delete_children(group.id)
-        self._save_children(group)
-
-    def list_all(self) -> list[Group]:
-        rows = self._session.execute(
-            select(group_table).order_by(group_table.c.name)
-        ).mappings().all()
-        return [row_to_group(r) for r in rows]
-
-    def list_by_status(self, status: str) -> list[Group]:
-        rows = self._session.execute(
-            select(group_table)
-            .where(group_table.c.status == status)
-            .order_by(group_table.c.name)
-        ).mappings().all()
-        return [row_to_group(r) for r in rows]
-
-    def exists_by_name(self, name: str) -> bool:
-        result = self._session.execute(
-            select(group_table.c.id)
-            .where(group_table.c.name == name)
-        ).first()
-        return result is not None
-
-    def get(self, object_id: str) -> Group | None:
-        return self.get_by_id(object_id)
-
-    def remove(self, obj: Group) -> None:
-        self._delete_children(obj.id)
+    def remove(self, group: Group) -> None:
+        if self._tenant_id is None:
+            raise ValueError("remove() requires a tenant_id")
+        self._assert_not_referenced(group.id)
         self._session.execute(
-            delete(group_table).where(group_table.c.id == obj.id)
+            self._scoped(
+                delete(group_table).where(group_table.c.id == str(group.id))
+            )
         )
 
-    def exists(self, **filters: object) -> bool:
-        query = select(group_table.c.id)
-        for key, value in filters.items():
-            column = getattr(group_table.c, key, None)
-            if column is not None:
-                query = query.where(column == value)
-            else:
-                msg = f"Unknown filter column: {key}"
-                raise ValueError(msg)
-        result = self._session.execute(query).first()
-        return result is not None
+    def _assert_not_referenced(self, group_id: GroupId) -> None:
+        """Frozen identity guard (ADR-030 R-3): any consumer row referencing
+        this group blocks deletion (409)."""
+        from sqlalchemy import text
 
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
-
-    def _save_children(self, group: Group) -> None:
-        for ta in group.teacher_assignments:
-            self._session.execute(
-                insert(group_teacher_assignment_table).values(**teacher_assignment_to_row(ta, group.id))
-            )
-        for sa in group.schedule_assignments:
-            self._session.execute(
-                insert(group_schedule_assignment_table).values(**schedule_assignment_to_row(sa, group.id))
-            )
-        for te in group.tuition_history:
-            self._session.execute(
-                insert(group_tuition_history_table).values(**tuition_history_entry_to_row(te, group.id))
-            )
-        for ce in group.capacity_history:
-            self._session.execute(
-                insert(group_capacity_history_table).values(**capacity_history_entry_to_row(ce, group.id))
-            )
-
-    def _delete_children(self, group_id: str) -> None:
-        self._session.execute(
-            delete(group_teacher_assignment_table).where(
-                group_teacher_assignment_table.c.group_id == group_id
-            )
-        )
-        self._session.execute(
-            delete(group_schedule_assignment_table).where(
-                group_schedule_assignment_table.c.group_id == group_id
-            )
-        )
-        self._session.execute(
-            delete(group_tuition_history_table).where(
-                group_tuition_history_table.c.group_id == group_id
-            )
-        )
-        self._session.execute(
-            delete(group_capacity_history_table).where(
-                group_capacity_history_table.c.group_id == group_id
-            )
-        )
+        for table_name in REFERENCE_TABLES:
+            column_name = _REFERENCE_COLUMN.get(table_name, "group_id")
+            count = self._session.execute(
+                text(
+                    f"SELECT COUNT(*) FROM {table_name} "
+                    f"WHERE {column_name} = :gid"
+                ),
+                {"gid": str(group_id)},
+            ).scalar()
+            if count:
+                raise ConflictError(
+                    entity_type="Group",
+                    detail=(
+                        f"Group {group_id} is referenced by {count} row(s) in "
+                        f"`{table_name}` — identity frozen (ADR-030 R-6); "
+                        "deletion refused"
+                    ),
+                )

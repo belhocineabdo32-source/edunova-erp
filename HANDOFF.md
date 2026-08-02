@@ -18,6 +18,8 @@
 
 **BCMP-003 Discovery COMPLETE (STOP GATE HIT — CRITICAL R-1/R-2).** READ-ONLY Phase 0: production `groups` table verified live (16 cols, PG enum `groupstatus`, uq_group_code_per_school, 4 FKs); pre-existing island layers (`domains/group` + `application/group` + `infrastructure/persistence/group` + `domains/academic/group`) proven fictional — 4 history tables absent from live PG, 11-col vs 16-col, PLANNED vs PLANNING vocab, no tenant field (ADR-027 violation); island 100% unwired; 121 island tests assert fiction. Legacy surface healthy (5 endpoints, permission-gated + tenant-scoped). Report: `verification/BCMP-003_DISCOVERY_REPORT.md`.
 
+**BCMP-003 — Group Domain Modernization IMPLEMENTED (per ADR-030), ready for BCMP-003R.** All 6 phases complete: (1) island retirement — `domains/group` + `application/group` + `infrastructure/persistence/group` + `domains/academic/group` deleted after zero-consumer audits, 121 island tests removed, read_repository fixture rewritten, `app/application/__init__.py` exports cleaned; (2) additive migration `1f2e9a40c5d1` — `groups.version` (ConcurrencyToken) + `groups.tenant_id` backfilled from `school_id` (0 mismatches on dev PG, 2 production rows preserved) + `ix_groups_tenant_id`, no new tables/enums, roundtrip verified, single head; (3) production-anchored `app/domains/group/` — 6-state lifecycle (PG `groupstatus` NAME-tokens, ratified matrix, COMPLETED→ARCHIVED, ARCHIVED terminal), 4 events (Created/Updated/StatusChanged/Deleted) all with `group_id`+`tenant_id`, min≤max capacity invariant, `is_active` plain attribute, zero Shared Kernel changes; (4) `SqlAlchemyGroupRepository` — tenant-scoped (`_scoped`), unscoped writes refuse, optimistic locking → ConflictError → 409, delete guard over 4 reference tables (incl. `enrollments.current_group_id`) → 409, commit-free, zero-translation mapper restores `_version`+`_base_version`; (5) application layer — 4 commands + 2 queries + 6 handlers (Result/Failure, NOT_FOUND/CONFLICT/INVALID_STATE/VALIDATION), legacy-parity `_ReferenceValidator` (same-tenant refs + level↔program consistency); (6) API cut-over — 5 legacy endpoints verbatim + additive `POST /groups/{id}/status` (OpenAPI 61 paths), permission-gated + tenant-isolated (403 ownership probe), error mapping 404/409/422/400. **2,423 tests passing** (2,496 − 121 − 8 − 35 + 91), ruff clean, mypy clean (659 files), alembic single head `1f2e9a40c5d1` = dev current, live-PG smoke passed. Report: `verification/BCMP-003_IMPLEMENTATION_REPORT.md`. **Next: BCMP-003R independent certification review.**
+
 **ADR-030 — Group Domain Modernization APPROVED.** Resolves the STOP GATE: production-aligned Group catalog ratified (1:1 with live `groups` table, tenant_id=school_id zero translation), 6-state lifecycle (PG `groupstatus` name-tokens; transition matrix + rejected transitions; additive `TransitionGroup` = POST /groups/{id}/status), 4 events with tenant_id, additive schema (version + tenant_id + index only), delete-guard → 409, **no ACL** (zero-divergence), **island retirement approved** (baseline 2,496−121+TBD), legacy single-writer until cut-over. **BCMP-003 UNBLOCKED.** ADR: `docs/architecture/adr/ADR-030-group-domain-modernization.md`.
 
 **BCMP-002R — Independent Certification Review COMPLETE (PASS WITH FINDINGS).** Live re-verification of BCMP-002: runtime chain, ADR-029 catalog (exact except F-1/F-2), migration roundtrip, all gates re-run. 2 MEDIUM + 4 LOW findings. Report: `verification/BCMP-002R_CERTIFICATION_REVIEW.md`.
@@ -337,16 +339,17 @@
 - **Infrastructure:** `SqlAlchemyAssessmentRepository` with 4 tables, optimistic locking
 - **Tests:** 129 (86 domain + 27 application + 16 infrastructure) — ALL PASSING
 
-#### Group BC
-- **Aggregate Root:** `Group` with factory `.create()`, lifecycle (PLANNED/ACTIVE/INACTIVE/CLOSED/CANCELLED), teacher assignment, schedule assignment, tuition adjustment, capacity adjustment, merge recommendation
-- **Entities:** `TeacherAssignment`, `ScheduleAssignment`, `TuitionHistoryEntry`, `CapacityHistoryEntry`
-- **Value Objects:** `GroupStatus` (5-state state machine)
-- **Events:** 9 domain events: `GroupCreated`, `GroupActivated`, `GroupClosed`, `GroupNameEdited`, `TeacherAssigned`, `ScheduleAssigned`, `TuitionAdjusted`, `CapacityAdjusted`, `MergeRecommended`
-- **Exceptions:** `InvalidGroupStateError`
-- **Repository:** `GroupRepository` ABC with 7 methods
-- **Application:** 11 commands, 3 queries, 5 DTOs, 14 handlers
-- **Infrastructure:** `SqlAlchemyGroupRepository` with 5 tables, optimistic locking
-- **Tests:** 120 (70 domain + 33 application + 17 infrastructure)
+#### Group BC (MODERNIZED — BCMP-003, ADR-030)
+- **Aggregate Root:** `Group` (production-anchored — 1:1 with live `groups` table, 18 cols) with `create()` → PLANNING, `transition()` (6-state lifecycle matrix), `apply_update()` (details only — status is NOT a detail field), `mark_deleted()` (PLANNING only)
+- **Value Objects:** `GroupStatus` (PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED — exact PG `groupstatus` NAME-tokens, zero translation); `GroupCode`
+- **Events:** 4 domain events, all with `group_id` + `tenant_id`: `GroupCreated`, `GroupUpdated`, `GroupStatusChanged`, `GroupDeleted` (zero consumers in-tree)
+- **Exceptions:** `InvalidGroupStateError`, `InvalidGroupConfigurationError`
+- **Repository:** `GroupRepository` ABC (add/update/remove/get_by_id/exists_by_id/list_by_tenant/list_all/get_by_code/exists_code)
+- **Application:** 4 commands, 2 queries, 1 DTO, 6 handlers (Result/Failure)
+- **Infrastructure:** `SqlAlchemyGroupRepository` — tenant-scoped, optimistic locking (version → 409), delete guard (4 reference tables → 409), commit-free
+- **API:** 5 legacy endpoints verbatim + additive `POST /groups/{id}/status` (OpenAPI 61 paths); permission-gated + tenant-isolated (403 cross-tenant)
+- **Tests:** 91 new (33 domain + 16 infrastructure + 20 application + 22 API); total suite 2,423 passing
+- **Island retired:** `domains/group` (fictional 9-event/PLANNED vocabulary), `application/group`, `infrastructure/persistence/group` (11-col + 4 absent history tables), `domains/academic/group` + 121 tests removed (Discovery report `verification/BCMP-003_DISCOVERY_REPORT.md`)
 
 ### Key Decisions
 
@@ -391,13 +394,14 @@
 | DWP-PROGRAM-005 | Program BC Infrastructure: API endpoints, DI wiring |
 | General | FastAPI endpoints / API layer for Teaching BC | **DONE — BCMP-001 (CERTIFIED, `app/api/v1/lessons.py`)** |
 | BCMP-002 | Enrollment modernization per ADR-029 (B+C) — **DONE — 2026-08-02 (CERTIFIED 13/13, see `verification/BCMP-002_CERTIFICATION_REPORT.md`)** |
-| BCMP-003 | Group BC modernization per ADR-030 (B+C): island retirement (3 packages + academic + 121 tests) → additive migration (version + tenant_id + index) → production-aligned DDD domain (6-state lifecycle, 4 events) → tenant-scoped repo → router (5 legacy + 1 additive TransitionGroup) → cut-over → certification 13/13 — **UNBLOCKED by ADR-030** |
+| BCMP-003 | Group BC modernization per ADR-030 (B+C) — **DONE — 2026-08-02 (IMPLEMENTATION COMPLETE, 2,423 tests; see `verification/BCMP-003_IMPLEMENTATION_REPORT.md`; next: BCMP-003R independent review)** |
 | BCMP-002R | Independent certification review of BCMP-002 — **DONE — 2026-08-02 (PASS WITH FINDINGS: 2 MEDIUM F-1/F-2, 4 LOW F-3…F-6; see `verification/BCMP-002R_CERTIFICATION_REVIEW.md`)** |
 | BCMP-002A | Enrollment findings resolution — **DONE — 2026-08-02 (6/6 RESOLVED; F-2 re-enrollment removed per directive; see `verification/BCMP-002A_IMPLEMENTATION_REPORT.md`)** |
-| BCMP-002AR | Independent certification review of BCMP-002A — next per BCMP-PROGRAM-001 |
+| BCMP-002AR | Independent certification review of BCMP-002A — **DONE — 2026-08-02 (CERTIFIED: PASS, zero findings; see `verification/BCMP-002AR_CERTIFICATION_REVIEW.md`)** |
+| BCMP-003R | Independent certification review of BCMP-003 — **NEXT per BCMP Execution Standard (READ-ONLY, live evidence only, mandatory B+C)** |
 | ADR-029 | ~~Enrollment domain extension ADR — prerequisite to re-run BCMP-002 Discovery~~ **DONE — APPROVED 2026-08-02; IMPLEMENTED by BCMP-002 (see Current State)** |
 | General | FastAPI endpoints / API layer for Assessment BC |
-| General | FastAPI endpoints / API layer for Group BC |
+| General | FastAPI endpoints / API layer for Group BC | **DONE — BCMP-003 (CERTIFICATION PENDING BCMP-003R; `app/api/v1/groups.py` DDD-backed, 6 paths)** |
 | General | FastAPI endpoints / API layer for Enrollment BC | **DONE — BCMP-002 (CERTIFIED, `app/api/v1/enrollments.py` DDD-backed, 13 paths)** |
 | General | FastAPI endpoints / API layer for Admission BC |
 | General | Implement concrete PromotionPolicy and PlacementPolicy |
@@ -518,4 +522,4 @@ app/infrastructure/persistence/assessment/
 
 ---
 
-*HANDOFF updated: 2026-08-02 (v10.34.0 — ADR-030 APPROVED: Group production-aligned catalog ratified, island retirement approved (3 packages + academic + 121 tests), additive version+tenant_id, no ACL; BCMP-003 UNBLOCKED; baseline recompute 2,496−121+TBD; next: BCMP-003 implementation per ADR-030; OpenAPI 60 paths, alembic single head d3e8b5f1a902)*
+*HANDOFF updated: 2026-08-02 (v10.35.0 — BCMP-003 IMPLEMENTATION COMPLETE per ADR-030: island retirement (4 packages + 121 tests), additive migration 1f2e9a40c5d1 (version + tenant_id backfill + ix), production-anchored 6-state Group domain + 4 events w/ tenant_id, tenant-scoped repo (409/ConflictError, delete guard), router 5 legacy + POST /groups/{id}/status; 2,423 tests; ruff/mypy clean; OpenAPI 61 paths; alembic single head 1f2e9a40c5d1; next: BCMP-003R independent certification review)*
