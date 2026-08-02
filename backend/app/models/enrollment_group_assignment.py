@@ -32,5 +32,13 @@ class EnrollmentGroupAssignment(Base):
     )
     ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # BCMP-002 additive (ADR-029 §6.6): tenant mirror for scoped persistence.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+        index=True,
+    )
+
     enrollment = relationship("Enrollment", back_populates="group_assignments")
     group = relationship("Group", back_populates="enrollment_assignments")

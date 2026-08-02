@@ -66,6 +66,26 @@ class InMemoryEnrollmentRepository(EnrollmentRepository):
     def list_by_group(self, group_id: str) -> list[Enrollment]:
         return [e for e in self._store.values() if e.group_id == group_id]
 
+    def list_assignments(self, enrollment_id: EnrollmentId) -> list:
+
+        return [a for e in self._store.values() if e.id == enrollment_id
+                for a in e.group_assignments]
+
+    def has_open_for_student_subject(
+        self, tenant_id: str, student_id: str, subject_id: str
+    ) -> bool:
+        from app.domains.enrollment.value_objects.enrollment_status import (
+            EnrollmentStatus,
+        )
+
+        return any(
+            e.student_id == student_id
+            and e.subject_id == subject_id
+            and e.tenant_id == tenant_id
+            and e.status not in EnrollmentStatus.terminal_statuses()
+            for e in self._store.values()
+        )
+
     def get(self, object_id: str) -> Enrollment | None:
         eid = EnrollmentId(object_id) if not isinstance(object_id, EnrollmentId) else object_id
         return self.get_by_id(eid)
@@ -124,6 +144,8 @@ class TestCreateEnrollmentHandler:
             CreateEnrollmentCommand(
                 student_id="s1", group_id="g1", level_code="LVL-1",
                 level_name="Level One",
+                subject_id="subj-1", program_id="prog-1", level_id="lvl-1",
+                tenant_id="tenant-1",
             )
         )
 
@@ -146,6 +168,8 @@ class TestCreateEnrollmentHandler:
         handler.handle(
             CreateEnrollmentCommand(
                 student_id="s1", group_id="g1", level_code="LVL-1",
+                subject_id="subj-1", program_id="prog-1", level_id="lvl-1",
+                tenant_id="tenant-1",
             )
         )
 
@@ -156,6 +180,7 @@ class TestActivateEnrollmentHandler:
     def test_activates_enrollment(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -184,6 +209,7 @@ class TestActivateEnrollmentHandler:
     def test_rejects_from_terminal(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -203,8 +229,10 @@ class TestActivateEnrollmentHandler:
 
 class TestPromoteEnrollmentHandler:
     def test_promotes_and_creates_new(self):
+        """ADR-029 §7.2 — promote is terminal; no re-enrollment row (BCMP-002A)."""
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -225,11 +253,10 @@ class TestPromoteEnrollmentHandler:
 
         assert result.is_success
         dto = result.unwrap()
-        assert dto.level_code == "LVL-2"
-        assert dto.level_name == "Level Two"
-        assert dto.group_id == "g1"
-        assert dto.status == "PENDING"
-        assert len(list(repo.list_all())) == 2
+        assert dto.id == str(enrollment.id)
+        assert dto.status == "PROMOTED"
+        assert len(list(repo.list_all())) == 1
+        assert len(publisher.published_events) == 1
 
     def test_not_found(self):
         repo = InMemoryEnrollmentRepository()
@@ -249,8 +276,10 @@ class TestPromoteEnrollmentHandler:
 
 class TestTransferEnrollmentHandler:
     def test_transfers_and_creates_new(self):
+        """ADR-029 §7.2 — transfer is terminal; no re-enrollment row (BCMP-002A)."""
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -269,10 +298,10 @@ class TestTransferEnrollmentHandler:
 
         assert result.is_success
         dto = result.unwrap()
-        assert dto.group_id == "g2"
-        assert dto.level_code == "LVL-1"
-        assert dto.status == "PENDING"
-        assert len(list(repo.list_all())) == 2
+        assert dto.id == str(enrollment.id)
+        assert dto.status == "TRANSFERRED"
+        assert len(list(repo.list_all())) == 1
+        assert len(publisher.published_events) == 1
 
     def test_not_found(self):
         repo = InMemoryEnrollmentRepository()
@@ -294,6 +323,7 @@ class TestWithdrawEnrollmentHandler:
     def test_withdraws(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -330,8 +360,10 @@ class TestWithdrawEnrollmentHandler:
 
 class TestFailEnrollmentHandler:
     def test_fails_and_creates_new(self):
+        """ADR-029 §7.2 — fail is terminal; no re-enrollment row (BCMP-002A)."""
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -348,10 +380,10 @@ class TestFailEnrollmentHandler:
 
         assert result.is_success
         dto = result.unwrap()
-        assert dto.level_code == "LVL-1"
-        assert dto.group_id == "g1"
-        assert dto.status == "PENDING"
-        assert len(list(repo.list_all())) == 2
+        assert dto.id == str(enrollment.id)
+        assert dto.status == "FAILED"
+        assert len(list(repo.list_all())) == 1
+        assert len(publisher.published_events) == 1
 
     def test_not_found(self):
         repo = InMemoryEnrollmentRepository()
@@ -371,6 +403,7 @@ class TestCancelEnrollmentHandler:
     def test_cancels(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -405,6 +438,7 @@ class TestCompleteEnrollmentHandler:
     def test_completes(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -441,6 +475,7 @@ class TestGetEnrollmentByIdHandler:
     def test_returns_enrollment(self):
         repo = InMemoryEnrollmentRepository()
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -467,9 +502,9 @@ class TestGetEnrollmentByIdHandler:
 class TestListEnrollmentsHandler:
     def test_returns_all(self):
         repo = InMemoryEnrollmentRepository()
-        e1 = Enrollment.create(student_id="s1", group_id="g1", level_code="LVL-1")
+        e1 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s1", group_id="g1", level_code="LVL-1")
         e1.pull_events()
-        e2 = Enrollment.create(student_id="s2", group_id="g2", level_code="LVL-1")
+        e2 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s2", group_id="g2", level_code="LVL-1")
         e2.pull_events()
         repo.add(e1)
         repo.add(e2)
@@ -495,9 +530,9 @@ class TestListEnrollmentsHandler:
 class TestListEnrollmentsByStatusHandler:
     def test_returns_filtered(self):
         repo = InMemoryEnrollmentRepository()
-        e1 = Enrollment.create(student_id="s1", group_id="g1", level_code="LVL-1")
+        e1 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s1", group_id="g1", level_code="LVL-1")
         e1.pull_events()
-        e2 = Enrollment.create(student_id="s2", group_id="g2", level_code="LVL-1")
+        e2 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s2", group_id="g2", level_code="LVL-1")
         e2.pull_events()
         e1.activate()
         e1.pull_events()
@@ -526,11 +561,11 @@ class TestListEnrollmentsByStatusHandler:
 class TestListEnrollmentsByStudentHandler:
     def test_returns_filtered(self):
         repo = InMemoryEnrollmentRepository()
-        e1 = Enrollment.create(student_id="s1", group_id="g1", level_code="LVL-1")
+        e1 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s1", group_id="g1", level_code="LVL-1")
         e1.pull_events()
-        e2 = Enrollment.create(student_id="s2", group_id="g2", level_code="LVL-1")
+        e2 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s2", group_id="g2", level_code="LVL-1")
         e2.pull_events()
-        e3 = Enrollment.create(student_id="s1", group_id="g3", level_code="LVL-2")
+        e3 = Enrollment.create(subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1", student_id="s1", group_id="g3", level_code="LVL-2")
         e3.pull_events()
         repo.add(e1)
         repo.add(e2)

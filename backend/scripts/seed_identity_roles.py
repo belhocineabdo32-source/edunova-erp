@@ -85,6 +85,10 @@ BASELINE_ROLES = [
             "attendance.create",
             "attendance.record",
             "teaching.record_attendance",
+            # BCMP-001 (Teaching BC — lessons API)
+            "teaching.view",
+            "teaching.create",
+            "teaching.update",
         ],
     },
     {
@@ -98,6 +102,9 @@ BASELINE_ROLES = [
             "attendance.view",
             "attendance.record",
             "teaching.record_attendance",
+            # BCMP-001 (Teaching BC — lessons API)
+            "teaching.view",
+            "teaching.update",
         ],
     },
 ]

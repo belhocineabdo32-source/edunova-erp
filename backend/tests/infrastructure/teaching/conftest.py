@@ -33,7 +33,9 @@ def session(engine):
 
 @pytest.fixture
 def repo(session):
-    return SqlAlchemyLessonRepository(session)
+    """Tenant-scoped repository (BCMP-001): all tests exercise the ADR-028 §9
+    scoped path, mirroring runtime behavior."""
+    return SqlAlchemyLessonRepository(session, tenant_id="tenant-1")
 
 
 @pytest.fixture

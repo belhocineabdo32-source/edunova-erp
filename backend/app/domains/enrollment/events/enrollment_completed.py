@@ -8,5 +8,5 @@ from app.domains.shared.identifier import EnrollmentId
 class EnrollmentCompleted(DomainEvent):
     enrollment_id: EnrollmentId
     student_id: str
-    group_id: str
+    group_id: str | None
     level_code: str

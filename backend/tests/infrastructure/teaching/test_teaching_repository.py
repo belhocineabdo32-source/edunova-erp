@@ -4,9 +4,43 @@ import pytest
 
 from app.domains.shared.exceptions import ConflictError
 from app.domains.teaching.entities.lesson import Lesson
+from app.infrastructure.persistence.teaching.lesson_repository import (
+    SqlAlchemyLessonRepository,
+)
 
 
 class TestSqlAlchemyLessonRepository:
+    def test_tenant_scoped_reads_are_isolated(self, session):
+        """BCMP-001 / ADR-028 §9: rows written by tenant A are invisible and
+        unmodifiable from tenant B at the persistence layer."""
+        repo_a = SqlAlchemyLessonRepository(session, tenant_id="tenant-a")
+        repo_b = SqlAlchemyLessonRepository(session, tenant_id="tenant-b")
+
+        lesson = Lesson.create(
+            group_id="g1", lesson_number=1, level_code="L1",
+            program_code="P1", teacher_id="t1", teacher_name="T1",
+        )
+        lesson.pull_events()
+        repo_a.add(lesson)
+        session.flush()
+
+        assert repo_a.get_by_id(lesson.id) is not None
+        assert repo_b.get_by_id(lesson.id) is None
+        assert repo_b.exists_by_id(lesson.id) is False
+        assert repo_b.list_all() == []
+        assert repo_b.list_by_group("g1") == []
+
+    def test_add_requires_tenant(self, session):
+        """Unscoped writes are refused outright (no orphaned rows)."""
+        unscoped = SqlAlchemyLessonRepository(session)
+        lesson = Lesson.create(
+            group_id="g1", lesson_number=1, level_code="L1",
+            program_code="P1", teacher_id="t1", teacher_name="T1",
+        )
+        lesson.pull_events()
+        with pytest.raises(ValueError):
+            unscoped.add(lesson)
+
     def test_add_and_get_by_id(self, repo):
         lesson = Lesson.create(
             group_id="g1", lesson_number=1, level_code="L1",

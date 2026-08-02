@@ -33,7 +33,8 @@ def session(engine):
 
 @pytest.fixture
 def repo(session):
-    return SqlAlchemyEnrollmentRepository(session)
+    # Tenant-scoped per ADR-028 §9 / BCMP-001 pattern (unscoped writes refuse).
+    return SqlAlchemyEnrollmentRepository(session, tenant_id="tenant-1")
 
 
 @pytest.fixture

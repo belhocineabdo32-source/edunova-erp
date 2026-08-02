@@ -1,18 +1,41 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Enum,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+)
+
+from app.models.enrollment import EnrollmentStatus
 
 metadata = MetaData()
 
+# Production-shape enrollment table (ADR-029 §9 — additive alignment with the
+# legacy-created `enrollments` table; the DDD layer now writes the real table).
+# Column naming follows production (current_group_id); the mapper translates
+# to/from the aggregate (group_id). Storage status vocabulary is the enum
+# NAME tokens (e.g. 'PENDING', 'ACTIVE' — verified against the live PG type
+# labels; see enrollment_mapper) so legacy consumers (attendance BC) keep
+# reading shared states.
 enrollment_table = Table(
     "enrollments",
     metadata,
     Column("id", String(36), primary_key=True),
+    Column("school_id", String(36), nullable=False, default=""),
+    Column("tenant_id", String(36), nullable=False, default=""),
     Column("student_id", String(36), nullable=False, default=""),
-    Column("group_id", String(36), nullable=False, default=""),
+    Column("subject_id", String(36), nullable=False, default=""),
+    Column("program_id", String(36), nullable=False, default=""),
+    Column("level_id", String(36), nullable=False, default=""),
+    Column("current_group_id", String(36), nullable=True),
     Column("level_code", String(20), nullable=False, default=""),
     Column("level_name", String(255), nullable=False, default=""),
-    Column("status", String(20), nullable=False, default="PENDING"),
+    Column("status", Enum(EnrollmentStatus, name="enrollmentstatus"), nullable=False, default="DRAFT"),
     Column("version", Integer, nullable=False, default=1),
     Column(
         "created_at",
@@ -20,6 +43,7 @@ enrollment_table = Table(
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     ),
+    Column("created_by", String(36), nullable=True),
     Column(
         "updated_at",
         DateTime(timezone=True),
@@ -27,4 +51,19 @@ enrollment_table = Table(
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     ),
+    Column("updated_by", String(36), nullable=True),
+    Index("ix_enrollments_tenant_id", "tenant_id"),
+)
+
+# Group-assignment history (ADR-029 §6.6) — same table as the legacy stack.
+assignment_table = Table(
+    "enrollment_group_assignments",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("enrollment_id", String(36), nullable=False, default=""),
+    Column("group_id", String(36), nullable=False, default=""),
+    Column("assigned_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True), nullable=True),
+    Column("tenant_id", String(36), nullable=False, default=""),
+    Index("ix_ega_tenant_id", "tenant_id"),
 )

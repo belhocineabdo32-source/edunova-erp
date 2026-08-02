@@ -8,7 +8,7 @@ from app.domains.shared.identifier import EnrollmentId
 class EnrollmentPromoted(DomainEvent):
     enrollment_id: EnrollmentId
     student_id: str
-    group_id: str
+    group_id: str | None
     level_code: str
     next_level_code: str
     next_level_name: str = ""

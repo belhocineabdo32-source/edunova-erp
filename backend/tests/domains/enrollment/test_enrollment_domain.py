@@ -52,7 +52,7 @@ class TestEnrollmentStatus:
 
     def test_valid_statuses_returns_all(self):
         statuses = EnrollmentStatus.valid_statuses()
-        assert len(statuses) == 8
+        assert len(statuses) == 11
 
     def test_terminal_statuses(self):
         terminal = EnrollmentStatus.terminal_statuses()
@@ -69,6 +69,7 @@ class TestEnrollmentStatus:
 class TestEnrollmentCreation:
     def test_create_enrollment(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="student-1",
             group_id="group-1",
             level_code="LVL-1",
@@ -84,6 +85,7 @@ class TestEnrollmentCreation:
 
     def test_create_with_custom_id(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="student-1",
             group_id="group-1",
             level_code="LVL-1",
@@ -93,6 +95,7 @@ class TestEnrollmentCreation:
 
     def test_create_emits_enrollment_created_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="student-1",
             group_id="group-1",
             level_code="LVL-1",
@@ -109,6 +112,7 @@ class TestEnrollmentCreation:
 class TestActivate:
     def test_activate_transitions_to_active(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -117,6 +121,7 @@ class TestActivate:
 
     def test_activate_emits_events(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -128,6 +133,7 @@ class TestActivate:
 
     def test_activate_increments_version(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -136,6 +142,7 @@ class TestActivate:
 
     def test_cannot_activate_from_active(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -146,6 +153,7 @@ class TestActivate:
 
     def test_cannot_activate_from_cancelled(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -156,6 +164,7 @@ class TestActivate:
 
     def test_cannot_activate_from_terminal(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -170,6 +179,7 @@ class TestActivate:
 class TestPromote:
     def test_promote_transitions_to_promoted(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -180,6 +190,7 @@ class TestPromote:
 
     def test_promote_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -194,6 +205,7 @@ class TestPromote:
 
     def test_promote_increments_version(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -204,6 +216,7 @@ class TestPromote:
 
     def test_terminal_after_promote(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -215,6 +228,7 @@ class TestPromote:
 
     def test_cannot_promote_from_pending(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -225,6 +239,7 @@ class TestPromote:
 class TestTransfer:
     def test_transfer_transitions_to_transferred(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -235,6 +250,7 @@ class TestTransfer:
 
     def test_transfer_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -248,6 +264,7 @@ class TestTransfer:
 
     def test_terminal_after_transfer(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -259,6 +276,7 @@ class TestTransfer:
 
     def test_cannot_transfer_from_pending(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -269,6 +287,7 @@ class TestTransfer:
 class TestWithdraw:
     def test_withdraw_transitions_to_withdrawn(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -279,6 +298,7 @@ class TestWithdraw:
 
     def test_withdraw_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -292,6 +312,7 @@ class TestWithdraw:
 
     def test_terminal_after_withdraw(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -305,6 +326,7 @@ class TestWithdraw:
 class TestFail:
     def test_fail_transitions_to_failed(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -315,6 +337,7 @@ class TestFail:
 
     def test_fail_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -328,6 +351,7 @@ class TestFail:
 
     def test_terminal_after_fail(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -341,6 +365,7 @@ class TestFail:
 class TestCancel:
     def test_cancel_from_pending(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -349,6 +374,7 @@ class TestCancel:
 
     def test_cancel_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -360,6 +386,7 @@ class TestCancel:
 
     def test_terminal_after_cancel(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -371,6 +398,7 @@ class TestCancel:
 class TestComplete:
     def test_complete_transitions_to_completed(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -381,6 +409,7 @@ class TestComplete:
 
     def test_complete_emits_event(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -393,6 +422,7 @@ class TestComplete:
 
     def test_terminal_after_complete(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -404,6 +434,7 @@ class TestComplete:
 
     def test_cannot_complete_from_pending(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -414,6 +445,7 @@ class TestComplete:
 class TestEventCollection:
     def test_pull_events_clears_list(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         events = enrollment.pull_events()
@@ -422,6 +454,7 @@ class TestEventCollection:
 
     def test_multiple_events_collected(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -431,6 +464,7 @@ class TestEventCollection:
 
     def test_events_have_aggregate_id(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -444,12 +478,14 @@ class TestEventCollection:
 class TestVersion:
     def test_starts_at_one(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         assert enrollment.version == 1
 
     def test_increments_on_each_mutation(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -458,6 +494,7 @@ class TestVersion:
 
     def test_increments_on_lifecycle(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -470,6 +507,7 @@ class TestVersion:
 class TestInvalidTransitions:
     def test_cannot_activate_from_completed(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -482,6 +520,7 @@ class TestInvalidTransitions:
 
     def test_cannot_promote_from_pending(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -490,6 +529,7 @@ class TestInvalidTransitions:
 
     def test_cannot_transfer_from_cancelled(self):
         enrollment = Enrollment.create(
+            subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
             student_id="s1", group_id="g1", level_code="LVL-1"
         )
         enrollment.pull_events()
@@ -501,6 +541,7 @@ class TestInvalidTransitions:
     def test_terminal_states_reject_all_mutations(self):
         for terminal in ("PROMOTED", "TRANSFERRED", "WITHDRAWN", "FAILED", "CANCELLED", "COMPLETED"):
             enrollment = Enrollment.create(
+                subject_id="subj-1", program_id="prog-1", level_id="lvl-1", tenant_id="tenant-1",
                 student_id="s1", group_id="g1", level_code="LVL-1"
             )
             enrollment.pull_events()

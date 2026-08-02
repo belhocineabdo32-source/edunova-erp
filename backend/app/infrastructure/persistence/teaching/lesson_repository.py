@@ -16,21 +16,41 @@ from app.infrastructure.persistence.teaching.lesson_table import lesson_table
 
 
 class SqlAlchemyLessonRepository(LessonRepository):
-    def __init__(self, session: Session) -> None:
+    """Tenant-scoped lesson repository (BCMP-001 / ADR-028 §9).
+
+    Every query filters by ``tenant_id`` (ID-008A F4 pattern — no
+    cross-tenant reads). ``tenant_id=None`` disables scoping and is used ONLY
+    by the ownership probe in the API adapter (to distinguish 403 vs 404); no
+    unscoped data is ever returned to callers.
+    """
+
+    def __init__(self, session: Session, tenant_id: str | None = None) -> None:
         self._session = session
+        self._tenant_id = tenant_id
+
+    def _scoped(self, query):
+        if self._tenant_id is not None:
+            return query.where(lesson_table.c.tenant_id == self._tenant_id)
+        return query
 
     def next_id(self) -> str:
         return str(uuid4())
 
     def add(self, lesson: Lesson) -> None:
+        if self._tenant_id is None:
+            raise ValueError("add() requires a tenant_id")
         self._session.execute(
-            insert(lesson_table).values(**lesson_to_row(lesson))
+            insert(lesson_table).values(
+                **lesson_to_row(lesson, tenant_id=self._tenant_id)
+            )
         )
 
     def get_by_id(self, lesson_id: str) -> Lesson | None:
         row = (
             self._session.execute(
-                select(lesson_table).where(lesson_table.c.id == lesson_id)
+                self._scoped(
+                    select(lesson_table).where(lesson_table.c.id == lesson_id)
+                )
             )
             .mappings()
             .one_or_none()
@@ -41,17 +61,20 @@ class SqlAlchemyLessonRepository(LessonRepository):
 
     def exists_by_id(self, id: str) -> bool:
         result = self._session.execute(
-            select(lesson_table.c.id).where(lesson_table.c.id == id)
+            self._scoped(
+                select(lesson_table.c.id).where(lesson_table.c.id == id)
+            )
         ).first()
         return result is not None
 
     def update(self, lesson: Lesson) -> None:
         expected_version = lesson._base_token.version
         result = self._session.execute(
-            update(lesson_table)
-            .where(lesson_table.c.id == lesson.id)
-            .where(lesson_table.c.version == expected_version)
-            .values(**lesson_to_row(lesson))
+            self._scoped(
+                update(lesson_table)
+                .where(lesson_table.c.id == lesson.id)
+                .where(lesson_table.c.version == expected_version)
+            ).values(**lesson_to_row(lesson))
         )
         if result.rowcount == 0:  # type: ignore[attr-defined]
             raise ConflictError(
@@ -62,7 +85,9 @@ class SqlAlchemyLessonRepository(LessonRepository):
     def list_all(self) -> list[Lesson]:
         rows = (
             self._session.execute(
-                select(lesson_table).order_by(lesson_table.c.created_at)
+                self._scoped(
+                    select(lesson_table).order_by(lesson_table.c.created_at)
+                )
             )
             .mappings()
             .all()
@@ -72,9 +97,11 @@ class SqlAlchemyLessonRepository(LessonRepository):
     def list_by_group(self, group_id: str) -> list[Lesson]:
         rows = (
             self._session.execute(
-                select(lesson_table)
-                .where(lesson_table.c.group_id == group_id)
-                .order_by(lesson_table.c.created_at)
+                self._scoped(
+                    select(lesson_table)
+                    .where(lesson_table.c.group_id == group_id)
+                    .order_by(lesson_table.c.created_at)
+                )
             )
             .mappings()
             .all()
@@ -84,9 +111,11 @@ class SqlAlchemyLessonRepository(LessonRepository):
     def list_by_teacher(self, teacher_id: str) -> list[Lesson]:
         rows = (
             self._session.execute(
-                select(lesson_table)
-                .where(lesson_table.c.teacher_id == teacher_id)
-                .order_by(lesson_table.c.created_at)
+                self._scoped(
+                    select(lesson_table)
+                    .where(lesson_table.c.teacher_id == teacher_id)
+                    .order_by(lesson_table.c.created_at)
+                )
             )
             .mappings()
             .all()
@@ -96,9 +125,11 @@ class SqlAlchemyLessonRepository(LessonRepository):
     def list_by_status(self, status: str) -> list[Lesson]:
         rows = (
             self._session.execute(
-                select(lesson_table)
-                .where(lesson_table.c.status == status)
-                .order_by(lesson_table.c.created_at)
+                self._scoped(
+                    select(lesson_table)
+                    .where(lesson_table.c.status == status)
+                    .order_by(lesson_table.c.created_at)
+                )
             )
             .mappings()
             .all()
@@ -110,10 +141,12 @@ class SqlAlchemyLessonRepository(LessonRepository):
     ) -> int:
         row = (
             self._session.execute(
-                select(lesson_table.c.id)
-                .where(lesson_table.c.program_code == program_code)
-                .where(lesson_table.c.level_code == level_code)
-                .where(lesson_table.c.status == "COMPLETED")
+                self._scoped(
+                    select(lesson_table.c.id)
+                    .where(lesson_table.c.program_code == program_code)
+                    .where(lesson_table.c.level_code == level_code)
+                    .where(lesson_table.c.status == "COMPLETED")
+                )
             )
             .mappings()
             .all()
@@ -124,6 +157,8 @@ class SqlAlchemyLessonRepository(LessonRepository):
         return self.get_by_id(object_id)
 
     def remove(self, lesson: Lesson) -> None:
+        if self._tenant_id is None:
+            raise ValueError("remove() requires a tenant_id")
         self._session.execute(
             delete(lesson_table).where(lesson_table.c.id == lesson.id)
         )
@@ -137,5 +172,5 @@ class SqlAlchemyLessonRepository(LessonRepository):
             else:
                 msg = f"Unknown filter column: {key}"
                 raise ValueError(msg)
-        result = self._session.execute(query).first()
+        result = self._session.execute(self._scoped(query)).first()
         return result is not None

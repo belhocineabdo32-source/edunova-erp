@@ -10,12 +10,15 @@ lesson_table = Table(
     "lessons",
     metadata,
     Column("id", String(36), primary_key=True),
-    Column("group_id", String(36), nullable=False),
+    # ADR-028 §9 / BCMP-001: tenant column mirrors ADR-027 (tenant = school, 1:1).
+    # Every DDD query is scoped by tenant_id (ID-008A F4 pattern).
+    Column("tenant_id", String(36), nullable=False, index=True),
+    Column("group_id", String(36), nullable=False, index=True),
     Column("lesson_number", Integer, nullable=False),
     Column("unit_number", Integer, nullable=True),
     Column("level_code", String(20), nullable=False, default=""),
     Column("program_code", String(20), nullable=False, default=""),
-    Column("teacher_id", String(36), nullable=False, default=""),
+    Column("teacher_id", String(36), nullable=False, default="", index=True),
     Column("teacher_name", String(255), nullable=False, default=""),
     Column("date", DateTime(timezone=True), nullable=True),
     Column("start_time", DateTime(timezone=True), nullable=True),

@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +19,12 @@ class EnrollmentStatus(str, Enum):
     CANCELLED = "cancelled"
     TRANSFERRED = "transferred"
     GRADUATED = "graduated"
+    # ADR-029 additive members (BCMP-002) — DDD states stored in legacy
+    # vocabulary; these keep legacy ORM readers functional for DDD rows.
+    PENDING = "pending"
+    PROMOTED = "promoted"
+    WITHDRAWN = "withdrawn"
+    FAILED = "failed"
 
 
 class Enrollment(Base):
@@ -33,6 +39,29 @@ class Enrollment(Base):
         ForeignKey("schools.id"),
         nullable=False,
         index=True,
+    )
+    # BCMP-002 additive columns (ADR-029 §9): tenant mirror (ADR-027 1:1),
+    # ConcurrencyToken version, denormalized level display copies.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+    level_code: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="",
+    )
+    level_name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
     )
     student_id: Mapped[str] = mapped_column(
         ForeignKey("students.id"),

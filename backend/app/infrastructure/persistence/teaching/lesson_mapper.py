@@ -6,8 +6,8 @@ from app.domains.shared.concurrency_token import ConcurrencyToken
 from app.domains.teaching.entities.lesson import Lesson
 
 
-def lesson_to_row(lesson: Lesson) -> dict:
-    return {
+def lesson_to_row(lesson: Lesson, tenant_id: str | None = None) -> dict:
+    row = {
         "id": lesson.id,
         "group_id": lesson.group_id,
         "lesson_number": lesson.lesson_number,
@@ -31,6 +31,9 @@ def lesson_to_row(lesson: Lesson) -> dict:
         "level_last_lesson_number": lesson.level_last_lesson_number,
         "version": lesson.version,
     }
+    if tenant_id is not None:
+        row["tenant_id"] = tenant_id
+    return row
 
 
 def row_to_lesson(row: RowMapping) -> Lesson:

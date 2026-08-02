@@ -8,5 +8,12 @@ from app.domains.shared.identifier import EnrollmentId
 class EnrollmentCreated(DomainEvent):
     enrollment_id: EnrollmentId
     student_id: str
-    group_id: str
+    group_id: str | None
     level_code: str
+    # ADR-029 additive fields (BCMP-002) — defaults keep legacy
+    # instantiations/consumers compatible.
+    subject_id: str = ""
+    program_id: str = ""
+    level_id: str = ""
+    level_name: str = ""
+    tenant_id: str = ""

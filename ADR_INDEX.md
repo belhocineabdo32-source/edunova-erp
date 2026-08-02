@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-01 (ADR-027)
+**Updated:** 2026-08-02 (ADR-029)
 **Scope:** EduNova Core Domain
 
 ---
@@ -16,7 +16,8 @@
 | ADR-025 | Shared Kernel API Freeze | APPROVED | 2026-07-31 |
 | ADR-026 | Identity Bounded Context | APPROVED | 2026-07-31 |
 | ADR-027 | Identity Tenant Strategy | APPROVED | 2026-08-01 |
-
+| ADR-028 | Business Context Modernization Strategy | APPROVED | 2026-08-02 |
+| ADR-029 | Enrollment Domain Extension Strategy | APPROVED | 2026-08-02 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -38,6 +39,17 @@
 **Date:** 2026-07-29
 
 The Core Domain (8 BCs) is frozen at v1.0.1 CERTIFIED. Future development must occur around, not inside, the Core Domain. See `release/CORE_DOMAIN_v1.0.1_RELEASE_NOTES.md` for allowed vs. forbidden changes.
+
+## ADR-028 — Business Context Modernization Strategy
+
+**Status:** APPROVED
+**Date:** 2026-08-02
+
+Adopts the hybrid per-BC modernization strategy (Option D) with DDD-first as the default, an Anti-Corruption Layer where lifecycle semantics diverge, strangler-pattern migration (parallel → validation → cut-over → removal), additive-only schema changes per BC, `school_id = tenant_id` (ADR-027) with additive `tenant_id` mirrors, and the BCMP-001…008 program roadmap. Resolves the PSR-001 F-01 / BCI-001 blockage. **§14 defines the mandatory BCMP Exit Criteria (13 criteria incl. Data Validation parity + certification rule — CERTIFIED / CERTIFIED WITH FINDINGS / NOT CERTIFIED), changeable only via a new ADR. Amendment A1 (2026-08-02): BCMP-001 descoped from Enrollment (STOP GATE — Discovery) to Teaching (greenfield); Enrollment deferred pending ADR-029 domain extension.** See `docs/architecture/adr/ADR-028-business-context-modernization-strategy.md`.
+
+## ADR-029 — Enrollment Domain Extension Strategy
+
+Ratifies **Option D — Hybrid** (domain extension first, residual ACL for documented equivalences only) to resolve the BCMP-001 Discovery STOP GATE conflicts (R-1 schema, R-2 lifecycle, R-3 API, R-4 business rules, R-5 group-assignment history). Approves **additive** extension of the frozen Enrollment aggregate: 3 new states (`WAITING_PLACEMENT`/`WAITING_PAYMENT`/`PAUSED`), 3 new commands (`AssignGroup`/`Pause`/`Resume`), modified guards (group-required activate, complete-while-paused, optional group at create), subject/program/level references, `tenant_id` invariant (ADR-027), GroupAssignment history persistence, and uniqueness invariant (partial index). Official 11-state lifecycle with 19 transitions, guards, 12 events, rejected transitions, and a bounded read-equivalence table (`graduated`→COMPLETED, active-cancel→WITHDRAWN — accepted mismatches). Strangler migration per ADR-028; ACL removed after cut-over; ADR-021 exception bounded and additive-only. Governance only — zero code/schema changes. **Unblocks BCMP-002 (Enrollment).** **Implemented by BCMP-002 — CERTIFIED 13/13 (2026-08-02; reports `verification/BCMP-002_IMPLEMENTATION_REPORT.md` / `BCMP-002_CERTIFICATION_REPORT.md`).** See `docs/architecture/adr/ADR-029-enrollment-domain-extension.md`.
 
 ## ADR-022 — CORE-001A Certification Note Resolutions
 

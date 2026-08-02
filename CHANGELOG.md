@@ -2,6 +2,128 @@
 
 ---
 
+## [10.33.0] — 2026-08-02
+
+### Governance
+- **BCMP Execution Standard ratified** (`docs/governance/BCMP_EXECUTION_STANDARD.md`): mandatory lifecycle for all future BCMP sprints — Phase 0 Discovery (7+3 matrices, STOP GATE) → Architecture Decision (if required) → Implementation (P1–P11 patterns, G1–G8 gates) → Independent Review (mandatory for B+C) → Corrective Sprint (findings-only, STOP-before-implement) → Focused Review (OGR-001 — certification restored only on PASS) → Commit-per-sprint → Next BC. Codifies executed evidence from BCMP-001 → BCMP-002AR (patterns, gates, artifact naming, DoD). No code/schema/API changes.
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.33.0; `execution_standard` registered under modernization_strategy
+- `HANDOFF.md` — standard ratified; footer
+
+---
+
+## [10.32.0] — 2026-08-02
+
+### Fixed
+- **BCMP-002A — Certification findings resolution** (`verification/BCMP-002A_IMPLEMENTATION_REPORT.md`): all 6 BCMP-002R findings RESOLVED, corrective-only:
+  - **F-1** `EnrollmentPaused`/`EnrollmentResumed` now carry `tenant_id` (ADR-029 §7.3 ambient context) — events + aggregate event factories + tests
+  - **F-2** Promote/Transfer/Fail **re-enrollment removed** — STOP determination: ADR-029 §7.2/§6.2 ratify these as terminal-only; legacy API (HEAD) never had promote/withdraw/fail; behavior existed only in BCMP-002 handlers. Handlers now return the terminal DTO; `next_level_code`/`new_group_id`/`reason` travel in domain events only; no new row created
+  - **F-3** `remove()` is now tenant-scoped; `add`/`update`/`remove` all refuse unscoped repositories; repository remains commit-free
+  - **F-4** `list_assignments()` is tenant-scoped (uses `tenant_id` + `ix_ega_tenant_id`)
+  - **F-5** `events/__init__.py` exports all 12 events (`GroupChanged` restored)
+  - **F-6** documentation accuracy: impl-report test counts corrected (extension 32, parity 17); re-enroll wording → terminal-only; `enrollment_table.py` docstring → name-token vocabulary
+
+### Tests
+- 2,496 passing (2,489 + 7 new proof tests: event payloads, terminal-only handlers ×3, scoped remove, unscoped-write refusal, scoped assignments, 12-event export); zero regression
+
+### Quality
+- ruff clean (app + enrollment suites); mypy 695 files; compileall + configure_mappers OK; alembic single head `d3e8b5f1a902` (no schema change); OpenAPI 60 paths unchanged
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.32.0; BCMP-002A COMPLETED; `next` → BCMP-002AR + BCMP-003
+- `HANDOFF.md` — BCMP-002A narrative + footer
+
+---
+
+## [10.31.0] — 2026-08-02
+
+### Governance
+- **BCMP-PROGRAM-001 — Program Governance Review** (`verification/BCMP_PROGRAM_001_REVIEW.md`, **PASS WITH RECOMMENDATIONS**): read-only review of the first two modernization sprints (BCMP-001 greenfield CERTIFIED + BCMP-001R PASS; BCMP-002 B+C strangler CERTIFIED). Verdict: program healthy, STOP GATE proven (BCMP-001 Discovery caught the Enrollment irreconcilability pre-implementation; ADR-029 catalog executed without fabrication), both ADR-028 options (B, D) now proven end-to-end. **11 reusable patterns documented (P1–P11)** covering discovery, additive migrations, tenant-scoped repositories, optimistic locking, mapper-only ACL, dual-enforced invariants, parity tests, zero-consumer removal, permission-gated routers, 13-criteria certification, and migration roundtrip. **8 recommendations**: BCMP-002R independent review (HIGH, outstanding), mandatory independent review for B+C sprints (HIGH), mandatory Phase-0 Discovery with D1/D2/D3 matrices (HIGH), quality-gate strengthening G1–G8 (MEDIUM), storage-vocabulary freeze for frozen-BC-read tables (MEDIUM), commit-per-sprint (MEDIUM — 60-file tree outstanding), F-02 island resolution before BCMP-003 (LOW), BCMP-001R review-template reuse (LOW). Risk register refreshed (6 carried + RR-1…RR-10). **BCMP-003 UNBLOCKED.** Zero code/schema/API/migration changes.
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.31.0; `modernization_strategy.program` + BCMP-PROGRAM-001 completed; `next` → BCMP-002R + BCMP-003 (F-02 first)
+- `HANDOFF.md` — program review outcome, recommendations, footer
+
+---
+
+## [10.30.0] — 2026-08-02
+
+### Added
+- **BCMP-002 — Enrollment BC modernization** (`verification/BCMP-002_CERTIFICATION_REPORT.md`, CERTIFIED 13/13): full ADR-029 implementation. Domain extension: 11-state lifecycle (19 transitions, `INITIAL_STATES`, terminal set), group-optional create with ratified initial states, group-required activate guard, stay-active `assign_group` with aggregate-owned `GroupAssignment` history (append-only, closed records), pause/resume (PAUSED-only resume), open-enrollment invariant (application check + partial unique index). Events `EnrollmentPaused`/`EnrollmentResumed`; `EnrollmentCreated` extended (refs/tenant); 6 legacy events widened to nullable `group_id`.
+- **Migration `d3e8b5f1a902`** (additive-only, base `9c4a7e2f6b10`): `enrollments` += `tenant_id` (backfilled = `school_id`, ADR-027 1:1), `version` (DEFAULT 1), `level_code`/`level_name`, `ix_enrollments_tenant_id`, partial unique `uq_enrollments_open_student_subject` (tenant, student, subject WHERE status NOT IN terminal); PG native enum `enrollmentstatus` += `PENDING`/`PROMOTED`/`WITHDRAWN`/`FAILED` (name tokens, `autocommit_block` for the PG 12+ ADD VALUE restriction); `enrollment_group_assignments` += `tenant_id` (correlated backfill) + `ix_ega_tenant_id`. Downgrade verified (enum members inert on PG < 16).
+- **Tenant-scoped `SqlAlchemyEnrollmentRepository`** (ID-008A F4 / BCMP-001 pattern): every query `_scoped`, unscoped `add`/`remove` refused, `ConflictError` on version clash, assignment history persisted on update, `has_open_for_student_subject`, `list_by_status` vocabulary translation.
+- **Router rewrite** (`app/api/v1/enrollments.py`): full legacy surface (10 paths) + 3 additive (promote/withdraw/fail) = 13 paths; permission gates `enrollments.view/create/update`; ownership probe 403; legacy parity 422 activate-without-group; cancel-on-ACTIVE dispatches Withdraw (ADR-029 §7.4); response keeps legacy aliases (`school_id`, `current_group_id`) + canonical DDD fields.
+- **Legacy removal (zero-consumer audit)**: deleted `app/services/enrollment_service.py`, `app/schemas/enrollment.py`, `tests/services/test_enrollment_service.py`. Legacy `Enrollment` model/repo/enum **retained** (attendance/billing BCs consume them; enum extended additively with 4 members; models gained additive `tenant_id`/`version`/`level_code`/`level_name`).
+
+### Changed
+- Storage vocabulary ratified by execution evidence: PG type stores enum NAMES (verified `enum_range`); mapper is the sole translation point (`DRAFT`→PENDING, `GRADUATED`→COMPLETED per §7.4).
+- `PROJECT_STATUS.yaml` — version 10.30.0; BCMP-002 COMPLETED; `next` → BCMP-003 (Group).
+- `HANDOFF.md` — BCMP-002 narrative, work-packages, footer.
+- `ADR_INDEX.md` — BCMP-002 completion noted.
+
+### Tests
+- 2,489 passing (2,403 baseline − 8 removed legacy service tests + 94 new): domain extension 26, application extension 10, infra parity 15, API e2e 26; 3 existing suites updated (create-signature migration, scoped fixture, 11-state expectations).
+
+### Quality
+- ruff (app + enrollment suites) clean; mypy clean (695 files); compileall + configure_mappers OK; alembic single head `d3e8b5f1a902`; sqlite migration chain roundtrip; live-PG migration + 11-step parity smoke (legacy-ORM reads of DDD rows, partial-index UniqueViolation, terminal-duplicate allowance, stale-write conflict) all PASS.
+
+---
+
+## [10.29.0] — 2026-08-02
+
+### Added
+- **ADR-029 — Enrollment Domain Extension Strategy** (`docs/architecture/adr/ADR-029-enrollment-domain-extension.md`, APPROVED — domain extension FROZEN). Governance-only decision unblocking BCMP-002 after the BCMP-001 Discovery STOP GATE. Ratifies **Option D hybrid**: additive extension of the frozen Enrollment aggregate — 3 new states (`WAITING_PLACEMENT`, `WAITING_PAYMENT`, `PAUSED`), 3 new commands (`AssignGroup`, `Pause`, `Resume`), modified guards (group-required activate, complete-while-paused, group optional at create), `subject_id`/`program_id`/`level_id` references, `tenant_id` aggregate invariant (ADR-027 1:1), persisted GroupAssignment history, uniqueness invariant (application check + partial unique index); official **11-state lifecycle** (19 transitions, guards, 12 events incl. `EnrollmentPaused`/`EnrollmentResumed`, rejected transitions); residual ACL limited to documented read equivalences (`graduated`→COMPLETED, active-cancel→WITHDRAWN — accepted mismatches); strangler migration per ADR-028; ADR-021 bounded additive-only exception. Zero code/schema changes — repository untouched.
+
+### Changed
+- `ADR_INDEX.md` — ADR-029 registered with summary; header date updated
+- `PROJECT_STATUS.yaml` — version 10.29.0; `modernization_strategy.domain_extension` block (ADR-029 APPROVED); `next` → BCMP-002 (unblocked) + BCMP-003
+- `HANDOFF.md` — ADR-029 narrative, work-packages, footer
+
+### Governance
+- No code, schema, or migration changes in this release — architecture decisions only. **BCMP-002 (Enrollment) is unblocked.**
+
+---
+
+## [10.28.0] — 2026-08-02
+
+### Added
+- **BCMP-001 — Teaching BC modernization** (`verification/BCMP-001_CERTIFICATION_REPORT.md`): first modernized bounded context per ADR-028 Amendment A1. `lessons` table (greenfield, additive — `tenant_id` ADR-027 mirror, `version` ConcurrencyToken, audit timestamps, 3 indexes); tenant-scoped `SqlAlchemyLessonRepository` (ID-008A F4 pattern — every query filtered by `tenant_id`, unscoped writes refused); lessons API mounted (`app/api/v1/lessons.py`, 10 operations on 9 paths) with `teaching.view/create/update` permission gates; OpenAPI 57 paths; migration `9c4a7e2f6b10` (upgrade/downgrade roundtrip verified on dev Postgres + repo smoke test with tenant isolation and optimistic locking).
+- **BCMP-001 Discovery Report** (`verification/BCMP-001_DISCOVERY_REPORT.md`): 7 matrices (Schema/Lifecycle/API/Repository/Data Mapping/Tenant/Risk). **STOP GATE TRIGGERED** — Enrollment shared-name `enrollments` table is irreconcilable (unfillable NOT NULL `subject_id`/`program_id`, 5 unmappable statuses, missing pause/resume/assign-group commands, GroupAssignment not persisted). Read-only; repository untouched.
+
+### Changed
+- **ADR-028 Amendment A1** — BCMP-001 descoped from Enrollment (STOP GATE) to **Teaching (greenfield, Option B)**; Enrollment deferred pending **ADR-029 domain extension**; roadmap renumbered (BCMP-002…008); §14 cross-reference corrected to thirteen criteria.
+- `scripts/seed_identity_roles.py` — `teaching.view/create/update` added to School Admin; `teaching.view/update` to Teacher (idempotent baseline).
+- `PROJECT_STATUS.yaml` — version 10.28.0; `modernization_strategy.program` reflects Amendment A1 + BCMP-001 completed; `next` → BCMP-003 (Group) + ADR-029 prerequisite.
+- `HANDOFF.md` — BCMP-001 narrative (Discovery STOP GATE → Option Z descope → Teaching sprint), work-packages, footer.
+- `ADR_INDEX.md` — ADR-028 summary updated (Amendment A1).
+
+### Security
+- Lessons API is permission-gated on every endpoint (`teaching.view/create/update`); cross-tenant access is 403 (ownership probe), lists are tenant-scoped; optimistic locking via ConcurrencyToken (`version`), state conflicts → 409.
+
+### Tests
+- 2,403 passing (2,386 regression + 17 new): `tests/api/business/test_lessons_api.py` (15 — authorization 4, lifecycle 7, tenant isolation 2, filters 2) and `tests/infrastructure/teaching/test_teaching_repository.py` (2 — repo-level tenant isolation, unscoped-write refusal).
+
+### Quality
+- ruff check app/ clean; mypy clean (695 files); compileall + configure_mappers OK; alembic single head `9c4a7e2f6b10`; migration roundtrip + live Postgres smoke verified; zero regression.
+
+---
+
+### Added
+- **ADR-028 — Business Context Modernization Strategy** (`docs/architecture/adr/ADR-028-business-context-modernization-strategy.md`, APPROVED). Governance-only decision resolving the PSR-001 F-01 / BCI-001 blockage: **Option D hybrid** — DDD-first (B) as default, Anti-Corruption Layer (C) where lifecycle semantics diverge, legacy-ratified islands (students/classes/subjects/academic_years); **strangler migration** (parallel → validation → cut-over → removal, no big-bang); additive-only schema changes per BC; `school_id = tenant_id` (ADR-027) with additive `tenant_id` mirrors; `version`/`ConcurrencyToken`/`AuditInfo` mapping rules; **BCMP-001…008 roadmap** (Enrollment, Group, Program, Attendance, Admission, Assessment, Finance, Teaching). Workflow/Scheduling deferred (domain-only). Zero code/schema changes — repository untouched.
+- **BCI-001 verification** (`verification/BCI-001_IMPLEMENTATION_REPORT.md`): full layer inventory + zero-consumer audit + column-level schema comparison. **Verdict: BLOCKED** — DDD persistence is a parallel data model (~25 tables absent, incompatible shared-name tables, missing tenant/version columns, lifecycle divergence, no DDD model for 4 live routers). Zero code modified; 2,386 tests green.
+- **PSR-001 review** (`verification/PSR-001_PLATFORM_STABILIZATION_REVIEW.md`): independent platform-wide certification review. **Verdict: NOT PRODUCTION READY** — F-01 HIGH (business BCs not on runtime execution path), F-02 duplicate Group island, F-03 dangling `reference/` docs, F-04–F-08 minor. All quality gates executed live (2,386 tests, mypy 694, ruff app clean, alembic single head, OpenAPI 48).
+
+### Changed
+- `ADR_INDEX.md` — ADR-028 registered with summary
+- `PROJECT_STATUS.yaml` — `modernization_strategy` block (ADR-028 APPROVED + BCMP roadmap); `next` updated to BCMP-001
+- `HANDOFF.md` — BCI-001 + ADR-028 narratives, work-packages, footer
+
+### Governance
+- No code, schema, or migration changes in this release — architecture decisions and verification only.
+
+---
+
 ## [10.26.0] — 2026-08-02
 
 ### Added
