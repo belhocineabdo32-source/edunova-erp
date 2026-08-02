@@ -1,5 +1,5 @@
-from app.domains.teaching.exceptions.invalid_progress import InvalidProgressError
+from app.domains.teaching.exceptions.invalid_lesson_state import InvalidLessonStateError
 
 __all__ = [
-    "InvalidProgressError",
+    "InvalidLessonStateError",
 ]

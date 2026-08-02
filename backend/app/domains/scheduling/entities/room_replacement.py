@@ -1,10 +1,11 @@
-from dataclasses import dataclass, field
-from uuid import UUID, uuid4
+from dataclasses import dataclass
+from uuid import UUID
+
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class RoomReplacement:
-    id: UUID = field(default_factory=uuid4)
+@dataclass(kw_only=True)
+class RoomReplacement(Entity[str]):
     session_id: UUID | None = None
     schedule_id: str = ""
     original_room: str = ""

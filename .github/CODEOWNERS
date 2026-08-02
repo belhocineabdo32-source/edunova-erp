@@ -1,0 +1,44 @@
+# EduNova ERP CODEOWNERS
+# Each line is a file pattern followed by owner(s).
+
+# Global default
+* @belhocineabdo32-source
+
+# Architecture & ADRs
+ADR_*.md @belhocineabdo32-source
+ADRs/ @belhocineabdo32-source
+docs/architecture/ @belhocineabdo32-source
+
+# Domain layer
+backend/app/domains/ @belhocineabdo32-source
+
+# Application layer
+backend/app/application/ @belhocineabdo32-source
+
+# Infrastructure layer
+backend/app/infrastructure/ @belhocineabdo32-source
+
+# Tests
+backend/tests/ @belhocineabdo32-source
+
+# GitHub configuration
+.github/ @belhocineabdo32-source
+
+# Documentation
+docs/ @belhocineabdo32-source
+README.md @belhocineabdo32-source
+CHANGELOG.md @belhocineabdo32-source
+
+# Governance
+governance/ @belhocineabdo32-source
+PROJECT_STATUS.yaml @belhocineabdo32-source
+
+# Certification
+certification/ @belhocineabdo32-source
+verification/ @belhocineabdo32-source
+release/ @belhocineabdo32-source
+
+# Infrastructure & deployment
+docker/ @belhocineabdo32-source
+database/ @belhocineabdo32-source
+infrastructure/ @belhocineabdo32-source

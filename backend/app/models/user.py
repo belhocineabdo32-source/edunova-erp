@@ -1,13 +1,12 @@
+﻿import uuid
 from datetime import datetime
-import uuid
 
 from sqlalchemy import (
-    String,
     Boolean,
     DateTime,
     ForeignKey,
+    String,
 )
-
 from sqlalchemy.orm import (
     Mapped,
     mapped_column,
@@ -116,11 +115,6 @@ class User(Base):
         back_populates="users",
     )
 
-    roles = relationship(
-        "UserRole",
-        back_populates="user",
-        cascade="all, delete-orphan",
-    )
 
     teacher = relationship(
         "Teacher",

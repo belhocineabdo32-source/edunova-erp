@@ -1,9 +1,12 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import (
+    get_current_tenant,
+    require_permission,
+)
 from app.db.session import get_db
-from app.dependencies.auth import get_current_user
-from app.models.user import User
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.level import LevelCreate, LevelResponse, LevelUpdate
 from app.services.level_service import LevelService
 
@@ -15,19 +18,21 @@ router = APIRouter(
 
 @router.get("", response_model=list[LevelResponse])
 def list_levels(
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("levels.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return LevelService(db).list_levels(current_user.school_id)
+    return LevelService(db).list_levels(tenant_id)
 
 
 @router.get("/{level_id}", response_model=LevelResponse)
 def get_level(
     level_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("levels.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return LevelService(db).get_level(level_id, current_user.school_id)
+    return LevelService(db).get_level(level_id, tenant_id)
 
 
 @router.post(
@@ -37,26 +42,29 @@ def get_level(
 )
 def create_level(
     data: LevelCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("levels.create")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return LevelService(db).create_level(current_user.school_id, data)
+    return LevelService(db).create_level(tenant_id, data)
 
 
 @router.put("/{level_id}", response_model=LevelResponse)
 def update_level(
     level_id: str,
     data: LevelUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("levels.update")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return LevelService(db).update_level(level_id, current_user.school_id, data)
+    return LevelService(db).update_level(level_id, tenant_id, data)
 
 
 @router.delete("/{level_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_level(
     level_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("levels.delete")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    LevelService(db).delete_level(level_id, current_user.school_id)
+    LevelService(db).delete_level(level_id, tenant_id)

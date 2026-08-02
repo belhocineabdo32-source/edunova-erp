@@ -1,20 +1,21 @@
-from math import ceil
+﻿from math import ceil
 
-from app.core.security import hash_password
-
+from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.models.teacher import Teacher
 from app.models.user import User
-from app.models.user_role import UserRole
-
 from app.repositories.teacher_repository import TeacherRepository
-from app.repositories.user_repository import UserRepository
-from app.repositories.role_repository import RoleRepository
-
 from app.schemas.teacher import (
     TeacherCreate,
-    TeacherUpdate,
     TeacherResponse,
+    TeacherUpdate,
 )
+
+# Legacy credential marker (ID-008): the Identity platform owns credentials
+# (identity_credentials). The legacy `users` row is retained only as the
+# business FK anchor for the Teacher aggregate, so its NOT NULL
+# `password_hash` column carries this non-verifiable sentinel instead of a
+# usable hash. Nothing authenticates against the legacy table anymore.
+LEGACY_AUTH_DISABLED_HASH = "!legacy-auth-disabled"
 
 
 class TeacherService:
@@ -23,8 +24,6 @@ class TeacherService:
         self.db = db
 
         self.teacher_repo = TeacherRepository(db)
-        self.user_repo = UserRepository(db)
-        self.role_repo = RoleRepository(db)
 
     def to_response(
         self,
@@ -53,37 +52,31 @@ class TeacherService:
         data: TeacherCreate,
     ):
 
-        if self.user_repo.exists_email(data.email):
+        if (
+            self.db.query(User)
+            .filter(User.email == str(data.email))
+            .first()
+            is not None
+        ):
             raise ValueError("Email already exists.")
 
         if self.teacher_repo.get_by_employee_code(data.employee_code):
             raise ValueError("Employee code already exists.")
-
-        role = self.role_repo.get_by_name("Teacher")
-
-        if role is None:
-            raise ValueError("Teacher role not found.")
 
         try:
             user = User(
                 school_id=school_id,
                 first_name=data.first_name,
                 last_name=data.last_name,
-                email=data.email,
+                email=str(data.email),
                 phone=data.phone,
-                password_hash=hash_password(data.password),
+                password_hash=LEGACY_AUTH_DISABLED_HASH,
+                is_active=True,
             )
 
             self.db.add(user)
 
             self.db.flush()
-
-            self.db.add(
-                UserRole(
-                    user_id=user.id,
-                    role_id=role.id,
-                )
-            )
 
             teacher = Teacher(
                 user_id=user.id,
@@ -107,12 +100,33 @@ class TeacherService:
 
             raise
 
+    def get_owned(
+        self,
+        teacher_id: str,
+        school_id: str,
+    ) -> Teacher | None:
+        """Fetch a teacher and enforce tenant ownership (ID-008A F4).
+
+        Returns the teacher when it belongs to ``school_id``; raises 403 for
+        cross-tenant access (the record exists in another tenant). Returns
+        None when no such teacher exists.
+        """
+        teacher = self.teacher_repo.get(teacher_id)
+        if teacher is None:
+            return None
+        if teacher.user.school_id != school_id:
+            raise ForbiddenHTTP(
+                "Cross-tenant teacher access is not permitted",
+            )
+        return teacher
+
     def get(
         self,
         teacher_id: str,
+        school_id: str | None = None,
     ):
 
-        teacher = self.teacher_repo.get(teacher_id)
+        teacher = self.teacher_repo.get(teacher_id, school_id=school_id)
 
         if teacher is None:
             return None
@@ -124,12 +138,14 @@ class TeacherService:
         page: int = 1,
         page_size: int = 20,
         search: str | None = None,
+        school_id: str | None = None,
     ):
 
         teachers, total = self.teacher_repo.paginate(
             page=page,
             page_size=page_size,
             search=search,
+            school_id=school_id,
         )
 
         return {

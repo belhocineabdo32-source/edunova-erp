@@ -1,9 +1,11 @@
 import re
 from dataclasses import dataclass
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class EnrollmentNumber:
+
+@dataclass(frozen=True, kw_only=True)
+class EnrollmentNumber(ValueObject):
     value: str
 
     def __post_init__(self) -> None:

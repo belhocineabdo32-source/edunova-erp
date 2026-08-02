@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from app.domains.workflow.entities.workflow_definition import WorkflowDefinition
@@ -25,7 +26,6 @@ from app.domains.workflow.value_objects.step_id import StepId
 from app.domains.workflow.value_objects.step_name import StepName
 from app.domains.workflow.value_objects.step_type import StepType
 from app.domains.workflow.value_objects.transition_id import TransitionId
-from app.domains.workflow.value_objects.workflow_id import WorkflowId
 from app.domains.workflow.value_objects.workflow_name import WorkflowName
 from app.domains.workflow.value_objects.workflow_version_number import (
     WorkflowVersionNumber,
@@ -63,14 +63,16 @@ class WorkflowDomainService:
         domain: str,
     ) -> WorkflowDefinition:
         workflow = WorkflowDefinition(
-            id=WorkflowId.generate(),
-            name=WorkflowName(name),
+            id=str(uuid.uuid4()),
+            name=WorkflowName(value=name),
             description=description,
             domain=domain,
         )
         self._workflow_repo.save(workflow)
         self._events.append(
             WorkflowCreated(
+                aggregate_id=workflow.id,
+                aggregate_type="WorkflowDefinition",
                 workflow_id=workflow.id,
                 name=workflow.name,
                 domain=workflow.domain,
@@ -85,6 +87,7 @@ class WorkflowDomainService:
             )
         next_number = self._workflow_policy.get_next_version_number(workflow)
         version = WorkflowVersion(
+            id=str(uuid.uuid4()),
             version_number=WorkflowVersionNumber(value=next_number),
         )
         workflow.add_version(version)
@@ -101,8 +104,9 @@ class WorkflowDomainService:
         assigned_role: str | None = None,
     ) -> WorkflowStep:
         step = WorkflowStep(
+            id=str(uuid.uuid4()),
             step_id=StepId.generate(),
-            name=StepName(name),
+            name=StepName(value=name),
             step_type=step_type,
             order=order,
             configuration=configuration or {},
@@ -148,6 +152,8 @@ class WorkflowDomainService:
         self._workflow_repo.save(workflow)
         self._events.append(
             WorkflowPublished(
+                aggregate_id=workflow.id,
+                aggregate_type="WorkflowDefinition",
                 workflow_id=workflow.id,
                 version_number=latest.version_number,
             )
@@ -158,7 +164,13 @@ class WorkflowDomainService:
             raise InvalidWorkflowDefinitionError("Workflow is already archived")
         workflow.archive()
         self._workflow_repo.save(workflow)
-        self._events.append(WorkflowArchived(workflow_id=workflow.id))
+        self._events.append(
+            WorkflowArchived(
+                aggregate_id=workflow.id,
+                aggregate_type="WorkflowDefinition",
+                workflow_id=workflow.id,
+            )
+        )
 
     def assign_workflow(
         self,
@@ -176,7 +188,7 @@ class WorkflowDomainService:
             return None
         return published[0]
 
-    def get_workflow_by_id(self, workflow_id: WorkflowId) -> WorkflowDefinition | None:
+    def get_workflow_by_id(self, workflow_id: str) -> WorkflowDefinition | None:
         return self._workflow_repo.get_by_id(workflow_id)
 
     def get_execution_by_id(self, execution_id: str) -> WorkflowExecution | None:

@@ -3,9 +3,11 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from app.domains.shared import ValueObject
 
-@dataclass(frozen=True)
-class TransitionId:
+
+@dataclass(frozen=True, kw_only=True)
+class TransitionId(ValueObject):
     value: uuid.UUID
 
     def __str__(self) -> str:

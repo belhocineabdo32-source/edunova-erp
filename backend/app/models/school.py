@@ -1,9 +1,10 @@
-from sqlalchemy import String, Boolean, DateTime
-from sqlalchemy.orm import Mapped, mapped_column
-from datetime import datetime
 import uuid
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.session import Base
-from sqlalchemy.orm import relationship
 
 
 class School(Base):

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 from app.domains.academic.group.entities.assessment_configuration import (
     AssessmentConfiguration,
@@ -9,7 +10,6 @@ from app.domains.academic.group.entities.schedule_configuration import (
     ScheduleConfiguration,
 )
 from app.domains.academic.group.entities.teacher_assignment import TeacherAssignment
-from app.domains.academic.group.events.group_created import GroupCreated
 from app.domains.academic.group.events.price_changed import PriceChanged
 from app.domains.academic.group.events.schedule_updated import ScheduleUpdated
 from app.domains.academic.group.events.teacher_assigned import TeacherAssigned
@@ -18,11 +18,11 @@ from app.domains.academic.group.exceptions.invalid_group_configuration import (
 )
 from app.domains.academic.group.value_objects.group_code import GroupCode
 from app.domains.academic.group.value_objects.group_status import GroupStatus
+from app.domains.shared.aggregate_root import AggregateRoot
 
 
-@dataclass
-class Group:
-    id: str
+@dataclass(kw_only=True)
+class Group(AggregateRoot[str]):
     code: GroupCode
     name: str
     program_id: str
@@ -35,9 +35,6 @@ class Group:
     capacity: Capacity | None = None
     current_unit: int = 1
     current_lesson: int = 1
-    events: list[GroupCreated | TeacherAssigned | ScheduleUpdated | PriceChanged] = (
-        field(default_factory=list)
-    )
 
     def assign_teacher(self, teacher_id: str) -> None:
         if self.status == GroupStatus.ARCHIVED:
@@ -46,12 +43,16 @@ class Group:
             )
         for a in self.teacher_assignments:
             a.is_active = False
-        assignment = TeacherAssignment(group_id=self.id, teacher_id=teacher_id)
+        assignment = TeacherAssignment(
+            id=uuid4(), group_id=self.id, teacher_id=teacher_id
+        )
         self.teacher_assignments.append(assignment)
         if self.status == GroupStatus.PENDING_TEACHER:
             self.status = GroupStatus.PENDING_SCHEDULE
-        self.events.append(
+        self.record_event(
             TeacherAssigned(
+                aggregate_id=self.id,
+                aggregate_type="Group",
                 group_id=self.id,
                 teacher_id=teacher_id,
                 assigned_at=assignment.assigned_at,
@@ -66,8 +67,10 @@ class Group:
         self.schedule = schedule
         if self.status == GroupStatus.PENDING_SCHEDULE:
             self.status = GroupStatus.OPEN
-        self.events.append(
+        self.record_event(
             ScheduleUpdated(
+                aggregate_id=self.id,
+                aggregate_type="Group",
                 group_id=self.id,
                 days=schedule.days,
                 start_time=schedule.start_time,
@@ -87,8 +90,10 @@ class Group:
             else monthly_price.monthly_price
         )
         self.price_policy = monthly_price
-        self.events.append(
+        self.record_event(
             PriceChanged(
+                aggregate_id=self.id,
+                aggregate_type="Group",
                 group_id=self.id,
                 previous_monthly_price=old_price,
                 new_monthly_price=monthly_price.monthly_price,

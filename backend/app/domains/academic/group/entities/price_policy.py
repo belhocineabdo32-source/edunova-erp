@@ -1,9 +1,12 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from uuid import UUID
+
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class PricePolicy:
+@dataclass(kw_only=True)
+class PricePolicy(Entity[UUID]):
     monthly_price: Decimal
     book_price: Decimal
     currency: str = "DZD"

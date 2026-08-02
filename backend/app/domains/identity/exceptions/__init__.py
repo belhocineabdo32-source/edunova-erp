@@ -1,0 +1,31 @@
+from app.domains.identity.exceptions.identity_exceptions import (
+    CredentialInactiveError,
+    CredentialNotFoundError,
+    DuplicateEmailError,
+    DuplicatePermissionError,
+    DuplicateRoleNameError,
+    DuplicateUsernameError,
+    InvalidRoleAssignmentWindowError,
+    InvalidSessionWindowError,
+    InvalidUserStateError,
+    PermissionNotFoundError,
+    RoleAssignmentAlreadyRevokedError,
+    SessionAlreadyRevokedError,
+    SystemRoleProtectedError,
+)
+
+__all__ = [
+    "CredentialInactiveError",
+    "CredentialNotFoundError",
+    "DuplicateEmailError",
+    "DuplicatePermissionError",
+    "DuplicateRoleNameError",
+    "DuplicateUsernameError",
+    "InvalidRoleAssignmentWindowError",
+    "InvalidSessionWindowError",
+    "InvalidUserStateError",
+    "PermissionNotFoundError",
+    "RoleAssignmentAlreadyRevokedError",
+    "SessionAlreadyRevokedError",
+    "SystemRoleProtectedError",
+]

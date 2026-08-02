@@ -28,8 +28,10 @@ class TransitionPolicy:
                 return True, ""
         return (
             False,
-            f"No valid transition from {from_step_id} to {to_step_id}"
-            f" based on current context",
+            (
+                f"No valid transition from {from_step_id} to {to_step_id}"
+                f" based on current context"
+            ),
         )
 
     @staticmethod

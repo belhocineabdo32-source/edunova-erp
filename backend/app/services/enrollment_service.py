@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import ClassVar
 
 from sqlalchemy.orm import Session
 
@@ -14,8 +15,8 @@ from app.exceptions.enrollments import (
 from app.exceptions.groups import GroupNotFoundException
 from app.exceptions.levels import LevelNotFoundException
 from app.exceptions.programs import ProgramNotFoundException
-from app.exceptions.subjects import SubjectNotFoundException
 from app.exceptions.students import StudentNotFoundException
+from app.exceptions.subjects import SubjectNotFoundException
 from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.enrollment_group_assignment import EnrollmentGroupAssignment
 from app.models.group import GroupStatus
@@ -30,10 +31,12 @@ from app.services.base_service import BaseService
 
 
 class EnrollmentService(BaseService):
-    _GROUP_OPTIONAL_STATUSES = {
-        EnrollmentStatus.DRAFT,
-        EnrollmentStatus.WAITING_PLACEMENT,
-    }
+    _GROUP_OPTIONAL_STATUSES: ClassVar[frozenset[EnrollmentStatus]] = frozenset(
+        {
+            EnrollmentStatus.DRAFT,
+            EnrollmentStatus.WAITING_PLACEMENT,
+        }
+    )
 
     def __init__(self, db: Session) -> None:
         super().__init__(db)

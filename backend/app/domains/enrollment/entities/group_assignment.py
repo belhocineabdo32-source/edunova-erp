@@ -1,12 +1,13 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from uuid import UUID, uuid4
+
+from app.domains.shared.entity import Entity
+from app.domains.shared.identifier import EnrollmentId
 
 
-@dataclass
-class GroupAssignment:
-    id: UUID = field(default_factory=uuid4)
-    enrollment_id: str = ""
+@dataclass(kw_only=True)
+class GroupAssignment(Entity[str]):
+    enrollment_id: EnrollmentId = field(default_factory=lambda: EnrollmentId(""))
     group_id: str = ""
     assigned_at: datetime = field(default_factory=datetime.now)
     is_active: bool = True

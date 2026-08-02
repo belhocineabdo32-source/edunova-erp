@@ -1,9 +1,11 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from app.domains.shared.domain_event import DomainEvent
 
-@dataclass(frozen=True)
-class SessionCancelled:
+
+@dataclass(frozen=True, kw_only=True)
+class SessionCancelled(DomainEvent):
     session_id: UUID
     schedule_id: str
     reason: str

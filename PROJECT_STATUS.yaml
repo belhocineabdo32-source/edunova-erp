@@ -1,8 +1,8 @@
 project: EduNova ERP
 status: CORE_FROZEN
 phase: 3  # Core Domain Frozen — development occurs around, not inside, 8 certified BCs
-updated: 2026-08-01
-version: 10.23.1
+updated: 2026-08-02
+version: 10.26.0
 reference_domain:
   status: CERTIFIED
   domain: Program BC
@@ -83,9 +83,58 @@ legacy_auth_cleanup:
   task: TECH-002
   deliverable: verification/TECH-002_CLEANUP_REPORT.md
 
+identity_tenant_strategy:
+  task: ADR-027
+  status: APPROVED
+  deliverable: docs/architecture/adr/ADR-027-identity-tenant-strategy.md
+  decisions:
+    - "Tenant = School (1:1, discovery A2)"
+    - "Option B — Global users; membership via RoleAssignment(User × Tenant × Role)"
+    - "No BC owns the School aggregate; Identity owns the TenantId reference (Identity-local ID)"
+    - "Roles tenant-scoped by default; null tenant = system/global role"
+    - "PermissionCode catalog global (ID-001 D3)"
+    - "JWT tenant_id claim (active tenant) + tenant-switch endpoint (Option A + C)"
+    - "Sessions global per principal, tracked per device"
+    - "BCs resolve tenant from ICurrentUser.tenant_id (frozen SK-004)"
+
+identity_authorization:
+  task: ID-007
+  status: CERTIFIED
+  deliverable: verification/ID-007_IMPLEMENTATION_REPORT.md
+  engine:
+    - "AuthorizationService (contract in domain; repo-backed concrete in infrastructure)"
+    - "7 policies: RequireRole / RequirePermission / RequireAnyPermission / RequireAllPermissions / RequireTenant / RequireSystemRole / CompositePolicy"
+    - "EffectivePermissionProvider abstraction (no caching — seam for Redis/in-memory)"
+    - "Typed permissions: frozenset[PermissionCode] in the domain; str only at DTO/API boundary"
+    - "System identity ≠ super admin: only the resolved is_super_admin (super_admin system role) bypasses (BR-AUTHZ-07)"
+    - "Generic AuthorizationContext (resource_id / resource_type / resource_owner_tenant_id) — policies BC-agnostic"
+  contracts:
+    - "IRoleAssignmentRepository.list_active_by_user_and_tenant (ADR-027 §4)"
+    - "IRoleRepository.list_by_ids (batched, no N+1 — 3 bounded queries per resolution)"
+    - "Queries: GetUserPermissions, CheckPermission, ListUserTenants; Command: SwitchTenant"
+    - "Endpoints: GET/POST /permissions, GET /tenants, POST /tenants/switch"
+    - "API decorators: require_permission / require_any_permission / require_role / require_system_role / require_tenant; get_current_tenant"
+  tests: "108 new authorization tests (43 domain + 14 application + 17 infra + 6 performance + 20 API + 8 repo) + 2,197 regression — zero new failures"
+  quality: "ruff clean; mypy clean (29 source files)"
+
+certification_blockers:
+  task: ID-008A
+  status: COMPLETED
+  deliverable: verification/ID-008A_CERTIFICATION_REPORT.md
+  review: verification/PSR_PRE_001_ID008_REVIEW.md
+  resolved_findings:
+    - "F1: entire ID-008 work committed (single commit, clean git status)"
+    - "F2: Shared Kernel + identity migration untracked → committed; .env stays gitignored by design"
+    - "F3: 100% router authorization coverage — all 10 business routers enforce require_permission (PermissionCode catalog: view/create/update/delete per module + attendance.record)"
+    - "F4: teacher tenant isolation — TeacherRepository.get/paginate school-scoped via join on User.school_id; TeacherService.get_owned raises 403 ForbiddenHTTP on cross-tenant access; all teacher endpoints pass tenant_id"
+    - "F5: role management gated to super_admin (require_system_role) — POST/DELETE /roles, /roles/assign, /roles/revoke; AssignRoleHandler rejects system-role grants (SYSTEM_ROLE_PROTECTED)"
+    - "F6: repository hygiene — requirements.txt rewritten UTF-8 with valid pins; backend/ruff.toml baseline (B008 immutable-calls, frozen-BC style ignores); ruff check app/ clean"
+  tests: "2,386 tests passing (2,356 regression + 30 new security/coverage/tenant-isolation tests)"
+  quality: "ruff check app/ clean; mypy clean (694 files); alembic single head b7e5c2a94d31; OpenAPI 48 paths; compileall + configure_mappers OK"
+
 next:
-  - "TECH-003 — Legacy repository hygiene (no tracked .pyc, .coverage, .env; .gitignore added)"
-  - "TECH-002: verify auth surface in identity adapter serves business routers"
+  - "Future School/Tenant BC — ownership of the School aggregate (requires its own ADR)"
+  - "Mount app/api/v1/subjects.py (router authored + permission-gated but not registered in main.py — deferred, out of ID-008A scope)"
 
 next_tasks:
-  - "TECH-003: Legacy repository hygiene — CERTIFIED — removed tracked .pyc, .coverage, .env; added .gitignore; archived edunova-erp.zip (unreferenced)"
+  - "Tenant-scoped identity capability: wire per-(user, active tenant) permission snapshot into login tokens; re-point the 10 business routers and teacher provisioning to ICurrentUser.tenant_id scoping; remove the retained legacy current-user stack"

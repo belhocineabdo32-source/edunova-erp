@@ -1,16 +1,18 @@
+import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
-import uuid
 
 from sqlalchemy import (
     Date,
     DateTime,
-    Enum as SqlEnum,
     ForeignKey,
     Numeric,
     String,
     UniqueConstraint,
+)
+from sqlalchemy import (
+    Enum as SqlEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,10 +56,10 @@ class FinancialContract(Base):
     currency: Mapped[str] = mapped_column(String(10), default="DZD", nullable=False)
     base_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     discount_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), default=Decimal("0"), nullable=False
+        Numeric(12, 2), default=Decimal(0), nullable=False
     )
     registration_fee: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), default=Decimal("0"), nullable=False
+        Numeric(12, 2), default=Decimal(0), nullable=False
     )
     status: Mapped[ContractStatus] = mapped_column(
         SqlEnum(ContractStatus), default=ContractStatus.DRAFT, nullable=False

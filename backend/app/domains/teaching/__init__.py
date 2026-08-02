@@ -1,68 +1,32 @@
-from app.domains.teaching.entities import (
-    CurriculumProgress,
-    Homework,
-    LearningObjective,
-    LearningOutcome,
-    LessonProgress,
-    LevelProgress,
-    TeacherNote,
-    TeachingProgress,
-    UnitProgress,
-)
+from app.domains.teaching.entities import Lesson
 from app.domains.teaching.events import (
-    CurriculumProgressUpdated,
-    HomeworkAssigned,
-    HomeworkCompleted,
-    LearningOutcomeAchieved,
+    LessonCancelled,
     LessonCompleted,
+    LessonPostponed,
+    LessonScheduled,
+    LessonStarted,
     LevelCompleted,
-    LevelReady,
-    LevelStarted,
-    SessionConsumed,
+    LevelMidpoint,
+    TeacherReplaced,
     UnitCompleted,
-    UnitCompletionSignaled,
-    UnitStarted,
 )
-from app.domains.teaching.exceptions import InvalidProgressError
-from app.domains.teaching.policies import CompletionPolicy, ProgressPolicy
-from app.domains.teaching.repositories import TeachingRepository
-from app.domains.teaching.services import TeachingDomainService
-from app.domains.teaching.value_objects import (
-    HomeworkStatus,
-    LessonCompletion,
-    OutcomeStatus,
-    ProgressStatus,
-)
+from app.domains.teaching.exceptions import InvalidLessonStateError
+from app.domains.teaching.repositories import LessonRepository
+from app.domains.teaching.value_objects import LessonNumber, LessonStatus
 
 __all__ = [
-    "CompletionPolicy",
-    "CurriculumProgress",
-    "CurriculumProgressUpdated",
-    "Homework",
-    "HomeworkAssigned",
-    "HomeworkCompleted",
-    "HomeworkStatus",
-    "InvalidProgressError",
-    "LearningObjective",
-    "LearningOutcome",
-    "LearningOutcomeAchieved",
+    "InvalidLessonStateError",
+    "Lesson",
+    "LessonCancelled",
     "LessonCompleted",
-    "LessonCompletion",
-    "LessonProgress",
+    "LessonNumber",
+    "LessonPostponed",
+    "LessonRepository",
+    "LessonScheduled",
+    "LessonStarted",
+    "LessonStatus",
     "LevelCompleted",
-    "LevelProgress",
-    "LevelReady",
-    "LevelStarted",
-    "OutcomeStatus",
-    "ProgressPolicy",
-    "ProgressStatus",
-    "SessionConsumed",
-    "TeacherNote",
-    "TeachingDomainService",
-    "TeachingProgress",
-    "TeachingRepository",
+    "LevelMidpoint",
+    "TeacherReplaced",
     "UnitCompleted",
-    "UnitCompletionSignaled",
-    "UnitProgress",
-    "UnitStarted",
 ]

@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import date, time
+from uuid import uuid4
 
 from app.domains.scheduling.entities.holiday import Holiday
 from app.domains.scheduling.entities.room_replacement import RoomReplacement
@@ -8,16 +9,15 @@ from app.domains.scheduling.entities.teacher_replacement import TeacherReplaceme
 from app.domains.scheduling.entities.time_slot import TimeSlot
 from app.domains.scheduling.events.carry_forward_created import CarryForwardCreated
 from app.domains.scheduling.events.makeup_session_created import MakeupSessionCreated
-from app.domains.scheduling.events.schedule_created import ScheduleCreated
 from app.domains.scheduling.events.sessions_generated import SessionsGenerated
 from app.domains.scheduling.exceptions.invalid_schedule import InvalidScheduleError
 from app.domains.scheduling.value_objects.session_status import SessionStatus
 from app.domains.scheduling.value_objects.session_type import SessionType
+from app.domains.shared.aggregate_root import AggregateRoot
 
 
-@dataclass
-class Schedule:
-    id: str
+@dataclass(kw_only=True)
+class Schedule(AggregateRoot[str]):
     group_id: str
     time_slots: list[TimeSlot] = field(default_factory=list)
     sessions: list[Session] = field(default_factory=list)
@@ -25,9 +25,6 @@ class Schedule:
     teacher_replacements: list[TeacherReplacement] = field(default_factory=list)
     room_replacements: list[RoomReplacement] = field(default_factory=list)
     is_active: bool = True
-    events: list[
-        ScheduleCreated | SessionsGenerated | MakeupSessionCreated | CarryForwardCreated
-    ] = field(default_factory=list)
 
     def add_time_slot(self, slot: TimeSlot) -> None:
         self.time_slots.append(slot)
@@ -76,6 +73,7 @@ class Schedule:
                 start_time = time.fromisoformat(slot.start_time)
                 end_time = time.fromisoformat(slot.end_time)
                 session = Session(
+                    id=uuid4(),
                     schedule_id=self.id,
                     group_id=group_id,
                     date=current,
@@ -88,8 +86,10 @@ class Schedule:
             current += timedelta(days=1)
 
         self.sessions.extend(generated)
-        self.events.append(
+        self.record_event(
             SessionsGenerated(
+                aggregate_id=self.id,
+                aggregate_type="Schedule",
                 schedule_id=self.id,
                 group_id=group_id,
                 session_count=len(generated),
@@ -114,6 +114,7 @@ class Schedule:
                 old_teacher = session.teacher_id
                 session.replace_teacher(new_teacher_id, reason)
                 replacement = TeacherReplacement(
+                    id=str(uuid4()),
                     session_id=session.id,
                     schedule_id=self.id,
                     original_teacher_id=old_teacher,
@@ -132,6 +133,7 @@ class Schedule:
                 old_room = session.room
                 session.replace_room(new_room, reason)
                 replacement = RoomReplacement(
+                    id=str(uuid4()),
                     session_id=session.id,
                     schedule_id=self.id,
                     original_room=old_room,
@@ -152,6 +154,7 @@ class Schedule:
             )
 
         makeup = Session(
+            id=uuid4(),
             schedule_id=self.id,
             group_id=original.group_id,
             date=new_date,
@@ -166,8 +169,10 @@ class Schedule:
             notes=f"Makeup for session {original.id}: {reason}",
         )
         self.sessions.append(makeup)
-        self.events.append(
+        self.record_event(
             MakeupSessionCreated(
+                aggregate_id=self.id,
+                aggregate_type="Schedule",
                 original_session_id=original.id,
                 makeup_session_id=makeup.id,
                 schedule_id=self.id,
@@ -190,6 +195,7 @@ class Schedule:
             )
 
         cf = Session(
+            id=uuid4(),
             schedule_id=self.id,
             group_id=original.group_id,
             start_time=original.start_time,
@@ -203,8 +209,10 @@ class Schedule:
             notes=f"Carry forward from session {original.id}: {reason}",
         )
         self.sessions.append(cf)
-        self.events.append(
+        self.record_event(
             CarryForwardCreated(
+                aggregate_id=self.id,
+                aggregate_type="Schedule",
                 original_session_id=original.id,
                 carry_forward_session_id=cf.id,
                 schedule_id=self.id,

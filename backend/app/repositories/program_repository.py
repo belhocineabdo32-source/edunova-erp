@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.repositories.base_repository import BaseRepository
 from app.models.program import Program
+from app.repositories.base_repository import BaseRepository
 
 
 class ProgramRepository(BaseRepository[Program]):

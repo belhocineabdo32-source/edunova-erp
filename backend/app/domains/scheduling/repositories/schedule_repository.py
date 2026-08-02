@@ -1,11 +1,13 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from datetime import date
 
 from app.domains.scheduling.entities.schedule import Schedule
 from app.domains.scheduling.entities.session import Session
+from app.domains.shared.read_repository import IReadRepository
+from app.domains.shared.repository import Repository
 
 
-class ScheduleRepository(ABC):
+class ScheduleRepository(Repository["Schedule"], IReadRepository[Schedule, str]):
     @abstractmethod
     def next_id(self) -> str: ...
 
@@ -14,6 +16,9 @@ class ScheduleRepository(ABC):
 
     @abstractmethod
     def get_by_id(self, schedule_id: str) -> Schedule | None: ...
+
+    @abstractmethod
+    def exists_by_id(self, id: str) -> bool: ...
 
     @abstractmethod
     def get_by_group(self, group_id: str) -> Schedule | None: ...

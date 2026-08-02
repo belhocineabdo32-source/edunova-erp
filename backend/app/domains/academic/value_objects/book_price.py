@@ -2,9 +2,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import ClassVar
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class BookPrice:
+
+@dataclass(frozen=True, kw_only=True)
+class BookPrice(ValueObject):
     amount: Decimal
     currency: str = "DZD"
     _max_amount: ClassVar[Decimal] = Decimal(1_000_000)

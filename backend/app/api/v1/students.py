@@ -1,18 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import get_current_tenant, require_permission
 from app.db.session import get_db
-
-from app.core.dependencies import (
-    require_permission,
-)
-
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.student import (
     StudentCreate,
-    StudentUpdate,
     StudentResponse,
+    StudentUpdate,
 )
-
 from app.services.student_service import StudentService
 
 router = APIRouter(
@@ -27,12 +23,13 @@ def list_students(
     page_size: int = Query(20, ge=1, le=100),
     search: str | None = None,
     db: Session = Depends(get_db),
-    current_user=Depends(require_permission("students.view")),
+    current_user: ICurrentUser = Depends(require_permission("students.view")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     service = StudentService(db)
 
     return service.list(
-        school_id=current_user.school_id,
+        school_id=tenant_id,
         page=page,
         page_size=page_size,
         search=search,
@@ -43,13 +40,14 @@ def list_students(
 def get_student(
     student_id: str,
     db: Session = Depends(get_db),
-    current_user=Depends(require_permission("students.view")),
+    current_user: ICurrentUser = Depends(require_permission("students.view")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     service = StudentService(db)
 
     student = service.get_or_404(
         student_id,
-        current_user.school_id,
+        tenant_id,
     )
 
     return student
@@ -62,12 +60,13 @@ def get_student(
 def create_student(
     data: StudentCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_permission("students.create")),
+    current_user: ICurrentUser = Depends(require_permission("students.create")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     service = StudentService(db)
 
     return service.create(
-        current_user.school_id,
+        tenant_id,
         data,
     )
 
@@ -80,11 +79,12 @@ def update_student(
     student_id: str,
     data: StudentUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_permission("students.update")),
+    current_user: ICurrentUser = Depends(require_permission("students.update")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     service = StudentService(db)
 
-    student = service.get_student(student_id, current_user.school_id)
+    student = service.get_student(student_id, tenant_id)
 
     if not student:
         raise HTTPException(404, "Student not found")
@@ -99,11 +99,12 @@ def update_student(
 def delete_student(
     student_id: str,
     db: Session = Depends(get_db),
-    current_user=Depends(require_permission("students.delete")),
+    current_user: ICurrentUser = Depends(require_permission("students.delete")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     service = StudentService(db)
 
-    student = service.get_student(student_id, current_user.school_id)
+    student = service.get_student(student_id, tenant_id)
 
     if not student:
         raise HTTPException(404, "Student not found")

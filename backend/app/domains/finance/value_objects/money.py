@@ -5,13 +5,17 @@ from decimal import Decimal
 
 from app.domains.shared import ValueObject
 
+Number = int | float | Decimal
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, kw_only=True)
 class Money(ValueObject):
     amount: Decimal
     currency: str = "DZD"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.amount, Decimal):
+            object.__setattr__(self, "amount", Decimal(str(self.amount)))
         if self.amount < 0:
             raise ValueError(f"Money amount cannot be negative, got {self.amount}")
         if not self.currency.strip():
@@ -27,7 +31,7 @@ class Money(ValueObject):
             raise ValueError(f"Cannot subtract {self.currency} from {other.currency}")
         return Money(amount=self.amount - other.amount, currency=self.currency)
 
-    def __mul__(self, factor: int | Decimal) -> Money:
+    def __mul__(self, factor: Number) -> Money:
         return Money(amount=self.amount * Decimal(str(factor)), currency=self.currency)
 
     def is_zero(self) -> bool:
@@ -35,3 +39,7 @@ class Money(ValueObject):
 
     def is_positive(self) -> bool:
         return self.amount > 0
+
+    @staticmethod
+    def zero() -> Money:
+        return Money(amount=Decimal(0))

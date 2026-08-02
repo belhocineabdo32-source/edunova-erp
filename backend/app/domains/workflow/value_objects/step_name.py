@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domains.shared import ValueObject
 
-@dataclass(frozen=True)
-class StepName:
+
+@dataclass(frozen=True, kw_only=True)
+class StepName(ValueObject):
     value: str
 
     def __post_init__(self) -> None:

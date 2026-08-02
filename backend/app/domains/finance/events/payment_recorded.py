@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime
 
-from app.domains.finance.value_objects.payment_method import PaymentMethod
-from app.domains.shared import DomainEvent
+from app.domains.finance.value_objects.money import Money
+from app.domains.shared.domain_event import DomainEvent
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PaymentRecorded(DomainEvent):
     payment_id: str
-    invoice_id: str
-    amount: float
-    payment_method: PaymentMethod
-    event_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    billing_account_id: str
+    amount: Money
+    method: str
+    cash_session_id: str | None = None
+    received_by: str = ""
+    received_at: datetime | None = None

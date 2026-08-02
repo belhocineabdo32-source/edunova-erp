@@ -1,18 +1,17 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import (
+    get_current_tenant,
+    require_permission,
+)
 from app.db.session import get_db
-
-from app.dependencies.auth import get_current_user
-
-from app.models.user import User
-
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.program import (
     ProgramCreate,
-    ProgramUpdate,
     ProgramResponse,
+    ProgramUpdate,
 )
-
 from app.services.program_service import ProgramService
 
 router = APIRouter(
@@ -31,13 +30,14 @@ router = APIRouter(
     response_model=list[ProgramResponse],
 )
 def list_programs(
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("programs.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = ProgramService(db)
 
     return service.list_programs(
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
 
@@ -52,14 +52,15 @@ def list_programs(
 )
 def get_program(
     program_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("programs.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = ProgramService(db)
 
     return service.get_program(
         program_id=program_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
 
@@ -75,13 +76,14 @@ def get_program(
 )
 def create_program(
     data: ProgramCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("programs.create")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = ProgramService(db)
 
     return service.create_program(
-        school_id=current_user.school_id,
+        school_id=tenant_id,
         data=data,
     )
 
@@ -98,14 +100,15 @@ def create_program(
 def update_program(
     program_id: str,
     data: ProgramUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("programs.update")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = ProgramService(db)
 
     return service.update_program(
         program_id=program_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
         data=data,
     )
 
@@ -121,14 +124,14 @@ def update_program(
 )
 def delete_program(
     program_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("programs.delete")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = ProgramService(db)
 
     service.delete_program(
         program_id=program_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
-    return None

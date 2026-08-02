@@ -1,0 +1,31 @@
+from app.domains.identity.events.identity_events import (
+    PasswordChanged,
+    RoleAssigned,
+    RoleRevoked,
+    SessionCreated,
+    SessionExpired,
+    SessionRevoked,
+    UserActivated,
+    UserCreated,
+    UserDisabled,
+    UserLocked,
+    UserReactivated,
+    UserTerminated,
+    UserUnlocked,
+)
+
+__all__ = [
+    "PasswordChanged",
+    "RoleAssigned",
+    "RoleRevoked",
+    "SessionCreated",
+    "SessionExpired",
+    "SessionRevoked",
+    "UserActivated",
+    "UserCreated",
+    "UserDisabled",
+    "UserLocked",
+    "UserReactivated",
+    "UserTerminated",
+    "UserUnlocked",
+]

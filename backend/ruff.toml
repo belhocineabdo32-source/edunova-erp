@@ -1,0 +1,47 @@
+# Ruff configuration — EduNova ERP backend
+# ID-008A F6: establishes the lint baseline for the certified codebase.
+#
+# Justification for the exemptions below:
+# - B008: FastAPI's idiomatic dependency-injection pattern uses Depends(...)
+#   in argument defaults; this is intentional and immutable-by-convention.
+# - DTZ005: naive datetime.now() calls in the FROZEN Core Domain bounded
+#   contexts (admission/assessment/finance/group). Per ADR-021 the Core Domain
+#   is frozen — these are not modified by ID-008A.
+# - BLE001: deliberate fail-safe catches in infrastructure (argon2/token
+#   decode/login) that convert malformed input to False/generic errors rather
+#   than leaking details; and transactional rollback blocks.
+# - PYI034: stub-typing nuance in the legacy shared transaction unit of work.
+
+[lint]
+ignore = [
+    "B008",   # FastAPI Depends in argument defaults (idiomatic)
+    "BLE001", # deliberate fail-safe / rollback catches
+    "DTZ005", # naive datetime in frozen Core Domain (ADR-021)
+    "PYI034", # stub typing nuance in legacy shared UoW
+    "S112",   # role create gracefully skips invalid permission codes
+]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Header",
+    "fastapi.Body",
+    "fastapi.Path",
+    "fastapi.Cookie",
+    "fastapi.Form",
+    "fastapi.File",
+]
+
+[lint.per-file-ignores]
+"tests/**" = [
+    "S110", # try-except-pass in tests
+]
+# FROZEN Core Domain bounded contexts (ADR-021) — style findings are
+# documented here rather than fixed, per the freeze policy.
+"app/domains/assessment/**" = [
+    "TRY004", # pre-existing ValueError-on-type style
+]
+"app/domains/finance/**" = [
+    "SIM102", # pre-existing nested-if style
+]

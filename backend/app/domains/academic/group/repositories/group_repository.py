@@ -1,10 +1,12 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 
 from app.domains.academic.group.entities.group import Group
 from app.domains.academic.group.value_objects.group_code import GroupCode
+from app.domains.shared.read_repository import IReadRepository
+from app.domains.shared.repository import Repository
 
 
-class GroupRepository(ABC):
+class GroupRepository(Repository["Group"], IReadRepository[Group, str]):
     @abstractmethod
     def next_id(self) -> str: ...
 
@@ -13,6 +15,9 @@ class GroupRepository(ABC):
 
     @abstractmethod
     def get_by_id(self, group_id: str) -> Group | None: ...
+
+    @abstractmethod
+    def exists_by_id(self, id: str) -> bool: ...
 
     @abstractmethod
     def get_by_code(self, code: GroupCode) -> Group | None: ...

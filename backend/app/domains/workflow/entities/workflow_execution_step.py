@@ -4,12 +4,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from app.domains.shared import Entity
 from app.domains.workflow.value_objects.execution_status import StepExecutionStatus
 from app.domains.workflow.value_objects.step_id import StepId
 
 
-@dataclass
-class WorkflowExecutionStep:
+@dataclass(kw_only=True)
+class WorkflowExecutionStep(Entity[str]):
     execution_id: str
     step_id: StepId
     status: StepExecutionStatus = StepExecutionStatus.PENDING

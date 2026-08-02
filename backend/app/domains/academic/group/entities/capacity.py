@@ -1,8 +1,11 @@
 from dataclasses import dataclass
+from uuid import UUID
+
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class Capacity:
+@dataclass(kw_only=True)
+class Capacity(Entity[UUID]):
     max_students: int
     active_enrollment_count: int = 0
 

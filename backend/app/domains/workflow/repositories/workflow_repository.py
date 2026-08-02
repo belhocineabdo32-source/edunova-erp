@@ -1,17 +1,22 @@
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 
+from app.domains.shared import IReadRepository, Repository
 from app.domains.workflow.entities.workflow_definition import WorkflowDefinition
-from app.domains.workflow.value_objects.workflow_id import WorkflowId
 
 
-class WorkflowRepository(ABC):
+class WorkflowRepository(
+    Repository["WorkflowDefinition"], IReadRepository[WorkflowDefinition, str]
+):
     @abstractmethod
     def save(self, workflow: WorkflowDefinition) -> None: ...
 
     @abstractmethod
-    def get_by_id(self, workflow_id: WorkflowId) -> WorkflowDefinition | None: ...
+    def get_by_id(self, workflow_id: str) -> WorkflowDefinition | None: ...
+
+    @abstractmethod
+    def exists_by_id(self, id: str) -> bool: ...
 
     @abstractmethod
     def get_by_domain(self, domain: str) -> list[WorkflowDefinition]: ...
@@ -20,4 +25,4 @@ class WorkflowRepository(ABC):
     def get_published_by_domain(self, domain: str) -> list[WorkflowDefinition]: ...
 
     @abstractmethod
-    def delete(self, workflow_id: WorkflowId) -> None: ...
+    def delete(self, workflow_id: str) -> None: ...

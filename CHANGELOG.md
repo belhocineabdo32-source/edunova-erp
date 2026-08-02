@@ -2,6 +2,99 @@
 
 ---
 
+## [10.26.0] — 2026-08-02
+
+### Added
+- **ID-008A — Certification Blockers** (`verification/ID-008A_CERTIFICATION_REPORT.md`, resolves PSR-PRE-001 F1–F6). Independent review `PSR-PRE-001_ID008_REVIEW.md` returned NOT CERTIFIED with 12 findings; this sprint closes the six in-scope blockers (F1–F6) with authorization hardening only — zero business-logic or schema changes, no Shared Kernel / frozen BC edits.
+- **Security** (`app/`):
+  - F3 — `require_permission` enforced on **all 10 business routers** (students, teachers, academic_years, programs, classes, levels, groups, enrollments, attendance, subjects) — 100% router authorization coverage; permission catalog `view/create/update/delete` per module + `attendance.record`.
+  - F4 — Teacher tenant isolation: `TeacherRepository.get/paginate` school-scoped via explicit join on `User.school_id` (previously an unconstrained cartesian product — cross-tenant leak vector); `TeacherService.get_owned` raises `ForbiddenHTTP` (403) on cross-tenant access; all teacher endpoints pass `tenant_id`.
+  - F5 — Role-management endpoints (`POST`/`DELETE /roles`, `POST /roles/assign`, `POST /roles/revoke`) gated with `require_system_role("super_admin")`; `AssignRoleHandler` rejects system-role grants with `SYSTEM_ROLE_PROTECTED` (defense in depth — bootstrap scripts only).
+  - F6 — `requirements.txt` rewritten UTF-8 with valid pins (`python-jose` added); new `backend/ruff.toml` baseline (FastAPI `Depends` immutable-calls; frozen-BC style exemptions documented) — `ruff check app/` clean.
+- **Tests** (30 new): `TestBusinessAuthorizationCoverage` (parametrized 403-without-permission / 200-with-permission across every business list endpoint), `TestTeacherTenantIsolation` (list scoped, cross-tenant GET/PUT/DELETE → 403, update-without-permission → 403), `TestRoleManagementSecurity` (plain user 403 on role create/assign/revoke/delete; super admin blocked from assigning system roles at the handler), `AssignRoleHandler.test_system_role_assignment_rejected` (application layer).
+
+### Changed
+- `app/api/v1/teachers.py`, `app/repositories/teacher_repository.py`, `app/services/teacher_service.py` — tenant-scoped teacher access (F4)
+- `app/api/v1/identity/roles.py`, `app/application/identity/handlers.py` — super-admin gating + system-role protection (F5)
+- `app/api/v1/{academic_years,attendance,classes,enrollments,groups,levels,programs,subjects}.py` — `require_permission` (F3)
+- `scripts/seed_identity_roles.py` — School Admin/Teacher permission catalogs extended to the business modules (idempotent)
+- `requirements.txt`, `backend/ruff.toml`, `PROJECT_STATUS.yaml`, `HANDOFF.md` — hygiene + status
+
+### Security
+- Zero privilege escalation: role grants are super-admin-only and system roles cannot be granted via the API.
+- Zero cross-tenant leakage: teacher reads/updates/deletes are school-scoped with 403 responses.
+
+---
+
+## [10.25.0] — 2026-08-01
+
+### Added
+- **ID-007 — Authorization Engine** (`verification/ID-007_IMPLEMENTATION_REPORT.md`, CERTIFIED). Implements WHAT the user can do — RBAC, policy evaluation, permission resolution, and tenant-aware authorization — on the ratified ADR-027 tenant strategy. Authentication/JWT/Session internals deliberately untouched.
+- **Domain** (`app/domains/identity/authorization/`): `AuthorizationDecision`/`AuthorizationFailure`/`AuthorizationResult`, generic `AuthorizationContext` (`resource_id`/`resource_type`/`resource_owner_tenant_id` — BC-agnostic), `AuthorizationPolicy` (reuses frozen shared `Policy`) + 7 policies (`RequireRole`, `RequirePermission`, `RequireAnyPermission`, `RequireAllPermissions`, `RequireTenant`, `RequireSystemRole`, `CompositePolicy`), pure `PolicyEvaluator`, and ABCs `EffectivePermissionProvider`/`RoleResolver`/`TenantResolver`/`AuthorizationService`. Permissions are typed `frozenset[PermissionCode]` (str only at DTO/API boundaries).
+- **System identity ≠ super admin**: policies never bypass on `principal.is_system`. The only global bypass (BR-AUTHZ-07) is the resolved `is_super_admin` flag — data-driven by holding the `super_admin` system role.
+- **Application (CQRS)**: `GetUserPermissions`, `CheckPermission`, `ListUserTenants` queries + `SwitchTenant` command + DTOs + handlers (`Result[DTO, Failure]`).
+- **Infrastructure**: `RepositoryEffectivePermissionProvider` + `RepositoryRoleResolver` (bounded resolution), `ClaimTenantResolver` (ambient active tenant), concrete `AuthorizationService`.
+- **Repository contracts (repository-first, ADR-027 §4)**: `IRoleAssignmentRepository.list_active_by_user_and_tenant` (tenant + global assignments) and `IRoleRepository.list_by_ids` (batched `WHERE id IN (...)` — no N+1).
+- **API**: `GET /permissions`, `POST /permissions/check`, `GET /tenants`, `POST /tenants/switch` (membership-gated token re-issue, `sid` carried forward, no new session); decorator factories `require_permission`/`require_any_permission`/`require_role`/`require_system_role`/`require_tenant`; `get_current_tenant` resolver; 403 `ForbiddenHTTP`.
+
+### Changed
+- `app/domains/identity/repositories/identity_repositories.py` — `list_active_by_user_and_tenant`, `list_by_ids` added
+- `app/infrastructure/persistence/identity/role_assignment_repository.py` — tenant-aware active query
+- `app/infrastructure/persistence/identity/role_repository.py` — batched role loading
+- `app/domains/identity/__init__.py`, `app/infrastructure/identity/__init__.py`, `app/api/v1/identity/__init__.py` — ID-007 exports
+- `app/main.py` — `/permissions` + `/tenants` routers registered under `/api/v1`
+- `app/api/v1/identity/schemas.py`, `dependencies.py` — authorization schemas, dependencies, decorators
+- In-memory test repositories — implement the extended repository contracts
+- `PROJECT_STATUS.yaml` — identity_authorization (ID-007 CERTIFIED) added; version bumped to 10.25.0; next/next_tasks updated
+- `HANDOFF.md` — ID-007 narrative + work-packages + Next Tasks + footer updated
+
+### Performance
+- Authorization resolution is **bounded — no N+1**: `effective_permissions`/`resolve_role_names` = 3 queries (1 assignment + 2 batched role queries), `authorize` = 6 — constant in the number of role assignments. Verified by `tests/infrastructure/identity/test_authorization_performance.py` via `before_cursor_execute` listener (n_roles ∈ {1, 12}).
+- `EffectivePermissionProvider` is the caching seam — a Redis/in-memory cache can be added later without changing the authorization API (no caching in ID-007).
+
+### Quality Gates
+- DDD: policies/evaluators in Domain; `PermissionCode` typed throughout; no primitive obsession
+- Clean Architecture: Application depends on Domain ABCs only; Infrastructure implements; no framework leakage
+- SOLID/CQRS/DIP: single-responsibility policies; queries/commands separated; provider/resolver injection
+- Repository First: tenant-aware + batched queries landed before the engine
+- ADR-025: Shared Kernel frozen — zero kernel changes; `AuthorizationPolicy` reuses `Policy`
+- ADR-026/027: Identity owns authorization; active-tenant scope; per-(user, tenant) resolution; super-admin global bypass; tenant switch
+- Tests: 108 new authorization tests (43 domain + 14 application + 17 infra + 6 performance + 20 API + 8 repo); identity regression 396; full regression 2,197 — zero new failures (remaining errors are pre-existing Postgres-dependent and legacy-finance metadata collection conflicts)
+- Ruff clean; mypy clean (29 source files)
+- Documentation: verification report, PROJECT_STATUS.yaml, HANDOFF.md, CHANGELOG.md synchronized
+
+## [10.24.0] — 2026-08-01
+
+### Added
+- **ADR-027 — Identity Tenant Strategy** (`docs/architecture/adr/ADR-027-identity-tenant-strategy.md`, APPROVED). Resolves the TECH-002 architectural gap: the 10 live business routers still require `school_id` tenant scoping, which the certified identity adapter cannot yet supply (`identity_users` has no tenant column; login sets `tenant_id=None`; user-creation is a 501 stub). Ratifies **Option B — Global users; tenant membership expressed solely by `RoleAssignment(User × Tenant × Role)`**.
+- Tenant = School (1:1, discovery A2). `TenantId` is an opaque identifier (currently legacy `school_id`); Identity-local ID, not a Shared Kernel export (ADR-025).
+- User is a global principal that may hold active role assignments in many tenants; cross-school identity anchored by `person_id` (Admission BC, ADR-021). Email is globally unique — supersedes ID-001 D10/R6 per-tenant email assumption.
+- No BC owns the School aggregate — Identity owns only the `TenantId` reference; a future School/Tenant BC is deferred (requires its own ADR).
+- Roles are tenant-scoped by default; null tenant ⇒ system/global role (BR-AUTHZ-06/07, BR-ROLE-02). The `PermissionCode` catalog is global (ID-001 D3).
+- JWT strategy: `tenant_id` claim (active tenant) with a tenant-switch endpoint that re-issues the token (Option A + C); server-side resolution (Option B) rejected.
+- Sessions are global per principal, tracked per device — not per tenant.
+- Business BCs resolve tenant context ambiently from `ICurrentUser.tenant_id` (frozen SK-004) — the direct successor to legacy `school_id` scoping and the unblock for removing the retained legacy current-user stack.
+- Authorization impact (ID-007): active tenant is the evaluation scope; effective permissions resolved per (user, active tenant); new contracts `IRoleAssignmentRepository.list_active_by_user_and_tenant`, tenant-parameterized `GetUserPermissions`/`CheckPermission`, `POST /tenants/switch`, `ListUserTenants`.
+- Boundary analysis (Tenant/School referenced, not owned; User/Role/RoleAssignment/Session/Credential/PermissionCode owned), dependency analysis (allowed downward chain; upward/cyclic/direct-aggregate forbidden), and anti-corruption (zero School data duplication).
+
+### Changed
+- `docs/architecture/adr/ADR-027-identity-tenant-strategy.md` — Created (APPROVED, strategy FROZEN)
+- `ADR_INDEX.md` — ADR-027 registered with decision summary
+- `PROJECT_STATUS.yaml` — identity_tenant_strategy (ADR-027) added; version bumped to 10.24.0; next_tasks updated (ADR-027 APPROVED → ID-007)
+- `HANDOFF.md` — ADR-027 narrative added; work packages table updated; Next Tasks updated; footer updated
+
+### Quality Gates
+- Architecture: Zero code changes — governance/decision record only
+- DDD: global User principal; `RoleAssignment` is the single membership record; `Role` per-tenant definition; `Session` per principal
+- Clean Architecture: tenant transport is the frozen `ICurrentUser`; no framework coupling
+- SOLID/CQRS/DIP: membership is a single responsibility; commands (switch tenant) and queries (membership/permissions) separated; BCs depend on the `ICurrentUser` abstraction
+- Shared Kernel: reuse of the 8 frozen components only; `TenantId` is Identity-local (ADR-025)
+- ADR-026 compliance: Identity owns User/Role/RoleAssignment/Session/Credential/PermissionCode; references Tenant and Person; no School data duplication
+- ASR-001 baseline preserved: no Aggregate Root, Repository Contract, Persistence Schema, Shared Kernel, Application Contract, or Domain Event modification
+- Zero schema changes, zero migrations, zero repository modifications, zero API changes
+- Regression: no code touched — existing test inventory unaffected
+- Documentation: ADR file, ADR index, PROJECT_STATUS.yaml, HANDOFF.md, CHANGELOG.md synchronized
+
 ## [10.23.0] — 2026-08-01
 
 ### Removed

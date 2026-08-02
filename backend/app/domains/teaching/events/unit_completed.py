@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.domains.shared.domain_event import DomainEvent
 
 
-@dataclass(frozen=True)
-class UnitCompleted:
-    group_id: str
+@dataclass(frozen=True, kw_only=True)
+class UnitCompleted(DomainEvent):
+    lesson_id: str
+    program_code: str
+    level_code: str
     unit_number: int
-    level_number: int
     completed_at: datetime
-    event_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))

@@ -1,11 +1,11 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
-from uuid import UUID, uuid4
+
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class Holiday:
-    id: UUID = field(default_factory=uuid4)
+@dataclass(kw_only=True)
+class Holiday(Entity[str]):
     schedule_id: str = ""
     date: date | None = None
     name: str = ""

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import date, time
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from app.domains.scheduling.events.room_replaced import RoomReplaced
 from app.domains.scheduling.events.session_cancelled import SessionCancelled
@@ -8,11 +8,11 @@ from app.domains.scheduling.events.teacher_replaced import TeacherReplaced
 from app.domains.scheduling.exceptions.invalid_schedule import InvalidScheduleError
 from app.domains.scheduling.value_objects.session_status import SessionStatus
 from app.domains.scheduling.value_objects.session_type import SessionType
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class Session:
-    id: UUID = field(default_factory=uuid4)
+@dataclass(kw_only=True)
+class Session(Entity[UUID]):
     schedule_id: str = ""
     group_id: str = ""
     date: date | None = None
@@ -36,7 +36,11 @@ class Session:
         self.notes = reason
         self.events.append(
             SessionCancelled(
-                session_id=self.id, schedule_id=self.schedule_id, reason=reason
+                aggregate_id=str(self.id),
+                aggregate_type="Session",
+                session_id=self.id,
+                schedule_id=self.schedule_id,
+                reason=reason,
             )
         )
 
@@ -53,6 +57,8 @@ class Session:
         self.notes = reason
         self.events.append(
             TeacherReplaced(
+                aggregate_id=str(self.id),
+                aggregate_type="Session",
                 session_id=self.id,
                 schedule_id=self.schedule_id,
                 previous_teacher_id=old_teacher,
@@ -66,6 +72,8 @@ class Session:
         self.notes = reason
         self.events.append(
             RoomReplaced(
+                aggregate_id=str(self.id),
+                aggregate_type="Session",
                 session_id=self.id,
                 schedule_id=self.schedule_id,
                 previous_room=old_room,

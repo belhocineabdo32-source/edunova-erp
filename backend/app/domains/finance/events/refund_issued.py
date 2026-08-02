@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime
 
-from app.domains.shared import DomainEvent
+from app.domains.finance.value_objects.money import Money
+from app.domains.shared.domain_event import DomainEvent
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class RefundIssued(DomainEvent):
     refund_id: str
-    invoice_id: str
-    amount: float
+    billing_account_id: str
+    payment_request_id: str
+    amount: Money
+    type: str
     reason: str
-    event_id: uuid.UUID = field(default_factory=uuid.uuid4)
-    occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    authorized_by: str
+    processed_at: datetime

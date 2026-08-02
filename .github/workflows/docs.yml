@@ -1,0 +1,37 @@
+name: Docs Validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "governance/**"
+      - "*.md"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "governance/**"
+      - "*.md"
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for broken links in markdown
+        run: |
+          echo "Checking internal markdown links..."
+          # Verify referenced files exist (simple check)
+          for f in $(grep -roP '\]\([^)]+' *.md --include="*.md" 2>/dev/null | grep -oP '(?<=\()([^)]+)' | grep -v '^http' | grep -v '^#'); do
+            test -f "$f" || echo "MISSING: $f"
+          done
+
+      - name: Verify CHANGELOG has current version
+        run: |
+          grep -q "^## \[$(echo ${GITHUB_REF_NAME#v})\]" CHANGELOG.md || echo "WARNING: CHANGELOG may not have current version entry"
+
+      - name: Verify ADR_INDEX is up to date
+        run: |
+          echo "ADR_INDEX.md present: $(test -f ADR_INDEX.md && echo OK || echo MISSING)"

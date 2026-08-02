@@ -1,22 +1,22 @@
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from app.domains.shared import AggregateRoot
 from app.domains.workflow.entities.workflow_execution_step import WorkflowExecutionStep
 from app.domains.workflow.value_objects.execution_status import ExecutionStatus
 from app.domains.workflow.value_objects.step_id import StepId
-from app.domains.workflow.value_objects.workflow_id import WorkflowId
 from app.domains.workflow.value_objects.workflow_version_number import (
     WorkflowVersionNumber,
 )
 
 
-@dataclass
-class WorkflowExecution:
-    id: str
-    workflow_definition_id: WorkflowId
+@dataclass(kw_only=True)
+class WorkflowExecution(AggregateRoot[str]):
+    workflow_definition_id: str
     version_number: WorkflowVersionNumber
     status: ExecutionStatus = ExecutionStatus.PENDING
     current_step_id: StepId | None = None
@@ -48,6 +48,7 @@ class WorkflowExecution:
             if last and last.status.value == "in_progress":
                 last.complete(decision=decision, notes=notes, data=data)
         step_record = WorkflowExecutionStep(
+            id=str(uuid.uuid4()),
             execution_id=self.id,
             step_id=step_id,
             performed_by=performed_by,

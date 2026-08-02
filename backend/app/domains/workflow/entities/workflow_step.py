@@ -3,13 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.domains.shared import Entity
 from app.domains.workflow.value_objects.step_id import StepId
 from app.domains.workflow.value_objects.step_name import StepName
 from app.domains.workflow.value_objects.step_type import StepType
 
 
-@dataclass
-class WorkflowStep:
+@dataclass(kw_only=True)
+class WorkflowStep(Entity[str]):
     step_id: StepId
     name: StepName
     step_type: StepType

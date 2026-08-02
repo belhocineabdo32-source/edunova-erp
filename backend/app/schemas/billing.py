@@ -1,6 +1,8 @@
 from datetime import date, datetime
 from decimal import Decimal
+
 from pydantic import BaseModel, ConfigDict, Field
+
 from app.models.billing import ContractStatus, InvoiceStatus, PaymentMethod
 
 
@@ -8,8 +10,8 @@ class ContractCreate(BaseModel):
     enrollment_id: str
     currency: str = Field(default="DZD", max_length=10)
     base_amount: Decimal = Field(ge=0)
-    discount_amount: Decimal = Field(default=Decimal("0"), ge=0)
-    registration_fee: Decimal = Field(default=Decimal("0"), ge=0)
+    discount_amount: Decimal = Field(default=Decimal(0), ge=0)
+    registration_fee: Decimal = Field(default=Decimal(0), ge=0)
     due_date: date
 
 

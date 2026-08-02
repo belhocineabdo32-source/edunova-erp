@@ -1,5 +1,5 @@
-from datetime import UTC, datetime
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Boolean,
@@ -9,7 +9,6 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-
 from sqlalchemy.orm import (
     Mapped,
     mapped_column,

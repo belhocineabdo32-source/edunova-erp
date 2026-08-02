@@ -1,9 +1,11 @@
 from dataclasses import dataclass
 from datetime import time
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class TimeRange:
+
+@dataclass(frozen=True, kw_only=True)
+class TimeRange(ValueObject):
     start: time
     end: time
 

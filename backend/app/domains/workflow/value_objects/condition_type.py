@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from app.domains.shared import ValueObject
+
 
 class ConditionOperator(Enum):
     EQUALS = "equals"
@@ -17,8 +19,8 @@ class ConditionOperator(Enum):
     FALSE = "false"
 
 
-@dataclass(frozen=True)
-class ConditionType:
+@dataclass(frozen=True, kw_only=True)
+class ConditionType(ValueObject):
     field: str
     operator: ConditionOperator
     value: object | None = None

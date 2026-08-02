@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class DayOfWeek:
+
+@dataclass(frozen=True, kw_only=True)
+class DayOfWeek(ValueObject):
     value: str
     _valid_days: tuple[str, ...] = (
         "MONDAY",

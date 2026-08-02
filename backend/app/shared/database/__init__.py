@@ -1,5 +1,4 @@
-from .base import Base
-from .base import BaseModel
+from .base import Base, BaseModel
 
 __all__ = [
     "Base",

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domains.shared import ValueObject
 
-@dataclass(frozen=True)
-class WorkflowName:
+
+@dataclass(frozen=True, kw_only=True)
+class WorkflowName(ValueObject):
     value: str
 
     def __post_init__(self) -> None:

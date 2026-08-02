@@ -1,0 +1,56 @@
+name: Feature Request
+description: Propose a new capability for EduNova ERP
+title: "[FEATURE] "
+labels: [feature]
+body:
+  - type: markdown
+    attributes:
+      value: "## Feature Request"
+  - type: input
+    id: bc
+    attributes:
+      label: Affected Bounded Context
+      description: Which BC does this feature affect?
+      placeholder: e.g. Finance, Admission
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Business Motivation
+      description: Why is this feature needed?
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Feature Description
+      description: What should the feature do?
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - Core Domain (frozen — requires RFC)
+        - New BC (outside Core Domain)
+        - Existing BC (outside Core Domain)
+        - Shared Kernel
+        - Infrastructure/Observability
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Verification
+      options:
+        - label: ADR required?
+        - label: Architecture review needed?

@@ -1,23 +1,16 @@
 from __future__ import annotations
 
-from decimal import Decimal
-
-from app.domains.finance.value_objects.invoice_status import InvoiceStatus
-from app.domains.finance.value_objects.money import Money
+from dataclasses import dataclass
 
 
+@dataclass(kw_only=True)
 class RefundPolicy:
-    def can_refund(self, status: InvoiceStatus) -> bool:
-        return status in {InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID}
+    full_refund_period_days: int = 7
+    partial_refund_percentage: float = 50.0
+    require_approval_above_amount: float = 10000.0
+    max_refund_per_enrollment: int = 1
 
-    def calculate_full_refund(self, total_paid: Money) -> Money:
-        return total_paid
-
-    def calculate_partial_refund(
-        self, total_paid: Money, completion_percentage: Decimal
-    ) -> Money:
-        if not 0 <= completion_percentage <= 1:
-            raise ValueError(
-                f"Completion percentage must be between 0 and 1, got {completion_percentage}"
-            )
-        return total_paid * (1 - completion_percentage)
+    def calculate_refund_amount(self, paid_amount: float, days_since_enrollment: int) -> float:
+        if days_since_enrollment <= self.full_refund_period_days:
+            return paid_amount
+        return paid_amount * (self.partial_refund_percentage / 100.0)

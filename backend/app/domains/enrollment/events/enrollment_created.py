@@ -1,11 +1,12 @@
 from dataclasses import dataclass
 
+from app.domains.shared.domain_event import DomainEvent
+from app.domains.shared.identifier import EnrollmentId
 
-@dataclass(frozen=True)
-class EnrollmentCreated:
-    enrollment_id: str
-    enrollment_number: str
+
+@dataclass(frozen=True, kw_only=True)
+class EnrollmentCreated(DomainEvent):
+    enrollment_id: EnrollmentId
     student_id: str
-    program_id: str
-    level_id: str
-    academic_year_id: str
+    group_id: str
+    level_code: str

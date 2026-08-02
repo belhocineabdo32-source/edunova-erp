@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class SessionDuration:
+
+@dataclass(frozen=True, kw_only=True)
+class SessionDuration(ValueObject):
     minutes: int
 
     def __post_init__(self) -> None:

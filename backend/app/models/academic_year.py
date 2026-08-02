@@ -1,17 +1,18 @@
+import uuid
 from datetime import date, datetime
 from enum import Enum
-import uuid
-from sqlalchemy import UniqueConstraint
 
 from sqlalchemy import (
-    String,
+    Boolean,
     Date,
     DateTime,
-    Boolean,
-    Enum as SqlEnum,
     ForeignKey,
+    String,
+    UniqueConstraint,
 )
-
+from sqlalchemy import (
+    Enum as SqlEnum,
+)
 from sqlalchemy.orm import (
     Mapped,
     mapped_column,

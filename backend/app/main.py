@@ -1,32 +1,45 @@
 from fastapi import FastAPI
 
-from app.core.config import settings
-
-from app.db import base as _db_base  # noqa: F401
-from app.handlers import register_exception_handlers
-from app.api.v1.students import router as students_router
-from app.api.v1.teachers import router as teachers_router
 from app.api.v1.academic_years import router as academic_years_router
-from app.api.v1.programs import (
-    router as programs_router,
-)
+from app.api.v1.attendance import router as attendance_router
 from app.api.v1.classes import (
     router as classes_router,
 )
-from app.api.v1.levels import router as levels_router
-from app.api.v1.groups import router as groups_router
 from app.api.v1.enrollments import router as enrollments_router
-from app.api.v1.attendance import router as attendance_router
+from app.api.v1.groups import router as groups_router
+
 # from app.api.v1.billing import router as billing_router  # Legacy billing has model issues
 # New Identity API (ID-006)
 from app.api.v1.identity import (
     auth_router as identity_auth_router,
-    users_router as identity_users_router,
-    roles_router as identity_roles_router,
-    sessions_router as identity_sessions_router,
+)
+from app.api.v1.identity import (
+    authorization_router as identity_authorization_router,
+)
+from app.api.v1.identity import (
     register_identity_exception_handlers,
 )
-
+from app.api.v1.identity import (
+    roles_router as identity_roles_router,
+)
+from app.api.v1.identity import (
+    sessions_router as identity_sessions_router,
+)
+from app.api.v1.identity import (
+    tenants_router as identity_tenants_router,
+)
+from app.api.v1.identity import (
+    users_router as identity_users_router,
+)
+from app.api.v1.levels import router as levels_router
+from app.api.v1.programs import (
+    router as programs_router,
+)
+from app.api.v1.students import router as students_router
+from app.api.v1.teachers import router as teachers_router
+from app.core.config import settings
+from app.db import base as _db_base  # noqa: F401
+from app.handlers import register_exception_handlers
 
 app: FastAPI = FastAPI(
     title=settings.APP_NAME,
@@ -55,6 +68,8 @@ app.include_router(identity_auth_router, prefix="/api/v1")
 app.include_router(identity_users_router, prefix="/api/v1")
 app.include_router(identity_roles_router, prefix="/api/v1")
 app.include_router(identity_sessions_router, prefix="/api/v1")
+app.include_router(identity_authorization_router, prefix="/api/v1")
+app.include_router(identity_tenants_router, prefix="/api/v1")
 
 
 @app.get("/")

@@ -1,17 +1,17 @@
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import (
+    get_current_tenant,
+    require_permission,
+)
 from app.db.session import get_db
-
-from app.dependencies.auth import get_current_user
-from app.models.user import User
-
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.class_schema import (
     ClassCreate,
-    ClassUpdate,
     ClassResponse,
+    ClassUpdate,
 )
-
 from app.services.class_service import ClassService
 
 router = APIRouter(
@@ -26,10 +26,11 @@ router = APIRouter(
 )
 def list_classes(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("classes.view")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     return ClassService(db).list_classes(
-        current_user.school_id,
+        tenant_id,
     )
 
 
@@ -40,11 +41,12 @@ def list_classes(
 def get_class(
     class_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("classes.view")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     return ClassService(db).get_class(
         class_id,
-        current_user.school_id,
+        tenant_id,
     )
 
 
@@ -56,12 +58,12 @@ def get_class(
 def create_class(
     data: ClassCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("classes.create")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
-    print("USER SCHOOL =", current_user.school_id)
 
     return ClassService(db).create_class(
-        current_user.school_id,
+        tenant_id,
         data,
     )
 
@@ -74,11 +76,12 @@ def update_class(
     class_id: str,
     data: ClassUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("classes.update")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     return ClassService(db).update_class(
         class_id,
-        current_user.school_id,
+        tenant_id,
         data,
     )
 
@@ -90,11 +93,12 @@ def update_class(
 def delete_class(
     class_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("classes.delete")),
+    tenant_id: str = Depends(get_current_tenant),
 ):
     ClassService(db).delete_class(
         class_id,
-        current_user.school_id,
+        tenant_id,
     )
 
     return Response(

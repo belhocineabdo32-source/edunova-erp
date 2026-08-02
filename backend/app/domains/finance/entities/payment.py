@@ -5,13 +5,14 @@ from datetime import datetime, timezone
 
 from app.domains.finance.value_objects.money import Money
 from app.domains.finance.value_objects.payment_method import PaymentMethod
+from app.domains.shared.entity import Entity
 
 
-@dataclass
-class Payment:
-    payment_id: str
-    invoice_id: str
+@dataclass(kw_only=True)
+class Payment(Entity[str]):
     amount: Money
-    payment_method: PaymentMethod
-    recorded_by: str = ""
-    paid_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    method: PaymentMethod = PaymentMethod.CASH
+    cash_session_id: str | None = None
+    received_by: str = ""
+    received_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    receipt_number: str = ""

@@ -1,9 +1,12 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import (
+    get_current_tenant,
+    require_permission,
+)
 from app.db.session import get_db
-from app.dependencies.auth import get_current_user
-from app.models.user import User
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.attendance import (
     AttendanceRecordCreate,
     AttendanceResponse,
@@ -17,9 +20,11 @@ router = APIRouter(tags=["Attendance"])
 
 @router.get("/sessions", response_model=list[LearningSessionResponse])
 def list_sessions(
-    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    current_user: ICurrentUser = Depends(require_permission("attendance.view")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db)
 ):
-    return AttendanceService(db).list_sessions(current_user.school_id)
+    return AttendanceService(db).list_sessions(tenant_id)
 
 
 @router.post(
@@ -29,10 +34,11 @@ def list_sessions(
 )
 def create_session(
     data: LearningSessionCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("attendance.create")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return AttendanceService(db).create_session(current_user.school_id, data)
+    return AttendanceService(db).create_session(tenant_id, data)
 
 
 @router.post(
@@ -42,10 +48,11 @@ def create_session(
 )
 def record_attendance(
     data: AttendanceRecordCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("attendance.record")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    return AttendanceService(db).record_attendance(current_user.school_id, data)
+    return AttendanceService(db).record_attendance(tenant_id, data)
 
 
 @router.get(
@@ -53,9 +60,10 @@ def record_attendance(
 )
 def list_enrollment_attendance(
     enrollment_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("attendance.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     return AttendanceService(db).list_enrollment_attendance(
-        enrollment_id, current_user.school_id
+        enrollment_id, tenant_id
     )

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from app.domains.shared import Entity
 from app.domains.workflow.entities.workflow_step import WorkflowStep
 from app.domains.workflow.entities.workflow_transition import Transition
 from app.domains.workflow.value_objects.workflow_version_number import (
@@ -10,8 +11,8 @@ from app.domains.workflow.value_objects.workflow_version_number import (
 )
 
 
-@dataclass
-class WorkflowVersion:
+@dataclass(kw_only=True)
+class WorkflowVersion(Entity[str]):
     version_number: WorkflowVersionNumber
     steps: list[WorkflowStep] = field(default_factory=list)
     transitions: list[Transition] = field(default_factory=list)

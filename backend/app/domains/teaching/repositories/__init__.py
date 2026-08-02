@@ -1,5 +1,5 @@
-from app.domains.teaching.repositories.teaching_repository import TeachingRepository
+from app.domains.teaching.repositories.lesson_repository import LessonRepository
 
 __all__ = [
-    "TeachingRepository",
+    "LessonRepository",
 ]

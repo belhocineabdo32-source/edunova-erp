@@ -1,22 +1,24 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from app.domains.workflow.entities.workflow_definition import WorkflowDefinition
 from app.domains.workflow.entities.workflow_execution import WorkflowExecution
-from app.domains.workflow.entities.workflow_version import WorkflowVersion
 from app.domains.workflow.entities.workflow_transition import Transition
+from app.domains.workflow.entities.workflow_version import WorkflowVersion
+from app.domains.workflow.events.step_completed import StepCompleted
+from app.domains.workflow.events.step_started import StepStarted
+from app.domains.workflow.events.transition_failed import TransitionFailed
+from app.domains.workflow.events.transition_succeeded import TransitionSucceeded
 from app.domains.workflow.events.workflow_assigned import WorkflowAssigned
 from app.domains.workflow.events.workflow_completed import WorkflowCompleted
 from app.domains.workflow.events.workflow_started import WorkflowStarted
-from app.domains.workflow.events.step_started import StepStarted
-from app.domains.workflow.events.step_completed import StepCompleted
-from app.domains.workflow.events.transition_succeeded import TransitionSucceeded
-from app.domains.workflow.events.transition_failed import TransitionFailed
-from app.domains.workflow.exceptions.workflow_not_published import WorkflowNotPublishedError
 from app.domains.workflow.exceptions.invalid_transition import InvalidTransitionError
-from app.domains.workflow.policies.transition_policy import TransitionPolicy
+from app.domains.workflow.exceptions.workflow_not_published import (
+    WorkflowNotPublishedError,
+)
 from app.domains.workflow.policies.execution_policy import ExecutionPolicy
+from app.domains.workflow.policies.transition_policy import TransitionPolicy
 from app.domains.workflow.value_objects.step_id import StepId
 from app.domains.workflow.value_objects.transition_id import TransitionId
 
@@ -58,6 +60,8 @@ class WorkflowEngine:
         )
         self._events.append(
             WorkflowAssigned(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 workflow_id=workflow.id,
                 version_number=active_version.version_number,
                 execution_id=execution.id,
@@ -95,6 +99,8 @@ class WorkflowEngine:
 
         self._events.append(
             WorkflowStarted(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 workflow_id=execution.workflow_definition_id,
                 version_number=execution.version_number,
                 execution_id=execution.id,
@@ -102,6 +108,8 @@ class WorkflowEngine:
         )
         self._events.append(
             StepStarted(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 execution_id=execution.id,
                 step_id=initial_step_id,
                 step_name=step.name,
@@ -142,6 +150,8 @@ class WorkflowEngine:
             tid = matching_transition.transition_id if matching_transition else TransitionId.generate()
             self._events.append(
                 TransitionFailed(
+                    aggregate_id=execution.id,
+                    aggregate_type="WorkflowExecution",
                     execution_id=execution.id,
                     transition_id=tid,
                     from_step_id=execution.current_step_id,
@@ -155,6 +165,8 @@ class WorkflowEngine:
         if current_step:
             self._events.append(
                 StepCompleted(
+                    aggregate_id=execution.id,
+                    aggregate_type="WorkflowExecution",
                     execution_id=execution.id,
                     step_id=execution.current_step_id,
                     step_name=current_step.name,
@@ -179,6 +191,8 @@ class WorkflowEngine:
         tid = matching_transition.transition_id if matching_transition else TransitionId.generate()
         self._events.append(
             TransitionSucceeded(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 execution_id=execution.id,
                 transition_id=tid,
                 from_step_id=current_step.step_id if current_step else execution.current_step_id,
@@ -187,6 +201,8 @@ class WorkflowEngine:
         )
         self._events.append(
             StepStarted(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 execution_id=execution.id,
                 step_id=to_step_id,
                 step_name=to_step.name,
@@ -207,6 +223,8 @@ class WorkflowEngine:
             if current_step:
                 self._events.append(
                     StepCompleted(
+                        aggregate_id=execution.id,
+                        aggregate_type="WorkflowExecution",
                         execution_id=execution.id,
                         step_id=execution.current_step_id,
                         step_name=current_step.name,
@@ -217,6 +235,8 @@ class WorkflowEngine:
 
         self._events.append(
             WorkflowCompleted(
+                aggregate_id=execution.id,
+                aggregate_type="WorkflowExecution",
                 workflow_id=execution.workflow_definition_id,
                 version_number=execution.version_number,
                 execution_id=execution.id,

@@ -1,18 +1,17 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
+from app.api.v1.identity.dependencies import (
+    get_current_tenant,
+    require_permission,
+)
 from app.db.session import get_db
-
-from app.dependencies.auth import get_current_user
-
-from app.models.user import User
-
+from app.domains.shared.current_user import ICurrentUser
 from app.schemas.subject import (
     SubjectCreate,
-    SubjectUpdate,
     SubjectResponse,
+    SubjectUpdate,
 )
-
 from app.services.subject_service import SubjectService
 
 router = APIRouter(
@@ -31,13 +30,14 @@ router = APIRouter(
     response_model=list[SubjectResponse],
 )
 def list_subjects(
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("subjects.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = SubjectService(db)
 
     return service.list_subjects(
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
 
@@ -52,14 +52,15 @@ def list_subjects(
 )
 def get_subject(
     subject_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("subjects.view")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = SubjectService(db)
 
     return service.get_subject(
         subject_id=subject_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
 
@@ -75,13 +76,14 @@ def get_subject(
 )
 def create_subject(
     data: SubjectCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("subjects.create")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = SubjectService(db)
 
     return service.create_subject(
-        school_id=current_user.school_id,
+        school_id=tenant_id,
         data=data,
     )
 
@@ -98,14 +100,15 @@ def create_subject(
 def update_subject(
     subject_id: str,
     data: SubjectUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("subjects.update")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = SubjectService(db)
 
     return service.update_subject(
         subject_id=subject_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
         data=data,
     )
 
@@ -121,14 +124,14 @@ def update_subject(
 )
 def delete_subject(
     subject_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: ICurrentUser = Depends(require_permission("subjects.delete")),
+    tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
     service = SubjectService(db)
 
     service.delete_subject(
         subject_id=subject_id,
-        school_id=current_user.school_id,
+        school_id=tenant_id,
     )
 
-    return None

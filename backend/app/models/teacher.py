@@ -1,15 +1,14 @@
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
-import uuid
 
 from sqlalchemy import (
-    String,
     Date,
     DateTime,
-    Numeric,
     ForeignKey,
+    Numeric,
+    String,
 )
-
 from sqlalchemy.orm import (
     Mapped,
     mapped_column,

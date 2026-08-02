@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.orm import Session
+
+from app.domains.shared.exceptions import ConflictError
+from app.domains.teaching.entities.lesson import Lesson
+from app.domains.teaching.repositories import LessonRepository
+from app.infrastructure.persistence.teaching.lesson_mapper import (
+    lesson_to_row,
+    row_to_lesson,
+)
+from app.infrastructure.persistence.teaching.lesson_table import lesson_table
+
+
+class SqlAlchemyLessonRepository(LessonRepository):
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def next_id(self) -> str:
+        return str(uuid4())
+
+    def add(self, lesson: Lesson) -> None:
+        self._session.execute(
+            insert(lesson_table).values(**lesson_to_row(lesson))
+        )
+
+    def get_by_id(self, lesson_id: str) -> Lesson | None:
+        row = (
+            self._session.execute(
+                select(lesson_table).where(lesson_table.c.id == lesson_id)
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        return row_to_lesson(row)
+
+    def exists_by_id(self, id: str) -> bool:
+        result = self._session.execute(
+            select(lesson_table.c.id).where(lesson_table.c.id == id)
+        ).first()
+        return result is not None
+
+    def update(self, lesson: Lesson) -> None:
+        expected_version = lesson._base_token.version
+        result = self._session.execute(
+            update(lesson_table)
+            .where(lesson_table.c.id == lesson.id)
+            .where(lesson_table.c.version == expected_version)
+            .values(**lesson_to_row(lesson))
+        )
+        if result.rowcount == 0:  # type: ignore[attr-defined]
+            raise ConflictError(
+                entity_type="Lesson",
+                detail=f"Lesson {lesson.id} was modified by another transaction",
+            )
+
+    def list_all(self) -> list[Lesson]:
+        rows = (
+            self._session.execute(
+                select(lesson_table).order_by(lesson_table.c.created_at)
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_lesson(r) for r in rows]
+
+    def list_by_group(self, group_id: str) -> list[Lesson]:
+        rows = (
+            self._session.execute(
+                select(lesson_table)
+                .where(lesson_table.c.group_id == group_id)
+                .order_by(lesson_table.c.created_at)
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_lesson(r) for r in rows]
+
+    def list_by_teacher(self, teacher_id: str) -> list[Lesson]:
+        rows = (
+            self._session.execute(
+                select(lesson_table)
+                .where(lesson_table.c.teacher_id == teacher_id)
+                .order_by(lesson_table.c.created_at)
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_lesson(r) for r in rows]
+
+    def list_by_status(self, status: str) -> list[Lesson]:
+        rows = (
+            self._session.execute(
+                select(lesson_table)
+                .where(lesson_table.c.status == status)
+                .order_by(lesson_table.c.created_at)
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_lesson(r) for r in rows]
+
+    def count_completed_in_level(
+        self, program_code: str, level_code: str
+    ) -> int:
+        row = (
+            self._session.execute(
+                select(lesson_table.c.id)
+                .where(lesson_table.c.program_code == program_code)
+                .where(lesson_table.c.level_code == level_code)
+                .where(lesson_table.c.status == "COMPLETED")
+            )
+            .mappings()
+            .all()
+        )
+        return len(row)
+
+    def get(self, object_id: str) -> Lesson | None:
+        return self.get_by_id(object_id)
+
+    def remove(self, lesson: Lesson) -> None:
+        self._session.execute(
+            delete(lesson_table).where(lesson_table.c.id == lesson.id)
+        )
+
+    def exists(self, **filters: object) -> bool:
+        query = select(lesson_table.c.id)
+        for key, value in filters.items():
+            column = getattr(lesson_table.c, key, None)
+            if column is not None:
+                query = query.where(column == value)
+            else:
+                msg = f"Unknown filter column: {key}"
+                raise ValueError(msg)
+        result = self._session.execute(query).first()
+        return result is not None

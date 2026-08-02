@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 
+from app.domains.shared.value_object import ValueObject
 
-@dataclass(frozen=True)
-class SessionsPerWeek:
+
+@dataclass(frozen=True, kw_only=True)
+class SessionsPerWeek(ValueObject):
     count: int
 
     def __post_init__(self) -> None:

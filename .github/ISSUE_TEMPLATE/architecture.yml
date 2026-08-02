@@ -1,0 +1,62 @@
+name: Architecture Decision
+description: Propose an Architecture Decision Record (ADR)
+title: "[ADR] "
+labels: [architecture]
+body:
+  - type: markdown
+    attributes:
+      value: "## Architecture Decision Record"
+  - type: input
+    id: adr
+    attributes:
+      label: ADR Number
+      description: Next available ADR number
+      placeholder: e.g. ADR-023
+    validations:
+      required: true
+  - type: input
+    id: title
+    attributes:
+      label: Title
+      placeholder: e.g. Integration Event Schema Registry
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why is this decision needed?
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Decision
+      description: What is the decision?
+    validations:
+      required: true
+  - type: textarea
+    id: consequences
+    attributes:
+      label: Consequences
+      description: Trade-offs, advantages, disadvantages
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Core Domain Impact
+      options:
+        - None (outside Core Domain)
+        - Patch (1.0.x — docs/tests/bugfix only)
+        - Minor (1.x — backward-compatible)
+        - Major (2.0 — breaking change)
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Review
+      options:
+        - label: RFC drafted
+        - label: Architecture review scheduled
