@@ -2,6 +2,23 @@
 
 ---
 
+## [10.36.0] — 2026-08-02
+
+### BCMP-003R — Independent Certification Review (READ-ONLY)
+- **Verdict: PASS — ZERO FINDINGS.** BCMP-003 (Group modernization) independently certified. ADR-030 contract re-verified clause-by-clause from live committed source (`78c854a`): catalog §4 (18-col 1:1, zero-translation tenant, capacity invariant, no invented concepts), lifecycle §5 (exact 6-state matrix, PLANNING-only delete, referenced→409, PUT status parity), events §6 (4/4 with group_id+tenant_id, post-commit publish), persistence §7 (additive migration `1f2e9a40c5d1`, backfill clean, roundtrip 18→16→18, single head), ACL §8 (none — zero-translation mapper), retirement §9 (4 packages + 121 tests + fixture rewrite verified at HEAD), runtime §11 (legacy single-writer retained, consumers import clean).
+- **Gates re-executed during review:** 2,423 passed · ruff clean · mypy clean (659) · compileall + configure_mappers OK · alembic single head = dev current · OpenAPI 61 paths · live-PG smoke (18 cols, enum intact, 2 rows preserved) · domain-freeze diff empty · baseline arithmetic re-derived exact (2,496 − 121 − 8 − 35 + 91).
+- **3 INFO observations (non-blocking):** O-1 group package not re-exported in `app/application/__init__.py` (enrollment precedent asymmetry); O-2 `is_active` mutable via update (legacy-PUT parity per §4); O-3 handler-level token-error mapping asymmetry (unreachable — Pydantic 422 on both routes).
+- **No corrective sprint required (BCMP-003A not triggered).** Report: `verification/BCMP-003R_CERTIFICATION_REVIEW.md`.
+- **Next:** BCMP-004 (Program B greenfield) / R-7 adjacent islands per ADR-030 §2.
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.36.0; BCMP-003R recorded; next → BCMP-004
+- `HANDOFF.md` — BCMP-003R verdict bullet + footer
+- `CHANGELOG.md` — [10.36.0] entry
+- `verification/BCMP-003R_CERTIFICATION_REVIEW.md` — new (this review)
+
+---
+
 ## [10.35.0] — 2026-08-02
 
 ### BCMP-003 — Group Domain Modernization IMPLEMENTED (per ADR-030)
