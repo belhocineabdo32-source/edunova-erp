@@ -8,7 +8,7 @@
 | **Scope** | Close the six in-scope blockers **F1–F6** (F7–F12 out of scope: documented, pre-existing, or frozen-BC constraints) |
 | **Constraint compliance** | ✅ Zero business-logic changes · ✅ Zero schema changes · ✅ Zero Shared Kernel / frozen BC edits (ADR-021) · ✅ Authorization-only hardening |
 | **Branch** | `chore/tech-003-repository-hygiene` |
-| **Commit** | recorded below (single commit of the certified state) |
+| **Commit** | `c5cf391` (+ doc metadata `db57e85`) — recorded in §6 |
 
 ---
 
@@ -94,7 +94,7 @@ Super admin is provisioned only via repo-level bootstrap (seed script / test hel
 | OpenAPI | 48 paths (unchanged surface) |
 | `compileall app/` | OK |
 | `configure_mappers` | OK |
-| Git | single commit, clean working tree (see §6) |
+| Git | committed state (`c5cf391`), clean working tree (see §6) |
 | Regression discipline | No business-logic/schema/Shared-Kernel changes — diff is authorization/hygiene/tests/docs only |
 
 ---
@@ -103,11 +103,14 @@ Super admin is provisioned only via repo-level bootstrap (seed script / test hel
 
 ```
 c5cf391 — feat(id-008a): close certification blockers F1-F6 (PSR-PRE-001)
+db57e85 — docs(id-008a): record commit SHA c5cf391 in certification report
 branch: chore/tech-003-repository-hygiene
 git status: clean (verified post-commit, 0 changes)
 ```
 
-Tracked additions include: `backend/app/domains/shared/**` (Shared Kernel), `backend/alembic/versions/b7e5c2a94d31_identity_persistence_tables.py` (identity migration). `.env` intentionally excluded (`.gitignore:29`) — secrets never enter the repository.
+The entire certified state lives in `c5cf391` (implementation + docs + this report);
+`db57e85` only records the resulting SHA. `.env` intentionally excluded
+(`.gitignore:29`) — secrets never enter the repository.
 
 ---
 
