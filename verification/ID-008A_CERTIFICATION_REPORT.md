@@ -102,9 +102,9 @@ Super admin is provisioned only via repo-level bootstrap (seed script / test hel
 ## 6. Commit evidence (F1/F2)
 
 ```
-<commit-sha> — recorded at commit time
+c5cf391 — feat(id-008a): close certification blockers F1-F6 (PSR-PRE-001)
 branch: chore/tech-003-repository-hygiene
-git status: clean (verified post-commit)
+git status: clean (verified post-commit, 0 changes)
 ```
 
 Tracked additions include: `backend/app/domains/shared/**` (Shared Kernel), `backend/alembic/versions/b7e5c2a94d31_identity_persistence_tables.py` (identity migration). `.env` intentionally excluded (`.gitignore:29`) — secrets never enter the repository.
