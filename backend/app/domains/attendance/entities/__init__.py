@@ -1,7 +1,4 @@
-from app.domains.attendance.entities.attendance_entry import AttendanceEntry
-from app.domains.attendance.entities.session_attendance import SessionAttendance
+from app.domains.attendance.entities.attendance_record import AttendanceRecord
+from app.domains.attendance.entities.learning_session import LearningSession
 
-__all__ = [
-    "AttendanceEntry",
-    "SessionAttendance",
-]
+__all__ = ["AttendanceRecord", "LearningSession"]

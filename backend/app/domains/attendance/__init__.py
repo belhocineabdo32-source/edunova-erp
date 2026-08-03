@@ -1,31 +1,29 @@
-from app.domains.attendance.entities.attendance_entry import AttendanceEntry
-from app.domains.attendance.entities.session_attendance import SessionAttendance
+from app.domains.attendance.entities import AttendanceRecord, LearningSession
+from app.domains.attendance.events import AttendanceRecorded, LearningSessionCreated
 from app.domains.attendance.exceptions import (
-    AttendanceValidationError,
-    InvalidAttendanceStateError,
+    InvalidAttendanceConfigurationError,
+    InvalidLearningSessionConfigurationError,
 )
-from app.domains.attendance.repositories.attendance_repository import (
-    AttendanceRepository,
+from app.domains.attendance.identifiers import (
+    AttendanceRecordId,
+    LearningSessionId,
 )
-from app.domains.attendance.value_objects.absence_reason import AbsenceReason
-from app.domains.attendance.value_objects.attendance_entry_status import (
-    AttendanceEntryStatus,
+from app.domains.attendance.repositories import (
+    AttendanceRecordRepository,
+    LearningSessionRepository,
 )
-from app.domains.attendance.value_objects.attendance_status import AttendanceStatus
-from app.domains.attendance.value_objects.late_minutes import LateMinutes
-from app.domains.attendance.value_objects.lesson_consumption_decision import (
-    LessonConsumptionDecision,
-)
+from app.domains.attendance.value_objects import AttendanceStatus
 
 __all__ = [
-    "AbsenceReason",
-    "AttendanceEntry",
-    "AttendanceEntryStatus",
-    "AttendanceRepository",
+    "AttendanceRecord",
+    "AttendanceRecordId",
+    "AttendanceRecordRepository",
+    "AttendanceRecorded",
     "AttendanceStatus",
-    "AttendanceValidationError",
-    "InvalidAttendanceStateError",
-    "LateMinutes",
-    "LessonConsumptionDecision",
-    "SessionAttendance",
+    "InvalidAttendanceConfigurationError",
+    "InvalidLearningSessionConfigurationError",
+    "LearningSession",
+    "LearningSessionCreated",
+    "LearningSessionId",
+    "LearningSessionRepository",
 ]

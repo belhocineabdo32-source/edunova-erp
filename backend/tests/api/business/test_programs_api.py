@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.infrastructure.persistence.program.program_table import program_table
 
 SCHOOL_A = "tenant-a"
 SCHOOL_B = "tenant-b"
@@ -75,7 +74,7 @@ def client(test_engine):
     app.dependency_overrides.clear()
 
 
-from tests.api.business.test_groups_api import (  # noqa: E402
+from tests.api.business.test_groups_api import (
     _login,
     _provision_user,
     _switch,

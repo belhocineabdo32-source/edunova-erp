@@ -56,7 +56,7 @@ retained additively, single-writer until cut-over).
 | Operation | programs | levels |
 |---|---|---|
 | add column `version` INTEGER NOT NULL server_default '1' | ✓ | ✓ |
-| add column `tenant_id` VARCHAR(36) NOT NULL, backfill `school_id`, then server_default removed | ✓ | ✓ |
+| add column `tenant_id` VARCHAR(36) NOT NULL, backfill `school_id` (server_default `''` retained — BCMP-002/003 parity; verified on live PG) | ✓ | ✓ |
 | index `ix_<table>_tenant_id` | ✓ | ✓ |
 | downgrade drops exactly those (index → column) | ✓ | ✓ |
 
@@ -209,7 +209,7 @@ toggle via PUT, duplicate-code 409 (+update), parent-missing 400, delete
 | Gate | Result |
 |---|---|
 | Full suite | **2,438 passed / 0 failed** (65 warnings pre-existing, httpx deprecation only) |
-| ruff (app/) | clean |
+| ruff (app/) | clean after BCMP-004A corrective (E741 `ListLevelsHandler` surfaced at BCMP-004R — F-1; resolved by rename — see `BCMP-004A_CORRECTIVE_REPORT.md`) |
 | mypy (app/) | clean (653 files) |
 | compileall | clean |
 | alembic | single head `6c3e8f2a91b4`; sqlite roundtrip ✓ |
@@ -252,8 +252,10 @@ Baseline reconciliation (G5): 2,423 (BCMP-003 cert) − 101 − 4 − 29 = 2,289
 = **2,438** — exact.
 
 **Known residuals for BCMP-004R scrutiny**
-- `F-07` tracked test-lint exceptions: none introduced by this sprint
-  (the two ruff items surfaced were fixed in-sprint).
+- `F-07` tracked test-lint exceptions: none introduced by this sprint.
+  Correction (BCMP-004R F-1): one app/-gate ruff item (E741 `for l in
+  levels` in `ListLevelsHandler`) remained at BCMP-004R — resolved by
+  BCMP-004A (F-1: variable renamed to `lvl`; `ruff check app/` green).
 - Legacy `ProgramService`/`LevelService` and `app/repositories/program_repository.py`
   remain (zero API consumers post cut-over) — intentional per ADR-031 §10;
   retirement is a future cut-over task, not this sprint's scope.

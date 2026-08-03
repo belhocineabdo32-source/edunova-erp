@@ -12,11 +12,9 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
 from app.domains.program.entities.level import Level
 from app.domains.program.entities.program import Program
-from app.domains.program.identifiers import LevelId
 from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.identifier import ProgramId
 from app.infrastructure.persistence.program.level_repository import (

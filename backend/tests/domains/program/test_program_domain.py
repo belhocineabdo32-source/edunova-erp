@@ -29,7 +29,6 @@ from app.domains.program.identifiers import LevelId
 from app.domains.program.value_objects import LevelCode, ProgramCode
 from app.domains.shared.identifier import ProgramId
 
-
 # --------------------------------------------------------------------------
 # Program aggregate
 # --------------------------------------------------------------------------

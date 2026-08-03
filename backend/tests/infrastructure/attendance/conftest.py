@@ -1,25 +1,37 @@
+from __future__ import annotations
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.infrastructure.persistence.attendance.attendance_repository import (
-    SqlAlchemyAttendanceRepository,
+from app.infrastructure.persistence.attendance.attendance_record_repository import (
+    SqlAlchemyAttendanceRecordRepository,
 )
-from app.infrastructure.persistence.attendance.attendance_table import metadata
-from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.infrastructure.persistence.attendance.learning_session_repository import (
+    SqlAlchemyLearningSessionRepository,
+)
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def setup_database():
     yield
 
 
 @pytest.fixture
 def engine():
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    metadata.create_all(engine)
+    engine = create_engine("sqlite:///:memory:")
+    from app.infrastructure.persistence.attendance.attendance_record_table import (
+        attendance_record_table,
+    )
+    from app.infrastructure.persistence.attendance.learning_session_table import (
+        learning_session_table,
+    )
+
+    attendance_record_table.create(engine)
+    learning_session_table.create(engine)
     yield engine
-    metadata.drop_all(engine)
+    attendance_record_table.drop(engine)
+    learning_session_table.drop(engine)
 
 
 @pytest.fixture
@@ -32,10 +44,10 @@ def session(engine):
 
 
 @pytest.fixture
-def repo(session):
-    return SqlAlchemyAttendanceRepository(session)
+def attendance_repo(session):
+    return SqlAlchemyAttendanceRecordRepository(session, tenant_id="school-1")
 
 
 @pytest.fixture
-def uow(session):
-    return SessionUnitOfWork(session)
+def session_repo(session):
+    return SqlAlchemyLearningSessionRepository(session, tenant_id="school-1")

@@ -1,748 +1,476 @@
+"""BCMP-005 (Attendance BC) — application handler tests (ADR-032 §5/§6).
+
+Covers: CreateLearningSession (group same-tenant parity → NOT_FOUND 404;
+duration validation → VALIDATION; post-commit LearningSessionCreated),
+RecordAttendance (full invariant matrix — enrollment/session 404 parity,
+enrollment ACTIVE → CONFLICT 409, enrollment↔session group match →
+INVALID_STATE 422, duplicate → CONFLICT 409; post-commit
+AttendanceRecorded), ListLearningSessions (tenant-scoped), and
+ListEnrollmentAttendance (enrollment ownership parity → NOT_FOUND 404;
+tenant-scoped list).
+"""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from app.application.attendance.commands import (
-    AddAttendanceNoteCommand,
-    CorrectAttendanceCommand,
-    CreateAttendanceSessionCommand,
-    LockAttendanceCommand,
-    PublishAttendanceCommand,
-    RecordAbsentCommand,
-    RecordExcusedCommand,
-    RecordLateCommand,
-    RecordPresentCommand,
-    RePublishAttendanceCommand,
-    UnlockAttendanceCommand,
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db.base import Base
+from app.domains.attendance.value_objects import AttendanceStatus
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.attendance.attendance_record_repository import (
+    SqlAlchemyAttendanceRecordRepository,
 )
-from app.application.attendance.handlers import (
-    AddAttendanceNoteHandler,
-    CorrectAttendanceHandler,
-    CreateAttendanceSessionHandler,
-    GetAttendanceByIdHandler,
-    ListAttendanceByGroupHandler,
-    ListAttendanceByLessonHandler,
-    ListAttendanceByStatusHandler,
-    ListAttendanceSessionsHandler,
-    ListStudentAttendanceHistoryHandler,
-    LockAttendanceHandler,
-    PublishAttendanceHandler,
-    RecordAbsentHandler,
-    RecordExcusedHandler,
-    RecordLateHandler,
-    RecordPresentHandler,
-    RePublishAttendanceHandler,
-    UnlockAttendanceHandler,
+from app.infrastructure.persistence.attendance.learning_session_repository import (
+    SqlAlchemyLearningSessionRepository,
 )
-from app.application.attendance.queries import (
-    GetAttendanceByIdQuery,
-    ListAttendanceByGroupQuery,
-    ListAttendanceByLessonQuery,
-    ListAttendanceByStatusQuery,
-    ListAttendanceSessionsQuery,
-    ListStudentAttendanceHistoryQuery,
-)
-from app.domains.attendance.entities.session_attendance import SessionAttendance
-from app.domains.attendance.repositories import AttendanceRepository
+from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.models.enrollment import Enrollment, EnrollmentStatus
+from app.models.group import Group, GroupStatus
+from app.repositories.enrollment_repository import EnrollmentRepository
+from app.repositories.group_repository import GroupRepository
+
+NOW = datetime(2026, 8, 3, 9, 0, 0, tzinfo=UTC)
 
 
-class InMemoryAttendanceRepository(AttendanceRepository):
-    def __init__(self) -> None:
-        self._store: dict[str, SessionAttendance] = {}
-
-    def next_id(self) -> str:
-        from uuid import uuid4
-        return str(uuid4())
-
-    def add(self, session_obj: SessionAttendance) -> None:
-        self._store[session_obj.id] = session_obj
-
-    def get_by_id(self, session_id: str) -> SessionAttendance | None:
-        return self._store.get(session_id)
-
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
-
-    def update(self, session_obj: SessionAttendance) -> None:
-        self._store[session_obj.id] = session_obj
-
-    def list_all(self) -> list[SessionAttendance]:
-        return list(self._store.values())
-
-    def list_by_group(self, group_id: str) -> list[SessionAttendance]:
-        return [s for s in self._store.values() if s.group_id == group_id]
-
-    def list_by_status(self, status: str) -> list[SessionAttendance]:
-        return [s for s in self._store.values() if s.status == status]
-
-    def list_by_lesson(self, lesson_id: str) -> list[SessionAttendance]:
-        return [s for s in self._store.values() if s.lesson_id == lesson_id]
-
-    def get(self, object_id: str) -> SessionAttendance | None:
-        return self.get_by_id(object_id)
-
-    def remove(self, session_obj: SessionAttendance) -> None:
-        self._store.pop(session_obj.id, None)
-
-    def exists(self, **filters: object) -> bool:
-        for s in self._store.values():
-            match = True
-            for col, val in filters.items():
-                if getattr(s, col, None) != val:
-                    match = False
-                    break
-            if match:
-                return True
-        return False
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    s = Session(engine)
+    try:
+        yield s
+    finally:
+        s.close()
+        engine.dispose()
 
 
-class FakeUnitOfWork:
-    def __init__(self) -> None:
-        self.committed = False
-
-    def commit(self) -> None:
-        self.committed = True
-
-    def rollback(self) -> None:
-        pass
-
-    def flush(self) -> None:
-        pass
+@pytest.fixture
+def publisher():
+    return InMemoryEventPublisher()
 
 
-class FakeEventPublisher:
-    def __init__(self) -> None:
-        self.published_events: list = []
-
-    def publish(self, event: object) -> None:
-        self.published_events.append(event)
-
-    def publish_many(self, events: list) -> None:
-        self.published_events.extend(events)
-
-    def subscribe(self, event_type: type, handler: object) -> None:
-        pass
-
-
-class TestCreateAttendanceSessionHandler:
-    def test_creates_session(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateAttendanceSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CreateAttendanceSessionCommand(
-                lesson_id="l1",
-                group_id="g1",
-                date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-                student_ids=["s1", "s2"],
+def _seed_group(session, group_id="grp-a", tenant="tenant-a", code="G-1") -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            Group(
+                id=group_id,
+                school_id=tenant,
+                tenant_id=tenant,
+                version=1,
+                subject_id="subj-1",
+                program_id="prog-1",
+                level_id="lvl-1",
+                code=code,
+                name="Alpha",
+                status=GroupStatus.ACTIVE,
             )
         )
+        s.commit()
+    finally:
+        s.close()
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.lesson_id == "l1"
-        assert dto.group_id == "g1"
-        assert dto.status == "RECORDING"
-        assert dto.version == 1
-        assert uow.committed
-        assert len(dto.entries) == 2
 
-    def test_publishes_events(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateAttendanceSessionHandler(repo, uow, publisher)
-
-        handler.handle(
-            CreateAttendanceSessionCommand(
-                lesson_id="l1",
-                group_id="g1",
-                date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-                student_ids=["s1"],
+def _seed_enrollment(
+    session,
+    enrollment_id="enr-a",
+    tenant="tenant-a",
+    status=EnrollmentStatus.ACTIVE,
+    current_group_id="grp-a",
+) -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            Enrollment(
+                id=enrollment_id,
+                school_id=tenant,
+                tenant_id=tenant,
+                version=1,
+                student_id="stu-1",
+                subject_id="subj-1",
+                program_id="prog-1",
+                level_id="lvl-1",
+                current_group_id=current_group_id,
+                status=status,
             )
         )
+        s.commit()
+    finally:
+        s.close()
 
-        assert len(publisher.published_events) == 1
+
+def _app(session, publisher, tenant="tenant-a"):
+    from app.application.attendance.commands import (
+        CreateLearningSessionCommand,
+        RecordAttendanceCommand,
+    )
+    from app.application.attendance.handlers import (
+        CreateLearningSessionHandler,
+        ListEnrollmentAttendanceHandler,
+        ListLearningSessionsHandler,
+        RecordAttendanceHandler,
+        _AttendanceRecordValidator,
+        _LearningSessionReferenceValidator,
+    )
+    from app.application.attendance.queries import (
+        ListEnrollmentAttendanceQuery,
+        ListLearningSessionsQuery,
+    )
+
+    session_repo = SqlAlchemyLearningSessionRepository(session, tenant_id=tenant)
+    attendance_repo = SqlAlchemyAttendanceRecordRepository(session, tenant_id=tenant)
+    uow = SessionUnitOfWork(session)
+    return {
+        "create_session": CreateLearningSessionHandler(
+            session_repo, uow, publisher,
+            _LearningSessionReferenceValidator(GroupRepository(session)),
+        ),
+        "record_attendance": RecordAttendanceHandler(
+            attendance_repo, uow, publisher,
+            _AttendanceRecordValidator(
+                EnrollmentRepository(session), session_repo, attendance_repo
+            ),
+        ),
+        "list_sessions": ListLearningSessionsHandler(session_repo),
+        "list_enrollment_attendance": ListEnrollmentAttendanceHandler(
+            attendance_repo, EnrollmentRepository(session)
+        ),
+        "commands": {
+            "create_session": CreateLearningSessionCommand,
+            "record_attendance": RecordAttendanceCommand,
+            "list_sessions": ListLearningSessionsQuery,
+            "list_enrollment_attendance": ListEnrollmentAttendanceQuery,
+        },
+    }
 
 
-class TestRecordPresentHandler:
-    def test_records_present(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordPresentHandler(repo, uow, publisher)
+class TestCreateLearningSession:
+    def test_creates_session(self, session, publisher):
+        from app.domains.attendance.events import LearningSessionCreated
 
-        result = handler.handle(
-            RecordPresentCommand(
-                session_id=session.id, student_id="s1", recorded_by="teacher1"
+        _seed_group(session)
+        app = _app(session, publisher)
+        captured = []
+        publisher.subscribe(LearningSessionCreated, captured.append)
+        res = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a",
+                group_id="grp-a",
+                starts_at=NOW,
+                duration_minutes=60,
+                room="R1",
+                lesson="Algebra",
             )
         )
+        assert res.is_success
+        dto = res.unwrap()
+        assert dto.tenant_id == "tenant-a"
+        assert dto.group_id == "grp-a"
+        assert dto.duration_minutes == 60
+        assert dto.room == "R1"
+        assert dto.lesson == "Algebra"
+        assert len(captured) == 1
+        assert captured[0].tenant_id == "tenant-a"
+        assert captured[0].session_id == dto.id
 
-        assert result.is_success
-        dto = result.unwrap()
-        entry = next(e for e in dto.entries if e.student_id == "s1")
-        assert entry.status == "PRESENT"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordPresentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordPresentCommand(
-                session_id="not-found", student_id="s1", recorded_by="teacher1"
+    def test_group_missing_not_found(self, session, publisher):
+        app = _app(session, publisher)
+        res = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="nope",
+                starts_at=NOW, duration_minutes=60,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestRecordAbsentHandler:
-    def test_records_absent(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordAbsentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordAbsentCommand(
-                session_id=session.id, student_id="s1", recorded_by="teacher1", reason="Sick"
+    def test_group_foreign_tenant_not_found(self, session, publisher):
+        # Legacy parity: group exists but belongs to another tenant → 404
+        # (GroupNotFoundException).
+        _seed_group(session, tenant="tenant-b")
+        app = _app(session, publisher, tenant="tenant-a")
+        res = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        entry = next(e for e in dto.entries if e.student_id == "s1")
-        assert entry.status == "ABSENT"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordAbsentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordAbsentCommand(
-                session_id="not-found", student_id="s1", recorded_by="teacher1"
+    def test_invalid_duration_validation(self, session, publisher):
+        _seed_group(session)
+        app = _app(session, publisher)
+        res = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=0,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
 
+class TestRecordAttendance:
+    def _setup(self, session, publisher):
+        _seed_group(session)
+        _seed_enrollment(session)
+        return _app(session, publisher)
 
-class TestRecordExcusedHandler:
-    def test_records_excused(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordExcusedHandler(repo, uow, publisher)
+    def test_records_attendance(self, session, publisher):
+        from app.domains.attendance.events import AttendanceRecorded
 
-        result = handler.handle(
-            RecordExcusedCommand(
-                session_id=session.id, student_id="s1", reason="Medical", recorded_by="teacher1"
+        app = self._setup(session, publisher)
+        captured = []
+        publisher.subscribe(AttendanceRecorded, captured.append)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
             )
         )
-
-        assert result.is_success
-        dto = result.unwrap()
-        entry = next(e for e in dto.entries if e.student_id == "s1")
-        assert entry.status == "EXCUSED"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordExcusedHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordExcusedCommand(
-                session_id="not-found", student_id="s1", reason="Medical", recorded_by="teacher1"
+        session_id = created.unwrap().id
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a",
+                enrollment_id="enr-a",
+                session_id=session_id,
+                status=AttendanceStatus.PRESENT,
+                notes="on time",
+                recorded_by="user-9",
             )
         )
+        assert res.is_success
+        dto = res.unwrap()
+        assert dto.enrollment_id == "enr-a"
+        assert dto.session_id == session_id
+        assert dto.status.value == "PRESENT"
+        assert dto.notes == "on time"
+        assert len(captured) == 1
+        ev = captured[0]
+        assert ev.attendance_id == dto.id
+        assert ev.tenant_id == "tenant-a"
+        assert ev.enrollment_id == "enr-a"
+        assert ev.session_id == session_id
+        assert ev.recorded_by == "user-9"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestRecordLateHandler:
-    def test_records_late(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordLateHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordLateCommand(
-                session_id=session.id, student_id="s1", minutes_late=15, recorded_by="teacher1"
+    def test_enrollment_missing_not_found(self, session, publisher):
+        _seed_group(session)
+        app = _app(session, publisher)
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="nope",
+                session_id="sess-1", status=AttendanceStatus.PRESENT,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        entry = next(e for e in dto.entries if e.student_id == "s1")
-        assert entry.status == "LATE"
-        assert entry.minutes_late == 15
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordLateHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordLateCommand(
-                session_id="not-found", student_id="s1", minutes_late=15, recorded_by="teacher1"
+    def test_enrollment_foreign_tenant_not_found(self, session, publisher):
+        # Legacy parity: enrollment exists but belongs to another tenant →
+        # 404 (EnrollmentNotFoundException).
+        _seed_group(session)
+        _seed_enrollment(session, tenant="tenant-b")
+        app = _app(session, publisher, tenant="tenant-a")
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id="sess-1", status=AttendanceStatus.PRESENT,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestPublishAttendanceHandler:
-    def test_publishes(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = PublishAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            PublishAttendanceCommand(session_id=session.id, published_by="admin")
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "PUBLISHED"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = PublishAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            PublishAttendanceCommand(session_id="not-found", published_by="admin")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestCorrectAttendanceHandler:
-    def test_corrects(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        session.publish(published_by="admin")
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CorrectAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CorrectAttendanceCommand(
-                session_id=session.id, correction_reason="Wrong status", corrected_by="admin"
+    def test_session_missing_not_found(self, session, publisher):
+        _seed_group(session)
+        _seed_enrollment(session)
+        app = _app(session, publisher)
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id="nope", status=AttendanceStatus.PRESENT,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "CORRECTED"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CorrectAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CorrectAttendanceCommand(
-                session_id="not-found", correction_reason="Reason", corrected_by="admin"
+    def test_session_foreign_tenant_not_found(self, session, publisher):
+        _seed_group(session)
+        _seed_enrollment(session)
+        app_a = _app(session, publisher, tenant="tenant-a")
+        created = app_a["create_session"].handle(
+            app_a["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestRePublishAttendanceHandler:
-    def test_republishes(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        session.publish(published_by="admin")
-        session.pull_events()
-        session.correct(correction_reason="Wrong", corrected_by="admin")
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RePublishAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RePublishAttendanceCommand(session_id=session.id, published_by="admin")
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "PUBLISHED"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RePublishAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RePublishAttendanceCommand(session_id="not-found", published_by="admin")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestLockAttendanceHandler:
-    def test_locks(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = LockAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            LockAttendanceCommand(session_id=session.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.is_locked is True
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = LockAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            LockAttendanceCommand(session_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestUnlockAttendanceHandler:
-    def test_unlocks(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        session.lock()
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = UnlockAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            UnlockAttendanceCommand(session_id=session.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.is_locked is False
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = UnlockAttendanceHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            UnlockAttendanceCommand(session_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestAddAttendanceNoteHandler:
-    def test_adds_note(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AddAttendanceNoteHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AddAttendanceNoteCommand(
-                session_id=session.id, student_id="s1", note="Follow up required"
+        session_id = created.unwrap().id
+        app_b = _app(session, publisher, tenant="tenant-b")
+        res = app_b["record_attendance"].handle(
+            app_b["commands"]["record_attendance"](
+                tenant_id="tenant-b", enrollment_id="enr-a",
+                session_id=session_id, status=AttendanceStatus.PRESENT,
             )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        entry = next(e for e in dto.entries if e.student_id == "s1")
-        assert entry.note == "Follow up required"
-
-    def test_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AddAttendanceNoteHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AddAttendanceNoteCommand(
-                session_id="not-found", student_id="s1", note="Follow up"
+    def test_enrollment_not_active_conflict(self, session, publisher):
+        _seed_group(session)
+        _seed_enrollment(session, status=EnrollmentStatus.PAUSED)
+        app = _app(session, publisher)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestGetAttendanceByIdHandler:
-    def test_returns_session(self):
-        repo = InMemoryAttendanceRepository()
-        session = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=created.unwrap().id, status=AttendanceStatus.PRESENT,
+            )
         )
-        session.pull_events()
-        repo.add(session)
-        handler = GetAttendanceByIdHandler(repo)
+        assert res.is_failure
+        assert res.error_or_none().code == "CONFLICT"
 
-        result = handler.handle(
-            GetAttendanceByIdQuery(session_id=session.id)
+    def test_group_mismatch_invalid_state(self, session, publisher):
+        _seed_group(session)
+        _seed_group(session, group_id="grp-b", code="G-2")
+        _seed_enrollment(session, current_group_id="grp-a")
+        app = _app(session, publisher)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-b",
+                starts_at=NOW, duration_minutes=60,
+            )
         )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.id == session.id
-        assert dto.lesson_id == "l1"
-
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryAttendanceRepository()
-        handler = GetAttendanceByIdHandler(repo)
-
-        result = handler.handle(
-            GetAttendanceByIdQuery(session_id="not-found")
+        # enrollment.current_group_id (grp-a) != session.group_id (grp-b)
+        res = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=created.unwrap().id, status=AttendanceStatus.PRESENT,
+            )
         )
+        assert res.is_failure
+        assert res.error_or_none().code == "INVALID_STATE"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestListAttendanceSessionsHandler:
-    def test_returns_all(self):
-        repo = InMemoryAttendanceRepository()
-        s1 = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
+    def test_duplicate_conflict(self, session, publisher):
+        app = self._setup(session, publisher)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
+            )
         )
-        s1.pull_events()
-        s2 = SessionAttendance.create(
-            lesson_id="l2", group_id="g2",
-            date=datetime(2026, 8, 2, tzinfo=timezone.utc),
-            student_ids=["s2"],
+        session_id = created.unwrap().id
+        first = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=session_id, status=AttendanceStatus.PRESENT,
+            )
         )
-        s2.pull_events()
-        repo.add(s1)
-        repo.add(s2)
-        handler = ListAttendanceSessionsHandler(repo)
-
-        result = handler.handle(ListAttendanceSessionsQuery())
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 2
-
-    def test_returns_empty(self):
-        repo = InMemoryAttendanceRepository()
-        handler = ListAttendanceSessionsHandler(repo)
-
-        result = handler.handle(ListAttendanceSessionsQuery())
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 0
-
-
-class TestListAttendanceByGroupHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAttendanceRepository()
-        s1 = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
+        assert first.is_success
+        second = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=session_id, status=AttendanceStatus.LATE,
+            )
         )
-        s1.pull_events()
-        s2 = SessionAttendance.create(
-            lesson_id="l2", group_id="g2",
-            date=datetime(2026, 8, 2, tzinfo=timezone.utc),
-            student_ids=["s2"],
+        assert second.is_failure
+        assert second.error_or_none().code == "CONFLICT"
+
+    def test_same_session_different_enrollment_ok(self, session, publisher):
+        _seed_group(session)
+        _seed_enrollment(session, enrollment_id="enr-a")
+        _seed_enrollment(session, enrollment_id="enr-b")
+        app = _app(session, publisher)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
+            )
         )
-        s2.pull_events()
-        repo.add(s1)
-        repo.add(s2)
-        handler = ListAttendanceByGroupHandler(repo)
-
-        result = handler.handle(ListAttendanceByGroupQuery(group_id="g1"))
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == s1.id
-
-
-class TestListAttendanceByLessonHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAttendanceRepository()
-        s1 = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
+        session_id = created.unwrap().id
+        a = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=session_id, status=AttendanceStatus.PRESENT,
+            )
         )
-        s1.pull_events()
-        s2 = SessionAttendance.create(
-            lesson_id="l2", group_id="g2",
-            date=datetime(2026, 8, 2, tzinfo=timezone.utc),
-            student_ids=["s2"],
+        b = app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-b",
+                session_id=session_id, status=AttendanceStatus.ABSENT,
+            )
         )
-        s2.pull_events()
-        repo.add(s1)
-        repo.add(s2)
-        handler = ListAttendanceByLessonHandler(repo)
-
-        result = handler.handle(ListAttendanceByLessonQuery(lesson_id="l1"))
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == s1.id
+        assert a.is_success and b.is_success
 
 
-class TestListAttendanceByStatusHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAttendanceRepository()
-        s1 = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1"],
+class TestListLearningSessions:
+    def test_list_is_tenant_scoped(self, session, publisher):
+        _seed_group(session)
+        app_a = _app(session, publisher, tenant="tenant-a")
+        app_a["create_session"].handle(
+            app_a["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
+            )
         )
-        s1.pull_events()
-        s2 = SessionAttendance.create(
-            lesson_id="l2", group_id="g2",
-            date=datetime(2026, 8, 2, tzinfo=timezone.utc),
-            student_ids=["s2"],
+        res = app_a["list_sessions"].handle(
+            app_a["commands"]["list_sessions"](tenant_id="tenant-a")
         )
-        s2.pull_events()
-        s1.publish(published_by="admin")
-        s1.pull_events()
-        repo.add(s1)
-        repo.add(s2)
-        handler = ListAttendanceByStatusHandler(repo)
-
-        result = handler.handle(
-            ListAttendanceByStatusQuery(status="PUBLISHED")
+        assert res.is_success
+        assert len(res.unwrap()) == 1
+        res_b = app_a["list_sessions"].handle(
+            app_a["commands"]["list_sessions"](tenant_id="tenant-b")
         )
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == s1.id
+        assert res_b.is_success
+        assert res_b.unwrap() == []
 
 
-class TestListStudentAttendanceHistoryHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAttendanceRepository()
-        s1 = SessionAttendance.create(
-            lesson_id="l1", group_id="g1",
-            date=datetime(2026, 8, 1, tzinfo=timezone.utc),
-            student_ids=["s1", "s2"],
+class TestListEnrollmentAttendance:
+    def test_list_scoped_to_enrollment_and_tenant(self, session, publisher):
+        app = TestRecordAttendance()._setup(session, publisher)
+        created = app["create_session"].handle(
+            app["commands"]["create_session"](
+                tenant_id="tenant-a", group_id="grp-a",
+                starts_at=NOW, duration_minutes=60,
+            )
         )
-        s1.pull_events()
-        s2 = SessionAttendance.create(
-            lesson_id="l2", group_id="g2",
-            date=datetime(2026, 8, 2, tzinfo=timezone.utc),
-            student_ids=["s3"],
+        session_id = created.unwrap().id
+        app["record_attendance"].handle(
+            app["commands"]["record_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a",
+                session_id=session_id, status=AttendanceStatus.PRESENT,
+            )
         )
-        s2.pull_events()
-        repo.add(s1)
-        repo.add(s2)
-        handler = ListStudentAttendanceHistoryHandler(repo)
-
-        result = handler.handle(
-            ListStudentAttendanceHistoryQuery(student_id="s1")
+        res = app["list_enrollment_attendance"].handle(
+            app["commands"]["list_enrollment_attendance"](
+                tenant_id="tenant-a", enrollment_id="enr-a"
+            )
         )
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == s1.id
+        assert res.is_success
+        records = res.unwrap()
+        assert len(records) == 1
+        assert records[0].enrollment_id == "enr-a"
+        # foreign enrollment → NOT_FOUND (legacy ownership parity)
+        res_foreign = app["list_enrollment_attendance"].handle(
+            app["commands"]["list_enrollment_attendance"](
+                tenant_id="tenant-a", enrollment_id="nope"
+            )
+        )
+        assert res_foreign.is_failure
+        assert res_foreign.error_or_none().code == "NOT_FOUND"
+        # missing enrollment in a different tenant → NOT_FOUND
+        res_other = app["list_enrollment_attendance"].handle(
+            app["commands"]["list_enrollment_attendance"](
+                tenant_id="tenant-b", enrollment_id="enr-a"
+            )
+        )
+        assert res_other.is_failure
+        assert res_other.error_or_none().code == "NOT_FOUND"

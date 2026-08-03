@@ -1,30 +1,26 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 from app.application.query import Query
 
 
-class GetAttendanceByIdQuery(Query):
-    def __init__(self, session_id: str) -> None:
-        self.session_id = session_id
+@dataclass(frozen=True)
+class ListLearningSessionsQuery(Query):
+    """Legacy surface parity (ADR-032 §5) — GET /sessions.
+
+    Tenant-scoped list ordered ``starts_at`` desc (legacy
+    ``LearningSessionRepository.list_by_school`` parity)."""
+
+    tenant_id: str
 
 
-class ListAttendanceSessionsQuery(Query):
-    pass
+@dataclass(frozen=True)
+class ListEnrollmentAttendanceQuery(Query):
+    """Legacy surface parity (ADR-032 §5) — GET /enrollments/{id}/attendance.
 
+    Tenant ownership probe on the enrollment happens at the API layer (403)
+    and in the handler (404 parity); the list itself is tenant-scoped."""
 
-class ListAttendanceByGroupQuery(Query):
-    def __init__(self, group_id: str) -> None:
-        self.group_id = group_id
-
-
-class ListAttendanceByLessonQuery(Query):
-    def __init__(self, lesson_id: str) -> None:
-        self.lesson_id = lesson_id
-
-
-class ListAttendanceByStatusQuery(Query):
-    def __init__(self, status: str) -> None:
-        self.status = status
-
-
-class ListStudentAttendanceHistoryQuery(Query):
-    def __init__(self, student_id: str) -> None:
-        self.student_id = student_id
+    tenant_id: str
+    enrollment_id: str

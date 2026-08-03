@@ -11,9 +11,17 @@ from app.domains.assessment.entities.assessment import Assessment
 from app.domains.assessment.repositories.assessment_repository import (
     AssessmentRepository,
 )
-from app.domains.attendance.entities.session_attendance import SessionAttendance
-from app.domains.attendance.repositories.attendance_repository import (
-    AttendanceRepository,
+from app.domains.attendance.entities.attendance_record import AttendanceRecord
+from app.domains.attendance.entities.learning_session import LearningSession
+from app.domains.attendance.identifiers import (
+    AttendanceRecordId,
+    LearningSessionId,
+)
+from app.domains.attendance.repositories.attendance_record_repository import (
+    AttendanceRecordRepository,
+)
+from app.domains.attendance.repositories.learning_session_repository import (
+    LearningSessionRepository,
 )
 from app.domains.enrollment.entities.enrollment import Enrollment
 from app.domains.enrollment.repositories.enrollment_repository import (
@@ -275,7 +283,18 @@ class TestSubclassCompat:
 REPOSITORY_CONTRACTS = [
     ("admission", AdmissionRepository, AdmissionRequest, str),
     ("assessment", AssessmentRepository, Assessment, str),
-    ("attendance", AttendanceRepository, SessionAttendance, str),
+    (
+        "attendance_record",
+        AttendanceRecordRepository,
+        AttendanceRecord,
+        AttendanceRecordId,
+    ),
+    (
+        "learning_session",
+        LearningSessionRepository,
+        LearningSession,
+        LearningSessionId,
+    ),
     ("enrollment", EnrollmentRepository, Enrollment, EnrollmentId),
     ("billing_account", BillingAccountRepository, BillingAccount, str),
     ("cash_session", CashSessionRepository, CashSession, str),

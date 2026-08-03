@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-
 from tests.api.business.test_groups_api import (
     _login,
     _provision_user,

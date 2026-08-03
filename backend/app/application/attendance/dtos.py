@@ -1,44 +1,34 @@
-from dataclasses import dataclass, field
+from __future__ import annotations
+
+from dataclasses import dataclass
 from datetime import datetime
 
+from app.domains.attendance.value_objects.attendance_status import AttendanceStatus
+
 
 @dataclass(frozen=True)
-class AttendanceEntryDTO:
+class LearningSessionDTO:
     id: str
-    student_id: str
-    status: str = "PRESENT"
-    minutes_late: int | None = None
-    reason: str | None = None
-    recorded_by: str = ""
-    recorded_at: datetime | None = None
-    lesson_consumption: str | None = None
-    make_up_lesson_id: str | None = None
-    note: str | None = None
-
-
-@dataclass(frozen=True)
-class AttendanceHistoryDTO:
-    status: str
-    minutes_late: int | None = None
-    reason: str | None = None
-    recorded_by: str | None = None
-    recorded_at: datetime | None = None
-    lesson_consumption: str | None = None
-    make_up_lesson_id: str | None = None
-    note: str | None = None
-
-
-@dataclass(frozen=True)
-class AttendanceDTO:
-    id: str
-    lesson_id: str
+    tenant_id: str
     group_id: str
-    date: datetime
-    status: str = "RECORDING"
-    published_at: datetime | None = None
-    corrected_at: datetime | None = None
-    correction_reason: str | None = None
-    corrected_by: str | None = None
-    is_locked: bool = False
+    starts_at: datetime
+    duration_minutes: int
+    room: str | None = None
+    lesson: str | None = None
+    homework: str | None = None
+    notes: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     version: int = 1
-    entries: tuple[AttendanceEntryDTO, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class AttendanceRecordDTO:
+    id: str
+    tenant_id: str
+    enrollment_id: str
+    session_id: str
+    status: AttendanceStatus
+    notes: str | None = None
+    recorded_at: datetime | None = None
+    version: int = 1

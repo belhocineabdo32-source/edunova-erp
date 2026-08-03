@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-02 (ADR-031)
+**Updated:** 2026-08-03 (ADR-032)
 **Scope:** EduNova Core Domain
 
 ---
@@ -20,6 +20,7 @@
 | ADR-029 | Enrollment Domain Extension Strategy | APPROVED | 2026-08-02 |
 | ADR-030 | Group Domain Modernization Strategy | APPROVED | 2026-08-02 |
 | ADR-031 | Program Domain Modernization Strategy | APPROVED | 2026-08-02 |
+| ADR-032 | Attendance Domain Modernization Strategy | APPROVED | 2026-08-03 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -56,6 +57,13 @@ Ratifies **Option D — Hybrid** (domain extension first, residual ACL for docum
 ## ADR-030 — Group Domain Modernization Strategy
 
 Resolves every BCMP-003 Discovery STOP-GATE finding (R-1/R-2 CRITICAL: pre-existing DDD island layers — `domains/group`, `application/group`, `infrastructure/persistence/group`, `domains/academic/group` — built on a fictional schema: 4 history tables absent from live PG, no tenant concept, island-only status vocabulary). Ratifies the **production-aligned Group catalog**: aggregate mapped 1:1 to the live 16-column `groups` table (tenant_id = school_id zero translation, code-unique-per-tenant, capacity/relationship invariants), 6-state lifecycle = PG `groupstatus` name-tokens with ratified transition matrix + rejected transitions, 4 public events (GroupCreated/GroupUpdated/GroupStatusChanged/GroupDeleted) all carrying `tenant_id` (ADR-029 §7.3 analog), commands incl. additive `TransitionGroup` (POST /groups/{id}/status) while 5 legacy endpoints preserved verbatim, delete-guard → 409 (FK consumers freeze identity). **Additive schema only**: `groups.version` + `groups.tenant_id` (backfill from school_id) + index; no enum changes (PG<16). **No ACL required** (zero-divergence catalog — zero-translation mapper, §7.4 precedent). **Island retirement approved**: 3 island packages + academic island + 121 island tests retired; read_repository fixture swapped to production-anchored aggregate; baseline recomputed (2,496 − 121 + TBD, G5). Legacy single-writer until cut-over; parallel writes prohibited. Governance only — zero code/schema changes. **Unblocks BCMP-003 (Group).** See `docs/architecture/adr/ADR-030-group-domain-modernization.md`.
+
+## ADR-032 — Attendance Domain Modernization Strategy
+
+**Status:** APPROVED
+**Date:** 2026-08-03
+
+Resolves every BCMP-005 Discovery STOP-GATE finding (R-1/R-2/R-3 CRITICAL: pre-existing DDD island layers — `domains/attendance`, `application/attendance`, `infrastructure/persistence/attendance` (36 files, commit `c5cf391`) — built on a fictional schema: 3 tables (`attendance_sessions`/`attendance_entries`/`attendance_entry_history`) absent from live PG, no tenant at any layer, invented RECORDING/PUBLISHED/CORRECTED lifecycle + lock/correction/lesson-consumption concepts, student×lesson grain vs production enrollment×session). Ratifies the **production-aligned Attendance catalog**: two aggregates mapped 1:1 to the live 7-column `attendance_records` and 11-column `learning_sessions` tables (tenant_id = school_id zero translation; status = PG `attendancestatus` name-tokens PRESENT/LATE/ABSENT/EXCUSED; per-(enrollment, session) uniqueness `uq_attendance_per_enrollment_session`; legacy-parity invariants — enrollment ACTIVE, enrollment↔session group match, same-tenant ownership). **Lifecycle = production reality only — no states, no transitions** (island lifecycle rejected). **2 events v1** (AttendanceRecorded / LearningSessionCreated) carrying tenant_id + enrollment_id + session_id (ADR-029 §7.3 analog). **Cross-BC contract ratified**: attendance anchors to `learning_sessions` (not `lessons`; re-anchor only via future teaching ADR), frozen reader of enrollments/groups, identity via ICurrentUser only. **Additive schema only**: `version` + `tenant_id` (backfill from school_id, 0 rows → no-op) + index on both tables; no new tables/enums/FKs/unique indexes. **No ACL required** (structural incompatibility — lesson bridge unconstructible; zero-translation mapper). **Vocabulary freeze** (forbidden: attendance_sessions/entries/history, SessionAttendance, RECORDING/PUBLISHED/CORRECTED, lock/correction/history, lesson_consumption, make_up_lesson_id, lesson_id/student_id as attendance keys). **Island retirement approved**: 36 island files + 150 island tests + read_repository row retired; legacy runtime kept as single writer until cut-over. **Baseline**: 2,438 − 150 − r + F + N (N ≥ 60). **Supersedes ADR-028 §4/§5/§10 attendance rows (R-7); ADR-028 §14 exit criteria remain binding.** Governance only — zero code/schema changes. **Unblocks BCMP-005 (Attendance).** See `docs/architecture/adr/ADR-032-attendance-domain-modernization.md`.
 
 ## ADR-022 — CORE-001A Certification Note Resolutions
 

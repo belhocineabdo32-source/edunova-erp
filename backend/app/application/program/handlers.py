@@ -394,4 +394,4 @@ class ListLevelsHandler(
 
     def handle(self, query: ListLevelsQuery) -> Result[list[LevelDTO], Failure]:
         levels = self._repository.list_all()
-        return Result.success([_level_dto(l) for l in levels])
+        return Result.success([_level_dto(lvl) for lvl in levels])

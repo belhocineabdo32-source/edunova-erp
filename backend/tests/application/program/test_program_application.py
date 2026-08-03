@@ -16,13 +16,13 @@ from sqlalchemy.orm import Session
 from app.db.base import Base
 from app.domains.program.identifiers import LevelId
 from app.domains.shared.identifier import ProgramId
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.persistence.program.level_repository import (
     SqlAlchemyLevelRepository,
 )
 from app.infrastructure.persistence.program.program_repository import (
     SqlAlchemyProgramRepository,
 )
-from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.program_repository import (
     ProgramRepository as LegacyProgramRepository,
@@ -61,18 +61,6 @@ def publisher():
 
 @pytest.fixture
 def app_layer(session, publisher):
-    from app.application.program.handlers import (
-        CreateLevelHandler,
-        CreateProgramHandler,
-        DeleteLevelHandler,
-        DeleteProgramHandler,
-        ListLevelsHandler,
-        ListProgramsHandler,
-        UpdateLevelHandler,
-        UpdateProgramHandler,
-        _LevelReferenceValidator,
-        _ProgramReferenceValidator,
-    )
     from app.application.program.commands import (
         CreateLevelCommand,
         CreateProgramCommand,
@@ -80,6 +68,16 @@ def app_layer(session, publisher):
         DeleteProgramCommand,
         UpdateLevelCommand,
         UpdateProgramCommand,
+    )
+    from app.application.program.handlers import (
+        CreateLevelHandler,
+        CreateProgramHandler,
+        DeleteLevelHandler,
+        DeleteProgramHandler,
+        UpdateLevelHandler,
+        UpdateProgramHandler,
+        _LevelReferenceValidator,
+        _ProgramReferenceValidator,
     )
 
     program_repo = SqlAlchemyProgramRepository(session, tenant_id="tenant-a")

@@ -1,105 +1,43 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from app.application.command import Command
+from app.domains.attendance.value_objects.attendance_status import AttendanceStatus
 
 
-class CreateAttendanceSessionCommand(Command):
-    def __init__(
-        self,
-        lesson_id: str,
-        group_id: str,
-        date: datetime,
-        student_ids: list[str],
-        session_id: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.lesson_id = lesson_id
-        self.group_id = group_id
-        self.date = date
-        self.student_ids = student_ids
-        self.session_id = session_id
+@dataclass(frozen=True)
+class CreateLearningSessionCommand(Command):
+    """Legacy surface parity (ADR-032 §5) — POST /sessions.
+
+    Tenant comes from the ambient ICurrentUser (ADR-027); group existence +
+    same-tenant is enforced by ``_LearningSessionReferenceValidator``
+    (legacy parity → 404)."""
+
+    tenant_id: str
+    group_id: str
+    starts_at: datetime
+    duration_minutes: int
+    room: str | None = None
+    lesson: str | None = None
+    homework: str | None = None
+    notes: str | None = None
 
 
-class RecordPresentCommand(Command):
-    def __init__(self, session_id: str, student_id: str, recorded_by: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.student_id = student_id
-        self.recorded_by = recorded_by
+@dataclass(frozen=True)
+class RecordAttendanceCommand(Command):
+    """Legacy surface parity (ADR-032 §5) — POST /attendance.
 
+    All four legacy invariants are enforced by
+    ``_AttendanceRecordValidator`` (ADR-032 §4.4): same-tenant references
+    (404), enrollment ACTIVE (409), enrollment↔session group match (422),
+    per-(enrollment, session) uniqueness (409, dual-enforced with the
+    production unique index)."""
 
-class RecordAbsentCommand(Command):
-    def __init__(
-        self, session_id: str, student_id: str, recorded_by: str, reason: str | None = None
-    ) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.student_id = student_id
-        self.recorded_by = recorded_by
-        self.reason = reason
-
-
-class RecordExcusedCommand(Command):
-    def __init__(
-        self, session_id: str, student_id: str, reason: str, recorded_by: str
-    ) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.student_id = student_id
-        self.reason = reason
-        self.recorded_by = recorded_by
-
-
-class RecordLateCommand(Command):
-    def __init__(
-        self, session_id: str, student_id: str, minutes_late: int, recorded_by: str
-    ) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.student_id = student_id
-        self.minutes_late = minutes_late
-        self.recorded_by = recorded_by
-
-
-class PublishAttendanceCommand(Command):
-    def __init__(self, session_id: str, published_by: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.published_by = published_by
-
-
-class CorrectAttendanceCommand(Command):
-    def __init__(self, session_id: str, correction_reason: str, corrected_by: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.correction_reason = correction_reason
-        self.corrected_by = corrected_by
-
-
-class RePublishAttendanceCommand(Command):
-    def __init__(self, session_id: str, published_by: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.published_by = published_by
-
-
-class LockAttendanceCommand(Command):
-    def __init__(self, session_id: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-
-
-class UnlockAttendanceCommand(Command):
-    def __init__(self, session_id: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-
-
-class AddAttendanceNoteCommand(Command):
-    def __init__(self, session_id: str, student_id: str, note: str) -> None:
-        super().__init__()
-        self.session_id = session_id
-        self.student_id = student_id
-        self.note = note
+    tenant_id: str
+    enrollment_id: str
+    session_id: str
+    status: AttendanceStatus
+    notes: str | None = None
+    recorded_by: str | None = None

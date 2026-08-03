@@ -1,23 +1,21 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from enum import Enum
 
 
-class AttendanceStatus:
-    RECORDING = "RECORDING"
-    PUBLISHED = "PUBLISHED"
-    CORRECTED = "CORRECTED"
+class AttendanceStatus(str, Enum):
+    """Production attendance status — PG enum ``attendancestatus`` name-tokens
+    (ADR-032 §4.2; BCMP-005 Discovery §2.1): PRESENT/LATE/ABSENT/EXCUSED.
 
-    _valid_transitions: ClassVar[dict[str, set[str]]] = {
-        RECORDING: {PUBLISHED},
-        PUBLISHED: {CORRECTED},
-        CORRECTED: {PUBLISHED},
-    }
+    Single-value record semantics only — there is NO attendance lifecycle
+    (ADR-032 §5): no states, no transitions, no correction/lock concepts.
+    Values are the PG name-tokens verbatim (zero translation); the only
+    value-level mapping is enum-name ↔ API-serialization at the schema
+    boundary (ADR-032 §10 — legacy ``app/schemas/attendance.py`` preserved
+    verbatim).
+    """
 
-    @classmethod
-    def can_transition_to(cls, current: str, target: str) -> bool:
-        return target in cls._valid_transitions.get(current, set())
-
-    @classmethod
-    def valid_statuses(cls) -> set[str]:
-        return set(cls._valid_transitions.keys())
+    PRESENT = "PRESENT"
+    LATE = "LATE"
+    ABSENT = "ABSENT"
+    EXCUSED = "EXCUSED"
