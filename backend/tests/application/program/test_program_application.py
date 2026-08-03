@@ -1,547 +1,509 @@
+"""BCMP-004 (Program BC) — application handler tests (ADR-031 §5/§6).
+
+Covers: Create/Update/DeleteProgram + Create/Update/DeleteLevel handlers,
+per-tenant program-code uniqueness (CONFLICT), per-program level-code
+uniqueness (CONFLICT), parent-program same-tenant validation (VALIDATION),
+unknown-field rejection (VALIDATION), version advance, and post-commit
+event publication.
+"""
+
 from __future__ import annotations
 
-from decimal import Decimal
-from unittest.mock import Mock, create_autospec
-from uuid import uuid4
-
 import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
-from app.application.program.commands import (
-    ActivateProgramCommand,
-    AddLevelCommand,
-    ArchiveProgramCommand,
-    AssignAssessmentPlanCommand,
-    AssignBookPackageCommand,
-    CreateProgramCommand,
-    RemoveLevelCommand,
-    RestoreProgramCommand,
+from app.db.base import Base
+from app.domains.program.identifiers import LevelId
+from app.domains.shared.identifier import ProgramId
+from app.infrastructure.persistence.program.level_repository import (
+    SqlAlchemyLevelRepository,
 )
-from app.application.program.handlers import (
-    ActivateProgramHandler,
-    AddLevelHandler,
-    ArchiveProgramHandler,
-    AssignAssessmentPlanHandler,
-    AssignBookPackageHandler,
-    CreateProgramHandler,
-    GetProgramByIdHandler,
-    GetProgramLevelsHandler,
-    ListActiveProgramsHandler,
-    ListProgramsHandler,
-    RemoveLevelHandler,
-    RestoreProgramHandler,
+from app.infrastructure.persistence.program.program_repository import (
+    SqlAlchemyProgramRepository,
 )
-from app.application.program.queries import (
-    GetProgramByIdQuery,
-    GetProgramLevelsQuery,
-    ListActiveProgramsQuery,
-    ListProgramsQuery,
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.repositories.program_repository import (
+    ProgramRepository as LegacyProgramRepository,
 )
-from app.application.unit_of_work import UnitOfWork
-from app.domains.academic.entities.level import Level
-from app.domains.academic.entities.program import Program
-from app.domains.academic.events import ProgramCreated
-from app.domains.academic.repositories import ProgramRepository
-from app.domains.academic.value_objects.program_code import ProgramCode
-from app.domains.academic.value_objects.program_status import ProgramStatus
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
-def _create_program_in_memory(
-    code: str = "ENG",
-    name: str = "English",
-    program_id: str | None = None,
-) -> Program:
-    program = Program.create(
-        code=ProgramCode(value=code),
-        name=name,
-        program_id=program_id,
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE enrollments (id VARCHAR(36) PRIMARY KEY, "
+                "program_id VARCHAR(36), level_id VARCHAR(36))"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE groups (id VARCHAR(36) PRIMARY KEY, "
+                "program_id VARCHAR(36), level_id VARCHAR(36))"
+            )
+        )
+    Base.metadata.create_all(engine)
+    s = Session(engine)
+    try:
+        yield s
+    finally:
+        s.close()
+        engine.dispose()
+
+
+@pytest.fixture
+def publisher():
+    return InMemoryEventPublisher()
+
+
+@pytest.fixture
+def app_layer(session, publisher):
+    from app.application.program.handlers import (
+        CreateLevelHandler,
+        CreateProgramHandler,
+        DeleteLevelHandler,
+        DeleteProgramHandler,
+        ListLevelsHandler,
+        ListProgramsHandler,
+        UpdateLevelHandler,
+        UpdateProgramHandler,
+        _LevelReferenceValidator,
+        _ProgramReferenceValidator,
     )
-    level = Level(id=uuid4(), sequence_number=1)
-    program.add_level(level)
-    return program
+    from app.application.program.commands import (
+        CreateLevelCommand,
+        CreateProgramCommand,
+        DeleteLevelCommand,
+        DeleteProgramCommand,
+        UpdateLevelCommand,
+        UpdateProgramCommand,
+    )
+
+    program_repo = SqlAlchemyProgramRepository(session, tenant_id="tenant-a")
+    level_repo = SqlAlchemyLevelRepository(session, tenant_id="tenant-a")
+    uow = SessionUnitOfWork(session)
+    pv = _ProgramReferenceValidator(program_repo)
+    lv = _LevelReferenceValidator(LegacyProgramRepository(session))
+    return {
+        "create_program": CreateProgramHandler(program_repo, uow, publisher, pv),
+        "update_program": UpdateProgramHandler(program_repo, uow, publisher, pv),
+        "delete_program": DeleteProgramHandler(program_repo, uow, publisher),
+        "create_level": CreateLevelHandler(level_repo, uow, publisher, lv),
+        "update_level": UpdateLevelHandler(level_repo, uow, publisher, lv),
+        "delete_level": DeleteLevelHandler(level_repo, uow, publisher),
+        "commands": {
+            "create_program": CreateProgramCommand,
+            "update_program": UpdateProgramCommand,
+            "delete_program": DeleteProgramCommand,
+            "create_level": CreateLevelCommand,
+            "update_level": UpdateLevelCommand,
+            "delete_level": DeleteLevelCommand,
+        },
+    }
 
 
-class InMemoryProgramRepository(ProgramRepository):
-    def __init__(self) -> None:
-        self._store: dict[str, Program] = {}
+def _seed_legacy_program(session, program_id="prog-parent", tenant="tenant-a", code="PARENT"):
+    from app.models.program import Program as LegacyProgram
 
-    def next_id(self) -> str:
-        return str(uuid4())
-
-    def add(self, program: Program) -> None:
-        self._store[program.id] = program
-
-    def get_by_id(self, program_id: str) -> Program | None:
-        return self._store.get(program_id)
-
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
-
-    def get_by_code(self, code: ProgramCode) -> Program | None:
-        for p in self._store.values():
-            if p.code == code:
-                return p
-        return None
-
-    def exists_by_code(self, code: ProgramCode) -> bool:
-        return self.get_by_code(code) is not None
-
-    def update(self, program: Program) -> None:
-        self._store[program.id] = program
-
-    def list_all(self) -> list[Program]:
-        return list(self._store.values())
-
-    def get_active(self) -> list[Program]:
-        return [p for p in self._store.values() if p.status == ProgramStatus.ACTIVE]
-
-    def remove(self, obj: Program) -> None:
-        self._store.pop(obj.id, None)
-
-    def get(self, object_id: str) -> Program | None:
-        return self._store.get(object_id)
-
-    def exists(self, **filters: object) -> bool:
-        return False
-
-
-@pytest.fixture
-def repo() -> InMemoryProgramRepository:
-    return InMemoryProgramRepository()
-
-
-@pytest.fixture
-def uow() -> Mock:
-    return create_autospec(UnitOfWork)
-
-
-@pytest.fixture
-def event_publisher() -> Mock:
-    return Mock()
-
-
-# ---------------------------------------------------------------------------
-# CreateProgramCommand
-# ---------------------------------------------------------------------------
-
-
-class TestCreateProgramHandler:
-    def test_creates_program(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateProgramHandler(repo, uow, event_publisher)
-        command = CreateProgramCommand(code="ENG", name="English")
-        result = handler.handle(command)
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.code == "ENG"
-        assert dto.name == "English"
-        assert dto.status == ProgramStatus.DRAFT
-        uow.commit.assert_called_once()
-
-    def test_publishes_events(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateProgramHandler(repo, uow, event_publisher)
-        command = CreateProgramCommand(code="FR", name="French")
-        handler.handle(command)
-        event_publisher.publish_many.assert_called_once()
-        events = event_publisher.publish_many.call_args[0][0]
-        assert len(events) == 1
-        assert isinstance(events[0], ProgramCreated)
-
-    def test_rejects_empty_code(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateProgramHandler(repo, uow, event_publisher)
-        command = CreateProgramCommand(code="", name="Empty")
-        result = handler.handle(command)
-        assert result.is_failure
-        assert result.error_or_none() is not None
-        assert result.error_or_none().code == "VALIDATION"
-        uow.commit.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# ActivateProgramCommand
-# ---------------------------------------------------------------------------
-
-
-class TestActivateProgramHandler:
-    def test_activates_program(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        repo.add(program)
-        handler = ActivateProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ActivateProgramCommand(program_id=program.id))
-        assert result.is_success
-        assert result.unwrap().status == ProgramStatus.ACTIVE
-
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = ActivateProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ActivateProgramCommand(program_id="missing"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_noop_when_already_active(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = ActivateProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ActivateProgramCommand(program_id=program.id))
-        assert result.is_success
-        assert result.unwrap().status == ProgramStatus.ACTIVE
-
-
-# ---------------------------------------------------------------------------
-# ArchiveProgramCommand
-# ---------------------------------------------------------------------------
-
-
-class TestArchiveProgramHandler:
-    def test_archives_program(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = ArchiveProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ArchiveProgramCommand(program_id=program.id))
-        assert result.is_success
-        assert result.unwrap().status == ProgramStatus.ARCHIVED
-
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = ArchiveProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ArchiveProgramCommand(program_id="missing"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_rejects_from_draft(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        repo.add(program)
-        handler = ArchiveProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(ArchiveProgramCommand(program_id=program.id))
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
-
-
-# ---------------------------------------------------------------------------
-# RestoreProgramCommand
-# ---------------------------------------------------------------------------
-
-
-class TestRestoreProgramHandler:
-    def test_restores_program(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.archive()
-        program.pull_events()
-        repo.add(program)
-        handler = RestoreProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(RestoreProgramCommand(program_id=program.id))
-        assert result.is_success
-        assert result.unwrap().status == ProgramStatus.ACTIVE
-
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RestoreProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(RestoreProgramCommand(program_id="missing"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_rejects_from_active(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = RestoreProgramHandler(repo, uow, event_publisher)
-        result = handler.handle(RestoreProgramCommand(program_id=program.id))
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
-
-
-# ---------------------------------------------------------------------------
-# AddLevelCommand
-# ---------------------------------------------------------------------------
-
-
-class TestAddLevelHandler:
-    def test_adds_level(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = AddLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(AddLevelCommand(program_id=program.id, sequence_number=2))
-        assert result.is_success
-        assert len(result.unwrap().levels) == 2
-
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = AddLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(AddLevelCommand(program_id="missing", sequence_number=1))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_rejects_long_code(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = AddLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(AddLevelCommand(program_id=program.id, sequence_number=2, code="A" * 11))
-        assert result.is_failure
-        assert result.error_or_none().code == "VALIDATION"
-
-    def test_rejects_duplicate_sequence(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        repo.add(program)
-        handler = AddLevelHandler(repo, uow, event_publisher)
-        handler.handle(AddLevelCommand(program_id=program.id, sequence_number=2))
-        program.pull_events()
-        result = handler.handle(AddLevelCommand(program_id=program.id, sequence_number=2))
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
-
-
-# ---------------------------------------------------------------------------
-# RemoveLevelCommand
-# ---------------------------------------------------------------------------
-
-
-class TestRemoveLevelHandler:
-    def test_removes_level(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        level = Level(id=uuid4(), sequence_number=2)
-        program.add_level(level)
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = RemoveLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(RemoveLevelCommand(program_id=program.id, level_id=str(level.id)))
-        assert result.is_success
-        assert len(result.unwrap().levels) == 1
-
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RemoveLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(RemoveLevelCommand(program_id="missing", level_id="any"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_rejects_non_existent_level(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = RemoveLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(RemoveLevelCommand(program_id=program.id, level_id="nonexistent"))
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
-
-    def test_rejects_remove_from_archived(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.archive()
-        program.pull_events()
-        repo.add(program)
-        handler = RemoveLevelHandler(repo, uow, event_publisher)
-        result = handler.handle(RemoveLevelCommand(program_id=program.id, level_id="any"))
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
-
-
-# ---------------------------------------------------------------------------
-# AssignBookPackageCommand
-# ---------------------------------------------------------------------------
-
-
-class TestAssignBookPackageHandler:
-    def test_assigns_book_package(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        level = Level(id=uuid4(), sequence_number=2)
-        program.add_level(level)
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = AssignBookPackageHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignBookPackageCommand(
-                program_id=program.id,
-                level_id=str(level.id),
-                name="Book 1",
-                price_amount=Decimal(500),
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            LegacyProgram(
+                id=program_id, school_id=tenant, tenant_id=tenant, version=1,
+                code=code, name="Parent",
             )
         )
-        assert result.is_success
-        level_dto = next(item for item in result.unwrap().levels if item.id == str(level.id))
-        assert level_dto.book_package_name == "Book 1"
+        s.commit()
+    finally:
+        s.close()
 
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = AssignBookPackageHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignBookPackageCommand(program_id="missing", level_id="any", name="Book")
+
+def _tenant_app(session, publisher, tenant):
+    from app.application.program.handlers import (
+        CreateLevelHandler,
+        CreateProgramHandler,
+        _LevelReferenceValidator,
+        _ProgramReferenceValidator,
+    )
+
+    program_repo = SqlAlchemyProgramRepository(session, tenant_id=tenant)
+    pv = _ProgramReferenceValidator(program_repo)
+    return {
+        "create_program": CreateProgramHandler(
+            program_repo, SessionUnitOfWork(session), publisher, pv
+        ),
+        "create_level": CreateLevelHandler(
+            SqlAlchemyLevelRepository(session, tenant_id=tenant),
+            SessionUnitOfWork(session),
+            publisher,
+            _LevelReferenceValidator(LegacyProgramRepository(session)),
+        ),
+    }
+
+
+class TestCreateProgram:
+    def test_creates_program(self, app_layer) -> None:
+        from app.application.program.commands import CreateProgramCommand
+
+        res = app_layer["create_program"].handle(
+            CreateProgramCommand(tenant_id="tenant-a", code="P-1", name="Alpha")
         )
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+        assert res.is_success
+        dto = res.unwrap()
+        assert dto.code == "P-1"
+        assert dto.tenant_id == "tenant-a"
+        assert dto.version == 1
 
-    def test_rejects_archived(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.archive()
-        program.pull_events()
-        repo.add(program)
-        handler = AssignBookPackageHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignBookPackageCommand(program_id=program.id, level_id="any", name="Book")
-        )
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
+    def test_publishes_program_created_event(self, app_layer, publisher):
+        from app.domains.program.events import ProgramCreated
 
-
-# ---------------------------------------------------------------------------
-# AssignAssessmentPlanCommand
-# ---------------------------------------------------------------------------
-
-
-class TestAssignAssessmentPlanHandler:
-    def test_assigns_assessment_plan(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        level = Level(id=uuid4(), sequence_number=2)
-        program.add_level(level)
-        program.activate()
-        program.pull_events()
-        repo.add(program)
-        handler = AssignAssessmentPlanHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignAssessmentPlanCommand(
-                program_id=program.id,
-                level_id=str(level.id),
-                name="Unit Tests",
+        captured = []
+        publisher.subscribe(ProgramCreated, captured.append)
+        app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha"
             )
         )
-        assert result.is_success
-        level_dto = next(item for item in result.unwrap().levels if item.id == str(level.id))
-        assert level_dto.assessment_plan_name == "Unit Tests"
+        assert len(captured) == 1
+        assert captured[0].tenant_id == "tenant-a"
 
-    def test_not_found(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = AssignAssessmentPlanHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignAssessmentPlanCommand(program_id="missing", level_id="any", name="Plan")
+    def test_duplicate_code_conflict_same_tenant(self, app_layer):
+        first = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
         )
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_rejects_archived(self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.activate()
-        program.archive()
-        program.pull_events()
-        repo.add(program)
-        handler = AssignAssessmentPlanHandler(repo, uow, event_publisher)
-        result = handler.handle(
-            AssignAssessmentPlanCommand(program_id=program.id, level_id="any", name="Plan")
+        assert first.is_success
+        second = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="B"
+            )
         )
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_STATE"
+        assert second.is_failure
+        assert second.error_or_none().code == "CONFLICT"
+
+    def test_same_code_ok_different_tenant(self, app_layer, publisher, session):
+        # per-tenant uniqueness (uq_program_code_per_school)
+        b = _tenant_app(session, publisher, "tenant-b")
+        a = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        )
+        res = b["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-b", code="P-1", name="B"
+            )
+        )
+        assert a.is_success and res.is_success
+
+    def test_rejects_invalid_code(self, app_layer):
+        res = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="X" * 21, name="A"
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
 
 
-# ---------------------------------------------------------------------------
-# Queries
-# ---------------------------------------------------------------------------
+class TestUpdateProgram:
+    def test_updates_details_and_versions(self, app_layer):
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        ).unwrap()
+        res = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(created.id), {"name": "Beta", "is_active": False}
+            )
+        )
+        assert res.is_success
+        dto = res.unwrap()
+        assert dto.name == "Beta"
+        assert dto.is_active is False
+        assert dto.version == 2
+
+    def test_update_duplicate_code_conflict(self, app_layer):
+        app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        )
+        other = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-2", name="B"
+            )
+        ).unwrap()
+        res = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(other.id), {"code": "P-1"}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "CONFLICT"
+
+    def test_update_unknown_field_rejected(self, app_layer):
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        ).unwrap()
+        res = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(created.id), {"status": "ACTIVE"}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
+
+    def test_update_missing_program_not_found(self, app_layer):
+        res = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId("nope"), {"name": "X"}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
 
-class TestGetProgramByIdHandler:
-    def test_returns_program(self, repo: InMemoryProgramRepository) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        repo.add(program)
-        handler = GetProgramByIdHandler(repo)
-        result = handler.handle(GetProgramByIdQuery(program_id=program.id))
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto is not None
-        assert dto.code == "ENG"
+class TestDeleteProgram:
+    def test_delete_unreferenced_program(self, app_layer, publisher):
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        ).unwrap()
+        res = app_layer["delete_program"].handle(
+            app_layer["commands"]["delete_program"](ProgramId(created.id))
+        )
+        assert res.is_success
 
-    def test_returns_failure_when_not_found(self, repo: InMemoryProgramRepository) -> None:
-        handler = GetProgramByIdHandler(repo)
-        result = handler.handle(GetProgramByIdQuery(program_id="missing"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestListProgramsHandler:
-    def test_returns_all(self, repo: InMemoryProgramRepository) -> None:
-        repo.add(_create_program_in_memory("ENG", "English"))
-        repo.add(_create_program_in_memory("FR", "French"))
-        handler = ListProgramsHandler(repo)
-        result = handler.handle(ListProgramsQuery())
-        assert result.is_success
-        assert len(result.unwrap()) == 2
-
-    def test_returns_empty(self, repo: InMemoryProgramRepository) -> None:
-        handler = ListProgramsHandler(repo)
-        result = handler.handle(ListProgramsQuery())
-        assert result.is_success
-        assert result.unwrap() == []
+    def test_delete_missing_program_not_found(self, app_layer):
+        res = app_layer["delete_program"].handle(
+            app_layer["commands"]["delete_program"](ProgramId("nope"))
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
 
-class TestListActiveProgramsHandler:
-    def test_returns_active_only(self, repo: InMemoryProgramRepository) -> None:
-        p1 = _create_program_in_memory("ENG", "English")
-        p1.activate()
-        p2 = _create_program_in_memory("FR", "French")
-        repo.add(p1)
-        repo.add(p2)
-        handler = ListActiveProgramsHandler(repo)
-        result = handler.handle(ListActiveProgramsQuery())
-        assert result.is_success
-        assert len(result.unwrap()) == 1
-        assert result.unwrap()[0].code == "ENG"
+class TestCreateLevel:
+    def test_creates_level_under_program(self, app_layer, session):
+        _seed_legacy_program(session)
+        res = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        )
+        assert res.is_success
+        dto = res.unwrap()
+        assert dto.program_id == "prog-parent"
+        assert dto.tenant_id == "tenant-a"
+        assert dto.version == 1
+
+    def test_publishes_level_created_event(self, app_layer, publisher, session):
+        from app.domains.program.events import LevelCreated
+
+        _seed_legacy_program(session)
+        captured = []
+        publisher.subscribe(LevelCreated, captured.append)
+        app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        )
+        assert len(captured) == 1
+        assert captured[0].program_id == "prog-parent"
+        assert captured[0].tenant_id == "tenant-a"
+
+    def test_missing_parent_program_validation(self, app_layer):
+        res = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="ghost",
+                code="L-1", name="One",
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
+
+    def test_parent_program_other_tenant_validation(self, app_layer, session):
+        _seed_legacy_program(session, tenant="tenant-b")
+        res = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
+
+    def test_duplicate_code_in_program_conflict(self, app_layer, session):
+        _seed_legacy_program(session)
+        app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        )
+        res = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="Again",
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "CONFLICT"
+
+    def test_same_code_ok_in_other_program(self, app_layer, session):
+        _seed_legacy_program(session, program_id="prog-1")
+        _seed_legacy_program(session, program_id="prog-2", code="PARENT_2")
+        a = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-1", code="L-1", name="One",
+            )
+        )
+        b = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-2", code="L-1", name="Two",
+            )
+        )
+        assert a.is_success and b.is_success
 
 
-class TestGetProgramLevelsHandler:
-    def test_returns_levels(self, repo: InMemoryProgramRepository) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        program.levels[0].name = "Default"
-        program.activate()
-        repo.add(program)
-        handler = GetProgramLevelsHandler(repo)
-        result = handler.handle(GetProgramLevelsQuery(program_id=program.id))
-        assert result.is_success
-        assert len(result.unwrap()) == 1
-        assert result.unwrap()[0].sequence_number == 1
+class TestUpdateLevel:
+    def test_updates_and_versions(self, app_layer, session):
+        _seed_legacy_program(session)
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        ).unwrap()
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](
+                LevelId(created.id), {"name": "Two"}
+            )
+        )
+        assert res.is_success
+        assert res.unwrap().name == "Two"
+        assert res.unwrap().version == 2
 
-    def test_not_found(self, repo: InMemoryProgramRepository) -> None:
-        handler = GetProgramLevelsHandler(repo)
-        result = handler.handle(GetProgramLevelsQuery(program_id="missing"))
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+    def test_update_reparent_validates_parent(self, app_layer, session):
+        _seed_legacy_program(session, program_id="prog-1")
+        _seed_legacy_program(session, program_id="prog-2", code="PARENT_2")
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-1",
+                code="L-1", name="One",
+            )
+        ).unwrap()
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](
+                LevelId(created.id), {"program_id": "prog-2"}
+            )
+        )
+        assert res.is_success
+        assert res.unwrap().program_id == "prog-2"
+
+    def test_update_reparent_to_ghost_validation(self, app_layer, session):
+        _seed_legacy_program(session)
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        ).unwrap()
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](
+                LevelId(created.id), {"program_id": "ghost"}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
+
+    def test_update_unknown_field_rejected(self, app_layer, session):
+        _seed_legacy_program(session)
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        ).unwrap()
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](
+                LevelId(created.id), {"sequence_number": 3}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "VALIDATION"
+
+    def test_update_duplicate_code_in_program_conflict(self, app_layer, session):
+        _seed_legacy_program(session)
+        app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        )
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-2", name="Two",
+            )
+        ).unwrap()
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](
+                LevelId(created.id), {"code": "L-1"}
+            )
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "CONFLICT"
+
+    def test_update_missing_level_not_found(self, app_layer):
+        res = app_layer["update_level"].handle(
+            app_layer["commands"]["update_level"](LevelId("nope"), {"name": "X"})
+        )
+        assert res.is_failure
+        assert res.error_or_none().code == "NOT_FOUND"
 
 
-# ---------------------------------------------------------------------------
-# Integration — Event Publishing After Commit
-# ---------------------------------------------------------------------------
+class TestDeleteLevel:
+    def test_delete_unreferenced_level(self, app_layer, session):
+        _seed_legacy_program(session)
+        created = app_layer["create_level"].handle(
+            app_layer["commands"]["create_level"](
+                tenant_id="tenant-a", program_id="prog-parent",
+                code="L-1", name="One",
+            )
+        ).unwrap()
+        res = app_layer["delete_level"].handle(
+            app_layer["commands"]["delete_level"](LevelId(created.id))
+        )
+        assert res.is_success
 
 
-class TestEventPublishing:
-    def test_events_published_only_after_commit(
-        self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock
-    ) -> None:
-        handler = CreateProgramHandler(repo, uow, event_publisher)
-        command = CreateProgramCommand(code="ENG", name="English")
-        handler.handle(command)
-        uow.commit.assert_called_once()
-        event_publisher.publish_many.assert_called_once()
+class TestTenantIsolation:
+    def test_create_program_only_visible_to_own_tenant(
+        self, app_layer, session,
+    ):
+        res = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="A"
+            )
+        )
+        assert res.is_success
+        from app.application.program.handlers import ListProgramsHandler
 
-    def test_events_not_published_on_validation_failure(
-        self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock
-    ) -> None:
-        handler = CreateProgramHandler(repo, uow, event_publisher)
-        command = CreateProgramCommand(code="", name="Empty")
-        handler.handle(command)
-        uow.commit.assert_not_called()
-        event_publisher.publish_many.assert_not_called()
-
-    def test_events_not_published_on_domain_error(
-        self, repo: InMemoryProgramRepository, uow: Mock, event_publisher: Mock
-    ) -> None:
-        program = _create_program_in_memory("ENG", "English")
-        repo.add(program)
-        handler = ArchiveProgramHandler(repo, uow, event_publisher)
-        handler.handle(ArchiveProgramCommand(program_id=program.id))
-        uow.commit.assert_not_called()
-        event_publisher.publish_many.assert_not_called()
+        other_repo = SqlAlchemyProgramRepository(session, tenant_id="tenant-b")
+        other = ListProgramsHandler(other_repo).handle(
+            __import__(
+                "app.application.program.queries", fromlist=["ListProgramsQuery"]
+            ).ListProgramsQuery()
+        )
+        assert other.unwrap() == []

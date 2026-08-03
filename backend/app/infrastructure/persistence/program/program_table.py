@@ -1,67 +1,40 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
-    ForeignKey,
     Integer,
     MetaData,
-    Numeric,
     String,
     Table,
     UniqueConstraint,
 )
 
+# ADR-031 §4.2 — production-anchored core table (live `programs` shape
+# verified in BCMP-004 Discovery + additive version/tenant_id from migration
+# 6c3e8f2a91b4). FKs live in PG (migration ff5db1e83255); core table mirrors
+# shapes only (BCMP-002/003 precedent).
 metadata = MetaData()
 
 program_table = Table(
-    "program_aggregates",
+    "programs",
     metadata,
     Column("id", String(36), primary_key=True),
+    Column("school_id", String(36), nullable=False),
     Column("code", String(20), nullable=False),
-    Column("name", String(255), nullable=False),
-    Column("status", String(20), nullable=False, default="DRAFT"),
-    Column("version", Integer, nullable=False, default=1),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
-    UniqueConstraint("code", name="uq_program_ddd_code"),
-)
-
-level_table = Table(
-    "program_levels",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("program_id", String(36), ForeignKey("program_aggregates.id", ondelete="CASCADE"), nullable=False),
-    Column("sequence_number", Integer, nullable=False),
-    Column("code", String(10), nullable=True),
-    Column("name", String(255), nullable=False, default=""),
-    Column("book_package_id", String(36), ForeignKey("book_packages.id", ondelete="SET NULL"), nullable=True),
-    Column("assessment_plan_id", String(36), ForeignKey("assessment_plans.id", ondelete="SET NULL"), nullable=True),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
-    UniqueConstraint("program_id", "sequence_number", name="uq_program_level_sequence"),
-)
-
-book_package_table = Table(
-    "book_packages",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("name", String(255), nullable=False),
-    Column("description", String(255), nullable=False, default=""),
-    Column("price_amount", Numeric(12, 2), nullable=True),
-    Column("price_currency", String(3), nullable=False, default="DZD"),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
-)
-
-assessment_plan_table = Table(
-    "assessment_plans",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("name", String(255), nullable=False),
-    Column("description", String(255), nullable=False, default=""),
-    Column("created_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)),
-    Column("updated_at", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)),
+    Column("name", String(100), nullable=False),
+    Column("description", String(255), nullable=True),
+    Column("display_order", Integer, nullable=False),
+    Column("is_active", Boolean, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("created_by", String(36), nullable=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("updated_by", String(36), nullable=True),
+    # BCMP-004 additive (ADR-031 §7): tenant mirror + ConcurrencyToken.
+    Column("tenant_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+    UniqueConstraint(
+        "school_id", "code", name="uq_program_code_per_school"
+    ),
 )

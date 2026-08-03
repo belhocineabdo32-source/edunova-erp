@@ -5,8 +5,6 @@ from typing import ClassVar, Generic
 
 import pytest
 
-from app.domains.academic.entities.program import Program
-from app.domains.academic.repositories.program_repository import ProgramRepository
 from app.domains.admission.entities.admission_request import AdmissionRequest
 from app.domains.admission.repositories.admission_repository import AdmissionRepository
 from app.domains.assessment.entities.assessment import Assessment
@@ -29,9 +27,14 @@ from app.domains.finance.repositories.billing_account_repository import (
 from app.domains.finance.repositories.cash_session_repository import (
     CashSessionRepository,
 )
+from app.domains.program.entities.level import Level
+from app.domains.program.entities.program import Program
+from app.domains.program.identifiers import LevelId
+from app.domains.program.repositories.level_repository import LevelRepository
+from app.domains.program.repositories.program_repository import ProgramRepository
 from app.domains.scheduling.entities.schedule import Schedule
 from app.domains.scheduling.repositories.schedule_repository import ScheduleRepository
-from app.domains.shared.identifier import EnrollmentId
+from app.domains.shared.identifier import EnrollmentId, ProgramId
 from app.domains.shared.read_repository import IReadRepository
 from app.domains.teaching.entities.lesson import Lesson
 from app.domains.teaching.repositories.lesson_repository import LessonRepository
@@ -270,7 +273,6 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
-    ("program", ProgramRepository, Program, str),
     ("admission", AdmissionRepository, AdmissionRequest, str),
     ("assessment", AssessmentRepository, Assessment, str),
     ("attendance", AttendanceRepository, SessionAttendance, str),
@@ -279,6 +281,8 @@ REPOSITORY_CONTRACTS = [
     ("cash_session", CashSessionRepository, CashSession, str),
     ("schedule", ScheduleRepository, Schedule, str),
     ("lesson", LessonRepository, Lesson, str),
+    ("program", ProgramRepository, Program, ProgramId),
+    ("level", LevelRepository, Level, LevelId),
     ("workflow", WorkflowRepository, WorkflowDefinition, str),
     ("workflow_execution", WorkflowExecutionRepository, WorkflowExecution, str),
 ]

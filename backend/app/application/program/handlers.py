@@ -1,142 +1,210 @@
 from __future__ import annotations
 
-from decimal import Decimal
-from uuid import UUID
-
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
 from app.application.program.commands import (
-    ActivateProgramCommand,
-    AddLevelCommand,
-    ArchiveProgramCommand,
-    AssignAssessmentPlanCommand,
-    AssignBookPackageCommand,
+    CreateLevelCommand,
     CreateProgramCommand,
-    RemoveLevelCommand,
-    RestoreProgramCommand,
+    DeleteLevelCommand,
+    DeleteProgramCommand,
+    UpdateLevelCommand,
+    UpdateProgramCommand,
 )
 from app.application.program.dtos import LevelDTO, ProgramDTO
 from app.application.program.queries import (
+    GetLevelByIdQuery,
     GetProgramByIdQuery,
-    GetProgramLevelsQuery,
-    ListActiveProgramsQuery,
+    ListLevelsQuery,
     ListProgramsQuery,
 )
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
-from app.domains.academic.entities.assessment_plan import AssessmentPlan
-from app.domains.academic.entities.book_package import BookPackage
-from app.domains.academic.entities.level import Level
-from app.domains.academic.entities.program import Program
-from app.domains.academic.exceptions import InvalidLevelSequenceError
-from app.domains.academic.repositories import ProgramRepository
-from app.domains.academic.value_objects.book_price import BookPrice
-from app.domains.academic.value_objects.level_code import LevelCode
-from app.domains.academic.value_objects.program_code import ProgramCode
+from app.domains.program.entities.level import Level
+from app.domains.program.entities.program import Program
+from app.domains.program.exceptions import (
+    InvalidLevelConfigurationError,
+    InvalidProgramConfigurationError,
+)
+from app.domains.program.repositories import LevelRepository, ProgramRepository
 from app.domains.shared.result import Failure, Result
+from app.repositories.program_repository import (
+    ProgramRepository as LegacyProgramRepository,
+)
 
-
-def _program_to_dto(program: Program) -> ProgramDTO:
-    code_str = str(program.code) if program.code else ""
-    levels = [
-        LevelDTO(
-            id=str(level.id),
-            program_id=level.program_id,
-            sequence_number=level.sequence_number,
-            code=str(level.code) if level.code else None,
-            name=level.name,
-            book_package_name=level.book_package.name if level.book_package else None,
-            assessment_plan_name=level.assessment_plan.name if level.assessment_plan else None,
-        )
-        for level in program.levels
-    ]
-    return ProgramDTO(
-        id=program.id,
-        code=code_str,
-        name=program.name,
-        status=program.status,
-        levels=levels,
-    )
+# Legacy relationship-validation parity (ADR-031 §5 — create/update guards).
+# The legacy ProgramRepository is used read-only (same-tenant existence
+# checks); single-writer discipline retained until cut-over (ADR-031 §10).
 
 
 def _handle_domain_error(e: Exception) -> Failure:
-    if isinstance(e, InvalidLevelSequenceError):
-        return Failure(code="INVALID_STATE", message=str(e))
-    return Failure(code="DOMAIN_ERROR", message=str(e))
+    if isinstance(
+        e, (InvalidProgramConfigurationError, InvalidLevelConfigurationError)
+    ):
+        return Failure(code="VALIDATION", message=str(e))
+    return Failure(code="UNKNOWN", message=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Command Handlers
-# ---------------------------------------------------------------------------
+def _not_found(entity: str, entity_id: object) -> Failure:
+    return Failure(
+        code="NOT_FOUND", message=f"{entity} {entity_id} not found",
+    )
 
 
-class CreateProgramHandler(CommandHandler[CreateProgramCommand, Result[ProgramDTO, Failure]]):
+def _program_dto(program: Program) -> ProgramDTO:
+    return ProgramDTO(
+        id=str(program.id),
+        tenant_id=program.tenant_id,
+        code=program.code.value,
+        name=program.name,
+        description=program.description,
+        display_order=program.display_order,
+        is_active=program.is_active,
+        version=program.version,
+        created_at=program.created_at,
+        created_by=program.created_by,
+        updated_at=program.updated_at,
+        updated_by=program.updated_by,
+    )
+
+
+def _level_dto(level: Level) -> LevelDTO:
+    return LevelDTO(
+        id=str(level.id),
+        tenant_id=level.tenant_id,
+        program_id=level.program_id,
+        code=level.code.value,
+        name=level.name,
+        description=level.description,
+        display_order=level.display_order,
+        is_active=level.is_active,
+        version=level.version,
+        created_at=level.created_at,
+        created_by=level.created_by,
+        updated_at=level.updated_at,
+        updated_by=level.updated_by,
+    )
+
+
+class _ProgramReferenceValidator:
+    """Legacy-parity existence check (ADR-031 §5 Create/UpdateProgram) — the
+    duplicate-code check is per-tenant (uq_program_code_per_school)."""
+
+    def __init__(self, programs: ProgramRepository) -> None:
+        self._programs = programs
+
+    def code_taken(self, tenant_id: str, code: str, exclude_id: str | None) -> bool:
+        existing = self._programs.get_by_code(tenant_id, code)
+        return existing is not None and (exclude_id is None or existing.id != exclude_id)
+
+
+class _LevelReferenceValidator:
+    """Legacy LevelService parity (ADR-031 §4.3 invariant 3): the parent
+    program must exist in the same tenant."""
+
+    def __init__(self, programs: LegacyProgramRepository) -> None:
+        self._programs = programs
+
+    def validate(self, tenant_id: str, program_id: str) -> Failure | None:
+        program = self._programs.get_by_id(program_id)
+        if program is None or program.school_id != tenant_id:
+            return Failure(
+                code="VALIDATION",
+                message=f"Program {program_id} not found in tenant",
+            )
+        return None
+
+
+class CreateProgramHandler(
+    CommandHandler[CreateProgramCommand, Result[ProgramDTO, Failure]]
+):
     def __init__(
         self,
         repository: ProgramRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _ProgramReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
-    def handle(self, command: CreateProgramCommand) -> Result[ProgramDTO, Failure]:
-        try:
-            code = ProgramCode(value=command.code)
-        except ValueError as e:
-            return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        if self._repository.exists_by_code(code):
+    def handle(
+        self, command: CreateProgramCommand,
+    ) -> Result[ProgramDTO, Failure]:
+        if self._validator.code_taken(command.tenant_id, command.code, None):
             return Result.failure(
-                Failure(code="VALIDATION", message=f"Program code '{command.code}' already exists")
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Program code '{command.code}' already exists in tenant"
+                    ),
+                )
             )
-
         try:
             program = Program.create(
-                code=code,
+                tenant_id=command.tenant_id,
+                code=command.code,
                 name=command.name,
-                program_id=command.program_id,
+                description=command.description,
+                display_order=command.display_order,
+                is_active=command.is_active,
             )
         except ValueError as e:
             return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
         self._repository.add(program)
         self._uow.commit()
         self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
+        return Result.success(_program_dto(program))
 
 
-class ActivateProgramHandler(CommandHandler[ActivateProgramCommand, Result[ProgramDTO, Failure]]):
+class UpdateProgramHandler(
+    CommandHandler[UpdateProgramCommand, Result[ProgramDTO, Failure]]
+):
     def __init__(
         self,
         repository: ProgramRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _ProgramReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
-    def handle(self, command: ActivateProgramCommand) -> Result[ProgramDTO, Failure]:
+    def handle(
+        self, command: UpdateProgramCommand,
+    ) -> Result[ProgramDTO, Failure]:
         program = self._repository.get_by_id(command.program_id)
         if program is None:
+            return Result.failure(_not_found("Program", command.program_id))
+        changes = dict(command.changes)
+        if "code" in changes and self._validator.code_taken(
+            program.tenant_id, changes["code"], str(program.id)
+        ):
             return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Program code '{changes['code']}' already exists "
+                        "in tenant"
+                    ),
+                )
             )
-
         try:
-            program.activate()
-        except InvalidLevelSequenceError as e:
+            program.apply_update(changes)
+        except (InvalidProgramConfigurationError, ValueError) as e:
             return Result.failure(_handle_domain_error(e))
-
         self._repository.update(program)
         self._uow.commit()
         self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
+        return Result.success(_program_dto(program))
 
 
-class ArchiveProgramHandler(CommandHandler[ArchiveProgramCommand, Result[ProgramDTO, Failure]]):
+class DeleteProgramHandler(
+    CommandHandler[DeleteProgramCommand, Result[ProgramDTO, Failure]]
+):
     def __init__(
         self,
         repository: ProgramRepository,
@@ -147,174 +215,120 @@ class ArchiveProgramHandler(CommandHandler[ArchiveProgramCommand, Result[Program
         self._uow = uow
         self._event_publisher = event_publisher
 
-    def handle(self, command: ArchiveProgramCommand) -> Result[ProgramDTO, Failure]:
+    def handle(
+        self, command: DeleteProgramCommand,
+    ) -> Result[ProgramDTO, Failure]:
         program = self._repository.get_by_id(command.program_id)
         if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
-            )
-
-        try:
-            program.archive()
-        except InvalidLevelSequenceError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
+            return Result.failure(_not_found("Program", command.program_id))
+        program.mark_deleted()
+        self._repository.remove(program)  # reference guard -> ConflictError
         self._uow.commit()
         self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
+        return Result.success(_program_dto(program))
 
 
-class RestoreProgramHandler(CommandHandler[RestoreProgramCommand, Result[ProgramDTO, Failure]]):
+class CreateLevelHandler(
+    CommandHandler[CreateLevelCommand, Result[LevelDTO, Failure]]
+):
     def __init__(
         self,
-        repository: ProgramRepository,
+        repository: LevelRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _LevelReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
-    def handle(self, command: RestoreProgramCommand) -> Result[ProgramDTO, Failure]:
-        program = self._repository.get_by_id(command.program_id)
-        if program is None:
+    def handle(self, command: CreateLevelCommand) -> Result[LevelDTO, Failure]:
+        failure = self._validator.validate(command.tenant_id, command.program_id)
+        if failure is not None:
+            return Result.failure(failure)
+        if self._repository.exists_code(command.program_id, command.code):
             return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Level code '{command.code}' already exists in "
+                        "program"
+                    ),
+                )
             )
-
         try:
-            program.restore()
-        except InvalidLevelSequenceError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
-        self._uow.commit()
-        self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
-
-
-class AddLevelHandler(CommandHandler[AddLevelCommand, Result[ProgramDTO, Failure]]):
-    def __init__(
-        self,
-        repository: ProgramRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(self, command: AddLevelCommand) -> Result[ProgramDTO, Failure]:
-        program = self._repository.get_by_id(command.program_id)
-        if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
+            level = Level.create(
+                tenant_id=command.tenant_id,
+                program_id=command.program_id,
+                code=command.code,
+                name=command.name,
+                description=command.description,
+                display_order=command.display_order,
+                is_active=command.is_active,
             )
-
-        try:
-            level_code = LevelCode(value=command.code) if command.code else None
         except ValueError as e:
             return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        level = Level(
-            id=UUID(self._repository.next_id()),
-            sequence_number=command.sequence_number,
-            code=level_code,
-            name=command.name,
-        )
-
-        try:
-            program.add_level(level)
-        except InvalidLevelSequenceError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
+        self._repository.add(level)
         self._uow.commit()
-        self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
+        self._event_publisher.publish_many(level.pull_events())
+        return Result.success(_level_dto(level))
 
 
-class RemoveLevelHandler(CommandHandler[RemoveLevelCommand, Result[ProgramDTO, Failure]]):
-    def __init__(
-        self,
-        repository: ProgramRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(self, command: RemoveLevelCommand) -> Result[ProgramDTO, Failure]:
-        program = self._repository.get_by_id(command.program_id)
-        if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
-            )
-
-        try:
-            program.remove_level(command.level_id)
-        except InvalidLevelSequenceError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
-        self._uow.commit()
-        self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
-
-
-class AssignBookPackageHandler(
-    CommandHandler[AssignBookPackageCommand, Result[ProgramDTO, Failure]]
+class UpdateLevelHandler(
+    CommandHandler[UpdateLevelCommand, Result[LevelDTO, Failure]]
 ):
     def __init__(
         self,
-        repository: ProgramRepository,
+        repository: LevelRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _LevelReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
-    def handle(self, command: AssignBookPackageCommand) -> Result[ProgramDTO, Failure]:
-        program = self._repository.get_by_id(command.program_id)
-        if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
+    def handle(self, command: UpdateLevelCommand) -> Result[LevelDTO, Failure]:
+        level = self._repository.get_by_id(command.level_id)
+        if level is None:
+            return Result.failure(_not_found("Level", command.level_id))
+        changes = dict(command.changes)
+        next_program_id = changes.get("program_id", level.program_id)
+        if "program_id" in changes or "code" in changes:
+            failure = self._validator.validate(level.tenant_id, next_program_id)
+            if failure is not None:
+                return Result.failure(failure)
+            existing = self._repository.get_by_code(
+                next_program_id, changes.get("code", level.code.value)
             )
-
-        price: BookPrice | None = None
-        if command.price_amount is not None:
-            try:
-                price = BookPrice(amount=Decimal(str(command.price_amount)))
-            except ValueError as e:
-                return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        package = BookPackage(
-            id=UUID(self._repository.next_id()),
-            name=command.name,
-            description=command.description,
-            price=price,
-        )
-
+            if existing is not None and existing.id != level.id:
+                return Result.failure(
+                    Failure(
+                        code="CONFLICT",
+                        message=(
+                            f"Level code '{changes.get('code', level.code.value)}' "
+                            "already exists in program"
+                        ),
+                    )
+                )
         try:
-            program.assign_book_package_to_level(command.level_id, package)
-        except InvalidLevelSequenceError as e:
+            level.apply_update(changes)
+        except (InvalidLevelConfigurationError, ValueError) as e:
             return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
+        self._repository.update(level)
         self._uow.commit()
-        self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
+        self._event_publisher.publish_many(level.pull_events())
+        return Result.success(_level_dto(level))
 
 
-class AssignAssessmentPlanHandler(
-    CommandHandler[AssignAssessmentPlanCommand, Result[ProgramDTO, Failure]]
+class DeleteLevelHandler(
+    CommandHandler[DeleteLevelCommand, Result[LevelDTO, Failure]]
 ):
     def __init__(
         self,
-        repository: ProgramRepository,
+        repository: LevelRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
     ) -> None:
@@ -322,33 +336,15 @@ class AssignAssessmentPlanHandler(
         self._uow = uow
         self._event_publisher = event_publisher
 
-    def handle(self, command: AssignAssessmentPlanCommand) -> Result[ProgramDTO, Failure]:
-        program = self._repository.get_by_id(command.program_id)
-        if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {command.program_id} not found")
-            )
-
-        plan = AssessmentPlan(
-            id=UUID(self._repository.next_id()),
-            name=command.name,
-            description=command.description,
-        )
-
-        try:
-            program.assign_assessment_plan_to_level(command.level_id, plan)
-        except InvalidLevelSequenceError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(program)
+    def handle(self, command: DeleteLevelCommand) -> Result[LevelDTO, Failure]:
+        level = self._repository.get_by_id(command.level_id)
+        if level is None:
+            return Result.failure(_not_found("Level", command.level_id))
+        level.mark_deleted()
+        self._repository.remove(level)  # reference guard -> ConflictError
         self._uow.commit()
-        self._event_publisher.publish_many(program.pull_events())
-        return Result.success(_program_to_dto(program))
-
-
-# ---------------------------------------------------------------------------
-# Query Handlers
-# ---------------------------------------------------------------------------
+        self._event_publisher.publish_many(level.pull_events())
+        return Result.success(_level_dto(level))
 
 
 class GetProgramByIdHandler(
@@ -360,54 +356,42 @@ class GetProgramByIdHandler(
     def handle(self, query: GetProgramByIdQuery) -> Result[ProgramDTO, Failure]:
         program = self._repository.get_by_id(query.program_id)
         if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {query.program_id} not found")
-            )
-        return Result.success(_program_to_dto(program))
+            return Result.failure(_not_found("Program", query.program_id))
+        return Result.success(_program_dto(program))
 
 
-class ListProgramsHandler(QueryHandler[ListProgramsQuery, Result[list[ProgramDTO], Failure]]):
+class ListProgramsHandler(
+    QueryHandler[ListProgramsQuery, Result[list[ProgramDTO], Failure]]
+):
     def __init__(self, repository: ProgramRepository) -> None:
         self._repository = repository
 
-    def handle(self, query: ListProgramsQuery) -> Result[list[ProgramDTO], Failure]:
+    def handle(
+        self, query: ListProgramsQuery,
+    ) -> Result[list[ProgramDTO], Failure]:
         programs = self._repository.list_all()
-        return Result.success([_program_to_dto(p) for p in programs])
+        return Result.success([_program_dto(p) for p in programs])
 
 
-class ListActiveProgramsHandler(
-    QueryHandler[ListActiveProgramsQuery, Result[list[ProgramDTO], Failure]]
+class GetLevelByIdHandler(
+    QueryHandler[GetLevelByIdQuery, Result[LevelDTO, Failure]]
 ):
-    def __init__(self, repository: ProgramRepository) -> None:
+    def __init__(self, repository: LevelRepository) -> None:
         self._repository = repository
 
-    def handle(self, query: ListActiveProgramsQuery) -> Result[list[ProgramDTO], Failure]:
-        programs = self._repository.get_active()
-        return Result.success([_program_to_dto(p) for p in programs])
+    def handle(self, query: GetLevelByIdQuery) -> Result[LevelDTO, Failure]:
+        level = self._repository.get_by_id(query.level_id)
+        if level is None:
+            return Result.failure(_not_found("Level", query.level_id))
+        return Result.success(_level_dto(level))
 
 
-class GetProgramLevelsHandler(
-    QueryHandler[GetProgramLevelsQuery, Result[list[LevelDTO], Failure]]
+class ListLevelsHandler(
+    QueryHandler[ListLevelsQuery, Result[list[LevelDTO], Failure]]
 ):
-    def __init__(self, repository: ProgramRepository) -> None:
+    def __init__(self, repository: LevelRepository) -> None:
         self._repository = repository
 
-    def handle(self, query: GetProgramLevelsQuery) -> Result[list[LevelDTO], Failure]:
-        program = self._repository.get_by_id(query.program_id)
-        if program is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Program {query.program_id} not found")
-            )
-        levels = [
-            LevelDTO(
-                id=str(level.id),
-                program_id=level.program_id,
-                sequence_number=level.sequence_number,
-                code=str(level.code) if level.code else None,
-                name=level.name,
-                book_package_name=level.book_package.name if level.book_package else None,
-                assessment_plan_name=level.assessment_plan.name if level.assessment_plan else None,
-            )
-            for level in program.levels
-        ]
-        return Result.success(levels)
+    def handle(self, query: ListLevelsQuery) -> Result[list[LevelDTO], Failure]:
+        levels = self._repository.list_all()
+        return Result.success([_level_dto(l) for l in levels])

@@ -2,6 +2,18 @@
 
 ---
 
+## [10.38.0] — 2026-08-03
+
+### BCMP-004 — Program Domain Modernization: IMPLEMENTED (ADR-031, all 6 phases)
+- **Phase 1 — Island retired.** `app/domains/academic/` + `app/application/program/` + `app/infrastructure/persistence/program/` removed (zero-consumer audits); `app/application/__init__.py` program-export block stripped; 101 island tests + 4 read_repository contract entries + 29 framework files retired; retirement baseline **2,289** verified (2,423 − 101 − 4 − 29 — exact ADR-031 arithmetic).
+- **Phase 2 — Additive migration `6c3e8f2a91b4` (`bcmp004_program_modernization`).** Adds `version` + `tenant_id` (backfilled from `school_id`) + `ix_programs_tenant_id`/`ix_levels_tenant_id`; downgrade drops exactly those. Applied to dev PG (0 backfill mismatches, rows preserved, single head); sqlite roundtrip 13→11→13 / 14→12→14.
+- **Phase 3 — Domain `app/domains/program/` (21 files).** Program + Level aggregates 1:1 with live tables; **boolean `is_active` only — NO status enum, no transitions**; ProgramCode/LevelCode ≤20; `apply_update` whitelist + version guard; **6 events v1** (Program/Level × Created/Updated/Deleted) all with tenant_id (+program_id on Level); `LevelId` local, `ProgramId` from Shared Kernel (zero SK changes).
+- **Phase 4 — Infrastructure `app/infrastructure/persistence/program/`.** Production-shaped tables (13/14 cols, production constraint names); zero-translation mappers restoring BOTH `_version` and `_base_version`; tenant-scoped, commit-free, version-guarded repos; **delete guards → ConflictError → 409** (R-3: Program refs levels/enrollments/groups; Level refs enrollments/groups). Legacy `app/models/program.py` + `app/models/level.py` **retained additively** (+tenant_id/+version — group precedent).
+- **Phase 5 — Application `app/application/program/`.** 6 commands + 4 queries + 10 handlers; `_ProgramReferenceValidator` (per-tenant code uniqueness), `_LevelReferenceValidator` (parent program same-tenant — legacy `LevelService` parity, read-only); post-commit events.
+- **Phase 6 — API cut-over (`programs.py`/`levels.py`).** 10 legacy endpoints re-routed to DDD handlers — URLs, schemas (no version exposed), `programs.*`/`levels.*` permissions, error contracts **unchanged**; 403 cross-tenant ownership probes; **OpenAPI stays 61 paths**; legacy `ProgramService`/`LevelService` retained additively (zero API consumers — ADR-031 §10).
+- **Quality gates: 2,438 passed / 0 failed** (G5: 2,289 + 21 framework + 128 new tests = 2,438 — **N=128 ≥ 88 ✓**); ruff clean; mypy clean (653 files); compileall; alembic single head; OpenAPI 61; live-PG smoke (columns, backfill 0, zero-translation, version guard, delete guard, cleanup verified).
+- Report: `verification/BCMP-004_IMPLEMENTATION_REPORT.md`. **Next: BCMP-004R independent certification review (READ-ONLY).**
+
 ## [10.37.0] — 2026-08-02
 
 ### BCMP-004 Discovery — Program Business Context (READ-ONLY, STOP GATE HIT)

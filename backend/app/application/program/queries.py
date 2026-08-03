@@ -1,21 +1,25 @@
-from __future__ import annotations
+from dataclasses import dataclass
 
 from app.application.query import Query
+from app.domains.program.identifiers import LevelId
+from app.domains.shared.identifier import ProgramId
 
 
+@dataclass(frozen=True)
 class GetProgramByIdQuery(Query):
-    def __init__(self, program_id: str) -> None:
-        self.program_id = program_id
+    program_id: ProgramId
 
 
+@dataclass(frozen=True)
 class ListProgramsQuery(Query):
     pass
 
 
-class ListActiveProgramsQuery(Query):
+@dataclass(frozen=True)
+class GetLevelByIdQuery(Query):
+    level_id: LevelId
+
+
+@dataclass(frozen=True)
+class ListLevelsQuery(Query):
     pass
-
-
-class GetProgramLevelsQuery(Query):
-    def __init__(self, program_id: str) -> None:
-        self.program_id = program_id

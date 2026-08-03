@@ -133,34 +133,6 @@ from app.application.enrollment import (
     WithdrawEnrollmentHandler,
 )
 from app.application.event_publisher import EventPublisher
-from app.application.program import (
-    ActivateProgramCommand,
-    ActivateProgramHandler,
-    AddLevelCommand,
-    AddLevelHandler,
-    ArchiveProgramCommand,
-    ArchiveProgramHandler,
-    AssignAssessmentPlanCommand,
-    AssignAssessmentPlanHandler,
-    AssignBookPackageCommand,
-    AssignBookPackageHandler,
-    CreateProgramCommand,
-    CreateProgramHandler,
-    GetProgramByIdHandler,
-    GetProgramByIdQuery,
-    GetProgramLevelsHandler,
-    GetProgramLevelsQuery,
-    LevelDTO,
-    ListActiveProgramsHandler,
-    ListActiveProgramsQuery,
-    ListProgramsHandler,
-    ListProgramsQuery,
-    ProgramDTO,
-    RemoveLevelCommand,
-    RemoveLevelHandler,
-    RestoreProgramCommand,
-    RestoreProgramHandler,
-)
 from app.application.query import Query, QueryHandler
 from app.application.service import ApplicationService
 from app.application.teaching import (

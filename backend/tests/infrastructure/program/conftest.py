@@ -1,28 +1,48 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.infrastructure.persistence.program.level_repository import (
+    SqlAlchemyLevelRepository,
+)
 from app.infrastructure.persistence.program.program_repository import (
     SqlAlchemyProgramRepository,
 )
-from app.infrastructure.persistence.program.program_table import metadata
-from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 
 
-# Override the root conftest's autouse session-scoped fixture (which requires PostgreSQL)
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def setup_database():
     yield
 
 
 @pytest.fixture
 def engine():
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    metadata.create_all(engine)
+    engine = create_engine("sqlite:///:memory:")
+    # Reference tables consumed by the delete guard (ADR-031 R-3). Only the
+    # minimal column sets needed for the guard's COUNT(*) queries.
+    # ``enrollments``/``groups`` reference programs and levels; ``levels``
+    # references programs via ``program_id`` (production columns).
+    with engine.begin() as conn:
+        for table in ("enrollments", "groups"):
+            conn.execute(
+                text(
+                    f"CREATE TABLE {table} "
+                    "(id VARCHAR(36) PRIMARY KEY, "
+                    "program_id VARCHAR(36), level_id VARCHAR(36))"
+                )
+            )
+    from app.infrastructure.persistence.program.level_table import level_table
+    from app.infrastructure.persistence.program.program_table import (
+        program_table,
+    )
+
+    program_table.create(engine)
+    level_table.create(engine)
     yield engine
-    metadata.drop_all(engine)
+    program_table.drop(engine)
+    level_table.drop(engine)
 
 
 @pytest.fixture
@@ -35,10 +55,10 @@ def session(engine):
 
 
 @pytest.fixture
-def repo(session):
-    return SqlAlchemyProgramRepository(session)
+def program_repo(session):
+    return SqlAlchemyProgramRepository(session, tenant_id="school-1")
 
 
 @pytest.fixture
-def uow(session):
-    return SessionUnitOfWork(session)
+def level_repo(session):
+    return SqlAlchemyLevelRepository(session, tenant_id="school-1")

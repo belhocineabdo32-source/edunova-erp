@@ -30,6 +30,16 @@ class Level(Base):
         index=True,
     )
 
+    # BCMP-004 additive columns (ADR-031 §7): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+        index=True,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
     program_id: Mapped[str] = mapped_column(
         ForeignKey("programs.id"),
         nullable=False,

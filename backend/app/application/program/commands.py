@@ -1,85 +1,49 @@
-from __future__ import annotations
-
-from decimal import Decimal
+from dataclasses import dataclass
+from typing import Any
 
 from app.application.command import Command
+from app.domains.program.identifiers import LevelId
+from app.domains.shared.identifier import ProgramId
 
 
+@dataclass(frozen=True)
 class CreateProgramCommand(Command):
-    def __init__(self, code: str, name: str, program_id: str | None = None) -> None:
-        super().__init__()
-        self.code = code
-        self.name = name
-        self.program_id = program_id
+    tenant_id: str
+    code: str
+    name: str
+    description: str | None = None
+    display_order: int = 1
+    is_active: bool = True
 
 
-class ActivateProgramCommand(Command):
-    def __init__(self, program_id: str) -> None:
-        super().__init__()
-        self.program_id = program_id
+@dataclass(frozen=True)
+class UpdateProgramCommand(Command):
+    program_id: ProgramId
+    changes: dict[str, Any]
 
 
-class ArchiveProgramCommand(Command):
-    def __init__(self, program_id: str) -> None:
-        super().__init__()
-        self.program_id = program_id
+@dataclass(frozen=True)
+class DeleteProgramCommand(Command):
+    program_id: ProgramId
 
 
-class RestoreProgramCommand(Command):
-    def __init__(self, program_id: str) -> None:
-        super().__init__()
-        self.program_id = program_id
+@dataclass(frozen=True)
+class CreateLevelCommand(Command):
+    tenant_id: str
+    program_id: str
+    code: str
+    name: str
+    description: str | None = None
+    display_order: int = 1
+    is_active: bool = True
 
 
-class AddLevelCommand(Command):
-    def __init__(
-        self,
-        program_id: str,
-        sequence_number: int,
-        code: str | None = None,
-        name: str = "",
-    ) -> None:
-        super().__init__()
-        self.program_id = program_id
-        self.sequence_number = sequence_number
-        self.code = code
-        self.name = name
+@dataclass(frozen=True)
+class UpdateLevelCommand(Command):
+    level_id: LevelId
+    changes: dict[str, Any]
 
 
-class RemoveLevelCommand(Command):
-    def __init__(self, program_id: str, level_id: str) -> None:
-        super().__init__()
-        self.program_id = program_id
-        self.level_id = level_id
-
-
-class AssignBookPackageCommand(Command):
-    def __init__(
-        self,
-        program_id: str,
-        level_id: str,
-        name: str,
-        description: str = "",
-        price_amount: Decimal | None = None,
-    ) -> None:
-        super().__init__()
-        self.program_id = program_id
-        self.level_id = level_id
-        self.name = name
-        self.description = description
-        self.price_amount = price_amount
-
-
-class AssignAssessmentPlanCommand(Command):
-    def __init__(
-        self,
-        program_id: str,
-        level_id: str,
-        name: str,
-        description: str = "",
-    ) -> None:
-        super().__init__()
-        self.program_id = program_id
-        self.level_id = level_id
-        self.name = name
-        self.description = description
+@dataclass(frozen=True)
+class DeleteLevelCommand(Command):
+    level_id: LevelId

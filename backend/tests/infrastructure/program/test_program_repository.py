@@ -1,253 +1,368 @@
+"""BCMP-004 (Program BC) — persistence tests for SqlAlchemyProgramRepository
+and SqlAlchemyLevelRepository (ADR-031 §4/§5/§7).
+
+Covers: tenant scoping (reads, lists, unscoped-write refusal), optimistic
+locking (ConflictError on stale version), the R-3 delete guards (referenced
+programs/levels → ConflictError), mapper roundtrip (version + base_version
+restore), per-tenant program-code uniqueness and per-program level-code
+uniqueness.
+"""
+
 from __future__ import annotations
 
-from decimal import Decimal
-from uuid import UUID, uuid4
-
 import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from app.domains.academic.entities.assessment_plan import AssessmentPlan
-from app.domains.academic.entities.book_package import BookPackage
-from app.domains.academic.entities.level import Level
-from app.domains.academic.entities.program import Program
-from app.domains.academic.value_objects.book_price import BookPrice
-from app.domains.academic.value_objects.level_code import LevelCode
-from app.domains.academic.value_objects.program_code import ProgramCode
-from app.domains.academic.value_objects.program_status import ProgramStatus
+from app.domains.program.entities.level import Level
+from app.domains.program.entities.program import Program
+from app.domains.program.identifiers import LevelId
 from app.domains.shared.exceptions import ConflictError
+from app.domains.shared.identifier import ProgramId
+from app.infrastructure.persistence.program.level_repository import (
+    SqlAlchemyLevelRepository,
+)
 from app.infrastructure.persistence.program.program_repository import (
     SqlAlchemyProgramRepository,
 )
 
 
-def _create_program(
-    code: str = "ENG",
-    name: str = "English",
-) -> Program:
-    return Program.create(
-        code=ProgramCode(value=code),
-        name=name,
-    )
+def _program(**kw) -> Program:
+    defaults = dict(tenant_id="school-1", code="P-1", name="Alpha")
+    defaults.update(kw)
+    return Program.create(**defaults)
 
 
-def _create_program_with_level(
-    code: str = "ENG",
-    name: str = "English",
-) -> Program:
-    program = _create_program(code, name)
-    level = Level(
-        id=uuid4(),
-        sequence_number=1,
-        name="Beginner",
-        code=LevelCode(value="L1"),
-    )
-    program.add_level(level)
-    return program
+def _level(**kw) -> Level:
+    defaults = dict(tenant_id="school-1", program_id="prog-1", code="L-1", name="One")
+    defaults.update(kw)
+    return Level.create(**defaults)
 
 
-class TestSqlAlchemyProgramRepository:
-    def test_add_and_get_by_id(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program("ENG", "English")
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
+class TestProgramRepository:
+    def test_add_and_get_by_id(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
         assert loaded is not None
-        assert str(loaded.code) == "ENG"
-        assert loaded.name == "English"
-        assert loaded.status == ProgramStatus.DRAFT
+        assert loaded.code.value == "P-1"
+        assert loaded.tenant_id == "school-1"
+        assert loaded.is_active is True
+
+    def test_mapper_restores_version_and_base_version(
+        self, session, program_repo,
+    ) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
         assert loaded.version == 1
+        assert loaded._base_version == 1  # both restored (P4)
 
-    def test_get_by_id_returns_none_when_not_found(
-        self, repo: SqlAlchemyProgramRepository
-    ):
-        loaded = repo.get_by_id("nonexistent")
-        assert loaded is None
+    def test_get_by_id_returns_none_when_not_found(self, program_repo) -> None:
+        assert program_repo.get_by_id(ProgramId("nope")) is None
 
-    def test_get_by_code(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program("FR", "French")
-        repo.add(program)
-        session.flush()
+    def test_exists_by_id(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        assert program_repo.exists_by_id(p.id) is True
+        assert program_repo.exists_by_id(ProgramId("nope")) is False
 
-        loaded = repo.get_by_code(ProgramCode(value="FR"))
-        assert loaded is not None
-        assert loaded.name == "French"
+    def test_list_by_tenant_orders_by_name(self, session, program_repo) -> None:
+        program_repo.add(_program(code="P-2", name="Zulu"))
+        program_repo.add(_program(code="P-1", name="Alpha"))
+        session.commit()
+        names = [p.name for p in program_repo.list_by_tenant("school-1")]
+        assert names == ["Alpha", "Zulu"]
 
-    def test_get_by_code_returns_none_when_not_found(
-        self, repo: SqlAlchemyProgramRepository
-    ):
-        loaded = repo.get_by_code(ProgramCode(value="NONEXISTENT"))
-        assert loaded is None
+    def test_get_by_code_is_tenant_scoped(self, session, program_repo) -> None:
+        program_repo.add(_program(code="P-1"))
+        session.commit()
+        assert program_repo.get_by_code("school-1", "P-1") is not None
+        assert program_repo.get_by_code("school-2", "P-1") is None
 
-    def test_exists_by_code_returns_true(
-        self, repo: SqlAlchemyProgramRepository, session
-    ):
-        program = _create_program("ENG")
-        repo.add(program)
-        session.flush()
-        assert repo.exists_by_code(ProgramCode(value="ENG")) is True
+    def test_exists_code(self, session, program_repo) -> None:
+        program_repo.add(_program(code="P-1"))
+        session.commit()
+        assert program_repo.exists_code("school-1", "P-1") is True
+        assert program_repo.exists_code("school-1", "P-2") is False
 
-    def test_exists_by_code_returns_false(
-        self, repo: SqlAlchemyProgramRepository
-    ):
-        assert repo.exists_by_code(ProgramCode(value="NONEXISTENT")) is False
+    def test_cross_tenant_read_is_invisible(self, engine, session) -> None:
+        program_repo = SqlAlchemyProgramRepository(session, tenant_id="school-1")
+        program_repo.add(_program(code="P-1"))
+        session.commit()
+        other = SqlAlchemyProgramRepository(session, tenant_id="school-2")
+        assert other.get_by_id(ProgramId(str(_program().id))) is None
+        assert other.list_all() == []
 
-    def test_exists_by_id(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program("ENG")
-        repo.add(program)
-        session.flush()
+    def test_add_requires_tenant(self, engine, session) -> None:
+        repo = SqlAlchemyProgramRepository(session)
+        with pytest.raises(ValueError):
+            repo.add(_program())
 
-        assert repo.exists_by_id(program.id) is True
-        assert repo.exists_by_id("not-found") is False
+    def test_update_requires_tenant(self, engine, session) -> None:
+        repo = SqlAlchemyProgramRepository(session)
+        with pytest.raises(ValueError):
+            repo.update(_program())
 
-    def test_update_scalar_fields(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program_with_level("ENG", "English")
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
-        assert loaded is not None
-        loaded.activate()
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(program.id)
-        assert reloaded is not None
-        assert reloaded.status == ProgramStatus.ACTIVE
-        assert reloaded.version == 3  # 1(create) + 1(add_level) + 1(activate)
-
-    def test_add_with_levels(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program_with_level("ENG", "English")
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
-        assert loaded is not None
-        assert len(loaded.levels) == 1
-        assert loaded.levels[0].sequence_number == 1
-        assert loaded.levels[0].name == "Beginner"
-
-    def test_update_with_levels(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program_with_level("ENG", "English")
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
-        assert loaded is not None
-        assert len(loaded.levels) == 1
-
-        new_level = Level(id=uuid4(), sequence_number=2, name="Intermediate")
-        loaded.add_level(new_level)
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(program.id)
-        assert reloaded is not None
-        assert len(reloaded.levels) == 2
-
-    def test_add_with_book_package(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program_with_level("ENG", "English")
-        program.activate()
-        level = program.levels[0]
-        package = BookPackage(
-            id=uuid4(),
-            name="Book Set 1",
-            description="Beginner books",
-            price=BookPrice(amount=Decimal(500)),
-        )
-        program.assign_book_package_to_level(str(level.id), package)
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
-        assert loaded is not None
-        assert len(loaded.levels) == 1
-        assert loaded.levels[0].book_package is not None
-        assert loaded.levels[0].book_package.name == "Book Set 1"
-        assert loaded.levels[0].book_package.price is not None
-        assert float(loaded.levels[0].book_package.price.amount) == 500
-
-    def test_add_with_assessment_plan(
-        self, repo: SqlAlchemyProgramRepository, session
-    ):
-        program = _create_program_with_level("ENG", "English")
-        program.activate()
-        level = program.levels[0]
-        plan = AssessmentPlan(id=uuid4(), name="Final Exam", description="End of year")
-        program.assign_assessment_plan_to_level(str(level.id), plan)
-        repo.add(program)
-        session.flush()
-
-        loaded = repo.get_by_id(program.id)
-        assert loaded is not None
-        assert len(loaded.levels) == 1
-        assert loaded.levels[0].assessment_plan is not None
-        assert loaded.levels[0].assessment_plan.name == "Final Exam"
-
-    def test_optimistic_locking_conflict(
-        self, repo: SqlAlchemyProgramRepository, session
-    ):
-        program = _create_program_with_level("ENG", "English")
-        repo.add(program)
-        session.flush()
-
-        session.expire_all()
-
-        obj1 = repo.get_by_id(program.id)
-        obj2 = repo.get_by_id(program.id)
-        assert obj1 is not None
-        assert obj2 is not None
-
-        obj1.activate()
-        repo.update(obj1)
-        session.flush()
-
-        obj2.activate()
+    def test_update_conflict_on_stale_version(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        other = SqlAlchemyProgramRepository(session, tenant_id="school-1")
+        # both readers observe version 1 BEFORE any write
+        p1 = program_repo.get_by_id(p.id)
+        stale = other.get_by_id(p.id)
+        assert p1 is not None and stale is not None
+        p1.apply_update({"name": "First"})
+        program_repo.update(p1)
+        session.commit()
+        stale.apply_update({"name": "Stale"})
         with pytest.raises(ConflictError):
-            repo.update(obj2)
+            other.update(stale)
+        session.rollback()
 
-    def test_list_all(self, repo: SqlAlchemyProgramRepository, session):
-        repo.add(_create_program("ENG", "English"))
-        repo.add(_create_program("FR", "French"))
-        session.flush()
+    def test_update_advances_base_version(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
+        loaded.apply_update({"name": "Beta"})
+        program_repo.update(loaded)
+        session.commit()
+        again = program_repo.get_by_id(p.id)
+        assert again is not None
+        assert again.version == 2
+        assert again._base_version == 2
 
-        programs = repo.list_all()
-        assert len(programs) == 2
-        codes = {str(p.code) for p in programs}
-        assert codes == {"ENG", "FR"}
+    def test_update_is_tenant_scoped(self, engine, session) -> None:
+        repo_a = SqlAlchemyProgramRepository(session, tenant_id="school-1")
+        p = _program()
+        repo_a.add(p)
+        session.commit()
+        repo_b = SqlAlchemyProgramRepository(session, tenant_id="school-2")
+        loaded = repo_b.get_by_id(p.id)
+        assert loaded is None
 
-    def test_list_all_returns_empty(
-        self, repo: SqlAlchemyProgramRepository
-    ):
-        programs = repo.list_all()
-        assert programs == []
+    def test_remove_unreferenced_program(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
+        program_repo.remove(loaded)
+        session.commit()
+        assert program_repo.get_by_id(p.id) is None
 
-    def test_get_active(self, repo: SqlAlchemyProgramRepository, session):
-        p1 = _create_program_with_level("ENG", "English")
-        p1.activate()
-        p2 = _create_program_with_level("FR", "French")
-        repo.add(p1)
-        repo.add(p2)
-        session.flush()
+    def test_remove_requires_tenant(self, engine, session) -> None:
+        repo = SqlAlchemyProgramRepository(session)
+        with pytest.raises(ValueError):
+            repo.remove(_program())
 
-        active = repo.get_active()
-        assert len(active) == 1
-        assert str(active[0].code) == "ENG"
+    def test_delete_guard_referenced_by_level(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        session.execute(
+            text(
+                "INSERT INTO levels (id, school_id, program_id, code, name, "
+                "display_order, is_active, created_at, updated_at, tenant_id, "
+                "version) VALUES ('lvl-1', 'school-1', :pid, 'X', 'X', 1, 1, "
+                "'2026-01-01 00:00:00', '2026-01-01 00:00:00', 'school-1', 1)"
+            ),
+            {"pid": str(p.id)},
+        )
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
+        loaded.mark_deleted()
+        with pytest.raises(ConflictError):
+            program_repo.remove(loaded)
+        session.rollback()
 
-    def test_remove(self, repo: SqlAlchemyProgramRepository, session):
-        program = _create_program("ENG", "English")
-        repo.add(program)
-        session.flush()
+    def test_delete_guard_referenced_by_enrollment(
+        self, session, program_repo,
+    ) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        session.execute(
+            text(
+                "INSERT INTO enrollments (id, program_id) VALUES ('e-1', :pid)"
+            ),
+            {"pid": str(p.id)},
+        )
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
+        loaded.mark_deleted()
+        with pytest.raises(ConflictError):
+            program_repo.remove(loaded)
+        session.rollback()
 
-        repo.remove(program)
-        session.flush()
+    def test_delete_guard_referenced_by_group(self, session, program_repo) -> None:
+        p = _program()
+        program_repo.add(p)
+        session.commit()
+        session.execute(
+            text(
+                "INSERT INTO groups (id, program_id) VALUES ('g-1', :pid)"
+            ),
+            {"pid": str(p.id)},
+        )
+        session.commit()
+        loaded = program_repo.get_by_id(p.id)
+        assert loaded is not None
+        loaded.mark_deleted()
+        with pytest.raises(ConflictError):
+            program_repo.remove(loaded)
+        session.rollback()
 
-        assert repo.get_by_id(program.id) is None
 
-    def test_next_id_returns_uuid_string(
-        self, repo: SqlAlchemyProgramRepository
-    ):
-        id1 = repo.next_id()
-        id2 = repo.next_id()
-        assert id1 != id2
-        UUID(id1)
-        UUID(id2)
+class TestLevelRepository:
+    def test_add_and_get_by_id(self, session, level_repo) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        assert loaded.code.value == "L-1"
+        assert loaded.program_id == "prog-1"
+        assert loaded.tenant_id == "school-1"
+
+    def test_mapper_restores_version_and_base_version(
+        self, session, level_repo,
+    ) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        assert loaded.version == 1
+        assert loaded._base_version == 1
+
+    def test_list_by_program_filters_and_orders(
+        self, session, level_repo,
+    ) -> None:
+        level_repo.add(_level(code="L-2", display_order=2, name="Two"))
+        level_repo.add(_level(code="L-1", display_order=1, name="One"))
+        level_repo.add(_level(code="L-3", program_id="prog-2", display_order=1, name="Other"))
+        session.commit()
+        rows = level_repo.list_by_program("school-1", "prog-1")
+        assert [l.code.value for l in rows] == ["L-1", "L-2"]
+
+    def test_get_by_code_is_program_scoped(self, session, level_repo) -> None:
+        level_repo.add(_level(code="L-1", program_id="prog-1"))
+        session.commit()
+        assert level_repo.get_by_code("prog-1", "L-1") is not None
+        assert level_repo.get_by_code("prog-2", "L-1") is None
+
+    def test_get_by_code_is_tenant_scoped(self, engine, session) -> None:
+        repo_a = SqlAlchemyLevelRepository(session, tenant_id="school-1")
+        repo_a.add(_level(code="L-1", program_id="prog-1"))
+        session.commit()
+        repo_b = SqlAlchemyLevelRepository(session, tenant_id="school-2")
+        assert repo_b.get_by_code("prog-1", "L-1") is None
+
+    def test_exists_code(self, session, level_repo) -> None:
+        level_repo.add(_level(code="L-1"))
+        session.commit()
+        assert level_repo.exists_code("prog-1", "L-1") is True
+        assert level_repo.exists_code("prog-1", "L-2") is False
+
+    def test_update_conflict_on_stale_version(self, session, level_repo) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        other = SqlAlchemyLevelRepository(session, tenant_id="school-1")
+        # both readers observe version 1 BEFORE any write
+        l1 = level_repo.get_by_id(lvl.id)
+        stale = other.get_by_id(lvl.id)
+        assert l1 is not None and stale is not None
+        l1.apply_update({"name": "First"})
+        level_repo.update(l1)
+        session.commit()
+        stale.apply_update({"name": "Stale"})
+        with pytest.raises(ConflictError):
+            other.update(stale)
+        session.rollback()
+
+    def test_update_advances_base_version(self, session, level_repo) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        loaded.apply_update({"name": "Beta"})
+        level_repo.update(loaded)
+        session.commit()
+        again = level_repo.get_by_id(lvl.id)
+        assert again is not None
+        assert again.version == 2
+        assert again._base_version == 2
+
+    def test_add_requires_tenant(self, engine, session) -> None:
+        repo = SqlAlchemyLevelRepository(session)
+        with pytest.raises(ValueError):
+            repo.add(_level())
+
+    def test_remove_unreferenced_level(self, session, level_repo) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        level_repo.remove(loaded)
+        session.commit()
+        assert level_repo.get_by_id(lvl.id) is None
+
+    def test_delete_guard_referenced_by_enrollment(
+        self, session, level_repo,
+    ) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        session.execute(
+            text(
+                "INSERT INTO enrollments (id, level_id) VALUES ('e-1', :lid)"
+            ),
+            {"lid": str(lvl.id)},
+        )
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        loaded.mark_deleted()
+        with pytest.raises(ConflictError):
+            level_repo.remove(loaded)
+        session.rollback()
+
+    def test_delete_guard_referenced_by_group(self, session, level_repo) -> None:
+        lvl = _level()
+        level_repo.add(lvl)
+        session.commit()
+        session.execute(
+            text(
+                "INSERT INTO groups (id, level_id) VALUES ('g-1', :lid)"
+            ),
+            {"lid": str(lvl.id)},
+        )
+        session.commit()
+        loaded = level_repo.get_by_id(lvl.id)
+        assert loaded is not None
+        loaded.mark_deleted()
+        with pytest.raises(ConflictError):
+            level_repo.remove(loaded)
+        session.rollback()
+
+    def test_cross_tenant_level_invisible(self, engine, session) -> None:
+        repo_a = SqlAlchemyLevelRepository(session, tenant_id="school-1")
+        lvl = _level()
+        repo_a.add(lvl)
+        session.commit()
+        repo_b = SqlAlchemyLevelRepository(session, tenant_id="school-2")
+        assert repo_b.get_by_id(lvl.id) is None
+        assert repo_b.list_all() == []

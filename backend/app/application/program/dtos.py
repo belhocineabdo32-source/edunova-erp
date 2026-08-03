@@ -1,43 +1,35 @@
-from __future__ import annotations
-
-from dataclasses import dataclass, field
-
-
-@dataclass(frozen=True)
-class LevelDTO:
-    id: str
-    program_id: str
-    sequence_number: int
-    code: str | None
-    name: str
-    book_package_name: str | None
-    assessment_plan_name: str | None
+from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass(frozen=True)
 class ProgramDTO:
     id: str
+    tenant_id: str
     code: str
     name: str
-    status: str
-    levels: list[LevelDTO] = field(default_factory=list)
+    description: str | None
+    display_order: int
+    is_active: bool
+    version: int
+    created_at: datetime | None = None
+    created_by: str | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
 
 
-def _build_level_dto(
-    level_id: str,
-    program_id: str,
-    sequence_number: int,
-    code: str | None,
-    name: str,
-    book_package_name: str | None = None,
-    assessment_plan_name: str | None = None,
-) -> LevelDTO:
-    return LevelDTO(
-        id=level_id,
-        program_id=program_id,
-        sequence_number=sequence_number,
-        code=code,
-        name=name,
-        book_package_name=book_package_name,
-        assessment_plan_name=assessment_plan_name,
-    )
+@dataclass(frozen=True)
+class LevelDTO:
+    id: str
+    tenant_id: str
+    program_id: str
+    code: str
+    name: str
+    description: str | None
+    display_order: int
+    is_active: bool
+    version: int
+    created_at: datetime | None = None
+    created_by: str | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
