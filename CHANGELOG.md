@@ -2,6 +2,36 @@
 
 ---
 
+## [10.37.0] — 2026-08-02
+
+### BCMP-004 Discovery — Program Business Context (READ-ONLY, STOP GATE HIT)
+- **STOP GATE HIT — CRITICAL R-1/R-2.** Production `programs` (11 cols) + `levels` (12 cols) verified live: created in initial migration `ff5db1e83255`, never touched since; NO version, NO tenant_id, NO status enum (state = boolean `is_active`); uniqueness per-school (`uq_program_code_per_school`) / per-program (`uq_level_code_per_program`).
+- **Full DDD island confirmed:** `app/domains/academic/` (29 files) + `app/application/program/` (8 commands/3 queries) + `app/infrastructure/persistence/program/` target 4 tables (`program_aggregates`/`program_levels`/`book_packages`/`assessment_plans`) **absent from live PG**; zero tenant at any layer (all 7 events lack tenant_id — ADR-029 §7.3 violation); fabricated DRAFT/ACTIVE/ARCHIVED lifecycle + activate/archive/restore commands; `sequence_number` vs `display_order`; global `uq_program_ddd_code` vs per-school uniqueness. Island 100% unwired (main.py mounts legacy routers only).
+- **Legacy anchor healthy** except R-3: unguarded `delete_program`/`delete_level` → FK IntegrityError → 500 (enrollments/groups reference program_id/level_id).
+- **101 island tests** (47 domain + 36 app + 18 infra) assert fiction on sqlite-only substrate; `test_read_repository.py` still contracts island Program (−4).
+- Report: `verification/BCMP-004_DISCOVERY_REPORT.md` (7 matrices, D1/D2/D3, 7 audits, Risk Register R-1…R-8).
+
+### ADR-031 — Program Domain Modernization (APPROVED — FROZEN)
+- **Retirement:** `app/domains/academic/` + `app/application/program/` + `app/infrastructure/persistence/program/` + 101 island tests + 4 read_repository contract entries + 29 framework files; legacy services/repos/models/routers/seed permissions KEPT (single-writer until cut-over).
+- **Production-aligned catalogs:** `Program` aggregate (1:1 `programs`: code/name/description/display_order/is_active/audit + additive version/tenant_id; per-tenant code uniqueness) + `Level` aggregate (1:1 `levels`: program_id FK identity, NOT NULL code ≤20, per-program uniqueness); reference-guarded DELETE → 409 over `levels.program_id`/`enrollments.program_id|level_id`/`groups.program_id|level_id` (R-3).
+- **Lifecycle = production reality only:** boolean `is_active` (PUT-toggleable, legacy parity); **NO status enum** (D1: 2-value bool cannot translate to 3-value enum); fabricated commands (Activate/Archive/Restore/AddLevel/RemoveLevel/AssignBookPackage/AssignAssessmentPlan) explicitly REJECTED.
+- **Events (6, v1):** Program/Level × Created/Updated/Deleted — all carry `tenant_id` (+`program_id` on Level events); no StatusChanged (no status); consumers none in-tree (outbox-ready).
+- **Persistence (additive only):** migration `bcmp004_program_modernization` — `programs`/`levels` + `version` (INTEGER NOT NULL server_default '1') + `tenant_id` (backfilled from `school_id`) + `ix_programs_tenant_id`/`ix_levels_tenant_id`; downgrade drops exactly those; no enums/FKs/new indexes; 2 live rows preserved.
+- **Vocabulary freeze:** approved = production terms only; forbidden (no future ADR may reintroduce): DRAFT/ACTIVE/ARCHIVED, sequence_number, book_package, assessment_plan, program_aggregates, uq_program_ddd_code, Activate/Archive/RestoreProgram, Promotion/PlacementPolicy, AcademicDomainService.
+- **ACL: NO** (D1 — concepts differ, not vocabulary; zero-translation mapper after rebuild). **Runtime:** legacy single-writer until cut-over (10 endpoints re-routed, same contract; OpenAPI stays 61 — no additive endpoints). **Baseline:** 2,423 − 101 − 4 − 29 + F + N (N ≥ 88, BCMP-003 parity).
+- **Roadmap:** BCMP-004 (implementation) → BCMP-004R (independent review) → BCMP-004A/AR (corrective, if needed) → certification. **BCMP-004 UNBLOCKED.**
+- ADR: `docs/architecture/adr/ADR-031-program-domain-modernization.md`.
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.37.0; BCMP-004 Discovery + ADR-031 recorded; next → BCMP-004 (B+C per Discovery correction)
+- `ADR_INDEX.md` — ADR-031 registered (APPROVED, 2026-08-02)
+- `HANDOFF.md` — BCMP-004 Discovery + ADR-031 bullets, next-tasks rows (BCMP-004/004R/ADR-031), footer v10.37.0
+- `CHANGELOG.md` — [10.37.0] entry
+- `verification/BCMP-004_DISCOVERY_REPORT.md` — new (Discovery, STOP GATE HIT)
+- `docs/architecture/adr/ADR-031-program-domain-modernization.md` — new (this ADR)
+
+---
+
 ## [10.36.0] — 2026-08-02
 
 ### BCMP-003R — Independent Certification Review (READ-ONLY)

@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-02 (ADR-030)
+**Updated:** 2026-08-02 (ADR-031)
 **Scope:** EduNova Core Domain
 
 ---
@@ -19,6 +19,7 @@
 | ADR-028 | Business Context Modernization Strategy | APPROVED | 2026-08-02 |
 | ADR-029 | Enrollment Domain Extension Strategy | APPROVED | 2026-08-02 |
 | ADR-030 | Group Domain Modernization Strategy | APPROVED | 2026-08-02 |
+| ADR-031 | Program Domain Modernization Strategy | APPROVED | 2026-08-02 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
