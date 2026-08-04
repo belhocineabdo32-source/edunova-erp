@@ -1,35 +1,33 @@
 from __future__ import annotations
 
-from typing import ClassVar
+from enum import Enum
 
 
-class AdmissionStatus:
+class AdmissionStatus(str, Enum):
+    """Ratified Admission lifecycle (ADR-033 §7) — minimal set derived from
+    the BCMP-006 Discovery evidence: the island's 9-state contact/
+    recommendation/deferral pipeline is invented process with no runtime
+    counterpart (Discovery §4, R-6; ADR-032 precedent).
+
+    NEW      — request captured (the only creation semantics the island
+               modeled; Discovery Matrix 2)
+    ENROLLED — TERMINAL — entered ONLY on confirmed enrollment intake
+               (ADR-033 §8 — the enrollment row exists, same-tenant probe;
+               no dead ENROLLED)
+    CANCELLED — TERMINAL — non-intake exit that closes the record
+    """
+
     NEW = "NEW"
-    WAITING = "WAITING"
-    CONTACT_SCHEDULED = "CONTACT_SCHEDULED"
-    CONTACTED = "CONTACTED"
-    CONFIRMED = "CONFIRMED"
-    DEFERRED = "DEFERRED"
-    DECLINED = "DECLINED"
-    CANCELLED = "CANCELLED"
     ENROLLED = "ENROLLED"
-
-    _valid_transitions: ClassVar[dict[str, set[str]]] = {
-        NEW: {WAITING, CANCELLED},
-        WAITING: {CONTACT_SCHEDULED, CANCELLED},
-        CONTACT_SCHEDULED: {CONTACTED, WAITING, CANCELLED},
-        CONTACTED: {CONFIRMED, DEFERRED, DECLINED, WAITING, CANCELLED},
-        DEFERRED: {WAITING, CANCELLED},
-        CONFIRMED: {ENROLLED, CANCELLED},
-        DECLINED: set(),
-        CANCELLED: set(),
-        ENROLLED: set(),
-    }
+    CANCELLED = "CANCELLED"
 
     @classmethod
-    def can_transition_to(cls, current: str, target: str) -> bool:
-        return target in cls._valid_transitions.get(current, set())
+    def _valid_transitions(cls) -> dict[str, frozenset[str]]:
+        return {
+            cls.NEW.value: frozenset({cls.ENROLLED.value, cls.CANCELLED.value}),
+            cls.ENROLLED.value: frozenset(),
+            cls.CANCELLED.value: frozenset(),
+        }
 
-    @classmethod
-    def valid_statuses(cls) -> set[str]:
-        return set(cls._valid_transitions.keys())
+    def can_transition_to(self, target: "AdmissionStatus") -> bool:
+        return target.value in self._valid_transitions().get(self.value, frozenset())

@@ -4,24 +4,34 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.infrastructure.persistence.admission.admission_repository import (
-    SqlAlchemyAdmissionRepository,
+from app.infrastructure.persistence.admission.admission_note_repository import (
+    SqlAlchemyAdmissionNoteRepository,
 )
-from app.infrastructure.persistence.admission.admission_table import metadata
-from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.infrastructure.persistence.admission.admission_request_repository import (
+    SqlAlchemyAdmissionRequestRepository,
+)
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def setup_database():
     yield
 
 
 @pytest.fixture
 def engine():
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    metadata.create_all(engine)
+    engine = create_engine("sqlite:///:memory:")
+    from app.infrastructure.persistence.admission.admission_notes_table import (
+        admission_notes_table,
+    )
+    from app.infrastructure.persistence.admission.admission_requests_table import (
+        admission_requests_table,
+    )
+
+    admission_requests_table.create(engine)
+    admission_notes_table.create(engine)
     yield engine
-    metadata.drop_all(engine)
+    admission_notes_table.drop(engine)
+    admission_requests_table.drop(engine)
 
 
 @pytest.fixture
@@ -34,10 +44,10 @@ def session(engine):
 
 
 @pytest.fixture
-def repo(session):
-    return SqlAlchemyAdmissionRepository(session)
+def request_repo(session):
+    return SqlAlchemyAdmissionRequestRepository(session, tenant_id="school-1")
 
 
 @pytest.fixture
-def uow(session):
-    return SessionUnitOfWork(session)
+def note_repo(session):
+    return SqlAlchemyAdmissionNoteRepository(session, tenant_id="school-1")

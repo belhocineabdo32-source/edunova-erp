@@ -38,6 +38,12 @@ BASELINE_ROLES = [
             "teachers.update",
             "teachers.delete",
             "teaching.record_attendance",
+            # BCMP-006 (Admission BC — ADR-033; super_admin bypasses every
+            # policy — BR-AUTHZ-07 — these are informational)
+            "admission.view",
+            "admission.create",
+            "admission.cancel",
+            "admission.enroll",
         ],
     },
     {
@@ -85,6 +91,11 @@ BASELINE_ROLES = [
             "attendance.create",
             "attendance.record",
             "teaching.record_attendance",
+            # BCMP-006 (Admission BC — ADR-033)
+            "admission.view",
+            "admission.create",
+            "admission.cancel",
+            "admission.enroll",
             # BCMP-001 (Teaching BC — lessons API)
             "teaching.view",
             "teaching.create",

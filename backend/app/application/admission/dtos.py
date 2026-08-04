@@ -1,43 +1,40 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.domains.admission.value_objects.admission_status import AdmissionStatus
 
 
 @dataclass(frozen=True)
 class AdmissionRequestDTO:
+    """Ratified read model (ADR-033 §5.2 — no version exposed at the API
+    boundary; tenant_id carried on every DTO, ADR-027)."""
+
     id: str
-    person_first_name: str
-    person_last_name: str
-    person_email: str
-    person_phone: str
-    desired_program_code: str
-    desired_program_name: str
-    status: str
-    source: str
-    version: int
-    guardian_full_name: str | None = None
-    guardian_relationship: str | None = None
+    tenant_id: str
+    first_name: str
+    last_name: str
+    program_id: str
+    level_id: str
+    status: AdmissionStatus
+    email: str | None = None
+    phone: str | None = None
+    guardian_name: str | None = None
     guardian_phone: str | None = None
-    guardian_email: str | None = None
-    desired_level_code: str | None = None
-    desired_level_name: str | None = None
-    preferred_schedule_days: tuple[str, ...] | None = None
-    preferred_schedule_time_slot: str | None = None
-    contact_attempts: list[ContactAttemptDTO] = field(default_factory=list)
-    notes: list[AdmissionNoteDTO] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class ContactAttemptDTO:
-    id: str
-    attempted_at: str | None
-    result: str
-    notes: str
+    student_id: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    version: int = 1
 
 
 @dataclass(frozen=True)
 class AdmissionNoteDTO:
+    """Ratified read model (ADR-033 §5.3)."""
+
     id: str
+    tenant_id: str
+    admission_request_id: str
     content: str
-    created_by: str | None
-    created_at: str | None
+    created_by: str | None = None
+    created_at: datetime | None = None

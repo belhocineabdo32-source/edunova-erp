@@ -1,123 +1,74 @@
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import dataclass
 
 from app.application.command import Command
 
 
+@dataclass(frozen=True)
 class CreateAdmissionRequestCommand(Command):
-    def __init__(
-        self,
-        person_first_name: str,
-        person_last_name: str,
-        person_email: str,
-        person_phone: str,
-        desired_program_code: str,
-        desired_program_name: str,
-        guardian_full_name: str | None = None,
-        guardian_relationship: str | None = None,
-        guardian_phone: str | None = None,
-        guardian_email: str | None = None,
-        desired_level_code: str | None = None,
-        desired_level_name: str | None = None,
-        preferred_schedule_days: tuple[str, ...] | None = None,
-        preferred_schedule_time_slot: str | None = None,
-        source: str = "",
-        request_id: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.person_first_name = person_first_name
-        self.person_last_name = person_last_name
-        self.person_email = person_email
-        self.person_phone = person_phone
-        self.desired_program_code = desired_program_code
-        self.desired_program_name = desired_program_name
-        self.guardian_full_name = guardian_full_name
-        self.guardian_relationship = guardian_relationship
-        self.guardian_phone = guardian_phone
-        self.guardian_email = guardian_email
-        self.desired_level_code = desired_level_code
-        self.desired_level_name = desired_level_name
-        self.preferred_schedule_days = preferred_schedule_days
-        self.preferred_schedule_time_slot = preferred_schedule_time_slot
-        self.source = source
-        self.request_id = request_id
+    """Ratified command (ADR-033 §7) — POST /admission-requests.
+
+    Tenant comes from the ambient ICurrentUser (ADR-027). Program/level
+    (and optional student) same-tenant existence is enforced by
+    ``_AdmissionReferenceValidator`` (ADR-033 §5.4 — parity 404).
+    Applicant/guardian fields are capture-only seed data shaped to the
+    production ``students`` columns (ADR-033 §5.2) — no Person/Guardian
+    entities, no program/level snapshots (R-2/R-4)."""
+
+    tenant_id: str
+    first_name: str
+    last_name: str
+    program_id: str
+    level_id: str
+    email: str | None = None
+    phone: str | None = None
+    guardian_name: str | None = None
+    guardian_phone: str | None = None
+    student_id: str | None = None
 
 
-class QueueAdmissionRequestCommand(Command):
-    def __init__(self, request_id: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-
-
-class ScheduleContactCommand(Command):
-    def __init__(self, request_id: str, scheduled_at: datetime, scheduled_by: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.scheduled_at = scheduled_at
-        self.scheduled_by = scheduled_by
-
-
-class RecordContactCommand(Command):
-    def __init__(self, request_id: str, result: str, contacted_by: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.result = result
-        self.contacted_by = contacted_by
-
-
-class ConfirmRegistrationCommand(Command):
-    def __init__(self, request_id: str, confirmed_by: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.confirmed_by = confirmed_by
-
-
-class DeferRegistrationCommand(Command):
-    def __init__(self, request_id: str, reason: str, defer_until: datetime | None = None) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.reason = reason
-        self.defer_until = defer_until
-
-
-class DeclineRegistrationCommand(Command):
-    def __init__(self, request_id: str, reason: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.reason = reason
-
-
+@dataclass(frozen=True)
 class CancelAdmissionRequestCommand(Command):
-    def __init__(self, request_id: str, reason: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.reason = reason
+    """Ratified command (ADR-033 §7) — POST /admission-requests/{id}/cancel.
+
+    NEW -> CANCELLED (terminal). ``cancelled_by`` is the ambient ICurrentUser
+    identity (empty-safe)."""
+
+    tenant_id: str
+    request_id: str
+    cancelled_by: str | None = None
 
 
-class RequeueAdmissionRequestCommand(Command):
-    def __init__(self, request_id: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-
-
-class RescheduleContactCommand(Command):
-    def __init__(self, request_id: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-
-
+@dataclass(frozen=True)
 class RequestEnrollmentCommand(Command):
-    def __init__(self, request_id: str, enrolled_by: str, target_date: datetime | None = None) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.enrolled_by = enrolled_by
-        self.target_date = target_date
+    """Ratified terminal command (ADR-033 §7/§8) —
+    POST /admission-requests/{id}/enroll.
+
+    NEW -> ENROLLED — fires ONLY on confirmed enrollment intake: the
+    handler probes the enrollment row (exists + same-tenant + student/
+    program/level match) before the transition; the enrollment row is
+    created through the Enrollment BC's OWN ratified surface (never by
+    Admission — no duplicated ownership). ``student_id`` is empty-safe:
+    the enrollment row's student is the source of truth (the request's
+    captured student_id must match when present)."""
+
+    tenant_id: str
+    request_id: str
+    enrollment_id: str
+    student_id: str | None = None
+    enrolled_by: str | None = None
 
 
+@dataclass(frozen=True)
 class AddAdmissionNoteCommand(Command):
-    def __init__(self, request_id: str, content: str, created_by: str) -> None:
-        super().__init__()
-        self.request_id = request_id
-        self.content = content
-        self.created_by = created_by
+    """Ratified supporting command (ADR-033 §7) —
+    POST /admission-requests/{id}/notes.
+
+    Lifecycle-neutral (no status change); no event in the ratified catalog
+    (ADR-033 §10). Content <= 2000."""
+
+    tenant_id: str
+    request_id: str
+    content: str
+    created_by: str | None = None

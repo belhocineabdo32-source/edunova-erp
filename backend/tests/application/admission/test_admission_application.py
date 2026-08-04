@@ -1,482 +1,574 @@
+"""BCMP-006 (Admission BC) — application handler tests (ADR-033 §5.4/§7/§8).
+
+Covers: CreateAdmissionRequest (program/level same-tenant parity -> 404,
+level↔program pairing -> INVALID_STATE 422, student same-tenant parity ->
+404, applicant validation -> VALIDATION 400, post-commit
+AdmissionRequestCreated), CancelAdmissionRequest (missing/foreign -> 404,
+terminal-state -> VALIDATION, post-commit AdmissionRequestCancelled),
+AddAdmissionNote (missing -> 404, content bound -> VALIDATION, no event),
+RequestEnrollment (the ADR-033 §8 intake matrix: missing enrollment 404,
+foreign-tenant enrollment 404, student mismatch 422, program/level
+mismatch 422, post-commit EnrollmentRequested), GetById/List
+(tenant-scoped; foreign -> 404), and the tenant-isolation invariant across
+every handler.
+"""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from unittest.mock import Mock, create_autospec
-from uuid import uuid4
+from datetime import datetime
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.application.admission.commands import (
     AddAdmissionNoteCommand,
     CancelAdmissionRequestCommand,
-    ConfirmRegistrationCommand,
     CreateAdmissionRequestCommand,
-    DeclineRegistrationCommand,
-    DeferRegistrationCommand,
-    QueueAdmissionRequestCommand,
-    RecordContactCommand,
     RequestEnrollmentCommand,
-    RequeueAdmissionRequestCommand,
-    RescheduleContactCommand,
-    ScheduleContactCommand,
 )
 from app.application.admission.handlers import (
     AddAdmissionNoteHandler,
     CancelAdmissionRequestHandler,
-    ConfirmRegistrationHandler,
     CreateAdmissionRequestHandler,
-    DeclineRegistrationHandler,
-    DeferRegistrationHandler,
     GetAdmissionRequestByIdHandler,
-    ListAdmissionRequestsByStatusHandler,
     ListAdmissionRequestsHandler,
-    QueueAdmissionRequestHandler,
-    RecordContactHandler,
     RequestEnrollmentHandler,
-    RequeueAdmissionRequestHandler,
-    RescheduleContactHandler,
-    ScheduleContactHandler,
+    _AdmissionReferenceValidator,
 )
 from app.application.admission.queries import (
     GetAdmissionRequestByIdQuery,
-    ListAdmissionRequestsByStatusQuery,
     ListAdmissionRequestsQuery,
 )
-from app.application.unit_of_work import UnitOfWork
-from app.domains.admission.entities.admission_request import AdmissionRequest
-from app.domains.admission.entities.person import Person
-from app.domains.admission.events import PreliminaryRegistrationCreated
-from app.domains.admission.repositories import AdmissionRepository
-from app.domains.admission.value_objects.admission_status import AdmissionStatus
-from app.domains.admission.value_objects.desired_program import DesiredProgram
+from app.db.base import Base
+from app.domains.admission.events import (
+    AdmissionRequestCancelled,
+    AdmissionRequestCreated,
+    EnrollmentRequested,
+)
+from app.domains.admission.value_objects import AdmissionStatus
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.admission.admission_note_repository import (
+    SqlAlchemyAdmissionNoteRepository,
+)
+from app.infrastructure.persistence.admission.admission_request_repository import (
+    SqlAlchemyAdmissionRequestRepository,
+)
+from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.models.enrollment import Enrollment, EnrollmentStatus
+from app.models.level import Level
+from app.models.program import Program
+from app.models.student import Student, StudentStatus
+from app.repositories.enrollment_repository import EnrollmentRepository
+from app.repositories.level_repository import LevelRepository
+from app.repositories.program_repository import ProgramRepository
+from app.repositories.student_repository import StudentRepository
 
-
-class InMemoryAdmissionRepository(AdmissionRepository):
-    def __init__(self) -> None:
-        self._store: dict[str, AdmissionRequest] = {}
-
-    def next_id(self) -> str:
-        return str(uuid4())
-
-    def add(self, request: AdmissionRequest) -> None:
-        self._store[request.id] = request
-
-    def get_by_id(self, request_id: str) -> AdmissionRequest | None:
-        return self._store.get(request_id)
-
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
-
-    def update(self, request: AdmissionRequest) -> None:
-        self._store[request.id] = request
-
-    def list_by_status(self, status: str) -> list[AdmissionRequest]:
-        return [r for r in self._store.values() if r.status == status]
-
-    def exists_by_person_email(self, email: str) -> bool:
-        return any(r.person.email == email for r in self._store.values())
-
-    def list_all(self) -> list[AdmissionRequest]:
-        return list(self._store.values())
-
-    def get(self, object_id: str) -> AdmissionRequest | None:
-        return self._store.get(object_id)
-
-    def remove(self, obj: AdmissionRequest) -> None:
-        self._store.pop(obj.id, None)
-
-    def exists(self, **filters: object) -> bool:
-        return False
+TENANT = "tenant-a"
+OTHER = "tenant-b"
 
 
 @pytest.fixture
-def repo() -> InMemoryAdmissionRepository:
-    return InMemoryAdmissionRepository()
+
+def session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    # Greenfield core tables are NOT registered on Base.metadata (no
+    # legacy ORM model exists for Admission — ADR-033 §11) — create them
+    # explicitly, mirroring the migration DDL.
+    from app.infrastructure.persistence.admission.admission_notes_table import (
+        admission_notes_table,
+    )
+    from app.infrastructure.persistence.admission.admission_requests_table import (
+        admission_requests_table,
+    )
+
+    admission_requests_table.create(engine)
+    admission_notes_table.create(engine)
+    s = Session(engine)
+    try:
+        yield s
+    finally:
+        s.close()
+        engine.dispose()
 
 
 @pytest.fixture
-def uow() -> Mock:
-    return create_autospec(UnitOfWork)
+def publisher():
+    return InMemoryEventPublisher()
 
 
-@pytest.fixture
-def event_publisher() -> Mock:
-    return Mock()
+def _capture(publisher, event_cls):
+    captured = []
+    publisher.subscribe(event_cls, captured.append)
+    return captured
 
 
-# ---------------------------------------------------------------------------
-# CreateAdmissionRequestCommand
-# ---------------------------------------------------------------------------
-
-
-class TestCreateAdmissionRequestHandler:
-    def test_creates_request(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateAdmissionRequestHandler(repo, uow, event_publisher)
-        command = CreateAdmissionRequestCommand(
-            person_first_name="John",
-            person_last_name="Doe",
-            person_email="john@test.com",
-            person_phone="+213555123456",
-            desired_program_code="ENG",
-            desired_program_name="English",
-            source="walk_in",
+def _seed_refs(session, tenant=TENANT) -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add_all(
+            [
+                Program(
+                    id="prog-1", school_id=tenant, tenant_id=tenant, version=1,
+                    code="P1", name="Prog",
+                ),
+                Level(
+                    id="lvl-1", school_id=tenant, tenant_id=tenant, version=1,
+                    program_id="prog-1", code="L1", name="Level One",
+                ),
+            ]
         )
-        result = handler.handle(command)
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.person_first_name == "John"
-        assert dto.person_last_name == "Doe"
-        assert dto.desired_program_code == "ENG"
-        assert dto.status == AdmissionStatus.NEW
-        uow.commit.assert_called_once()
+        s.commit()
+    finally:
+        s.close()
 
-    def test_publishes_events(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateAdmissionRequestHandler(repo, uow, event_publisher)
-        command = CreateAdmissionRequestCommand(
-            person_first_name="Jane",
-            person_last_name="Doe",
-            person_email="jane@test.com",
-            person_phone="+213555654321",
-            desired_program_code="FR",
-            desired_program_name="French",
+
+def _seed_student(session, student_id="stu-1", tenant=TENANT) -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            Student(
+                id=student_id, school_id=tenant, student_code="S-1",
+                first_name="Ada", last_name="Lovelace",
+                gender="female", enrollment_date=datetime(2026, 1, 1).date(),
+                status=StudentStatus.ACTIVE,
+            )
         )
-        handler.handle(command)
-        event_publisher.publish_many.assert_called_once()
-        events = event_publisher.publish_many.call_args[0][0]
-        assert len(events) == 1
-        assert isinstance(events[0], PreliminaryRegistrationCreated)
+        s.commit()
+    finally:
+        s.close()
 
-    def test_rejects_empty_program_code(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CreateAdmissionRequestHandler(repo, uow, event_publisher)
-        command = CreateAdmissionRequestCommand(
-            person_first_name="John",
-            person_last_name="Doe",
-            person_email="j@t.com",
-            person_phone="+213555123456",
-            desired_program_code="",
-            desired_program_name="",
+
+def _seed_enrollment(
+    session,
+    enrollment_id="enr-1",
+    tenant=TENANT,
+    student_id="stu-1",
+    program_id="prog-1",
+    level_id="lvl-1",
+) -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            Enrollment(
+                id=enrollment_id, school_id=tenant, tenant_id=tenant, version=1,
+                level_code="L1", level_name="Level One",
+                student_id=student_id, subject_id="subj-1",
+                program_id=program_id, level_id=level_id,
+                status=EnrollmentStatus.ACTIVE,
+            )
         )
-        result = handler.handle(command)
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "VALIDATION"
-        uow.commit.assert_not_called()
+        s.commit()
+    finally:
+        s.close()
 
 
-# ---------------------------------------------------------------------------
-# Lifecycle Command Handlers
-# ---------------------------------------------------------------------------
+def _repo(session, tenant=TENANT):
+    return SqlAlchemyAdmissionRequestRepository(session, tenant_id=tenant)
 
 
-def _create_request(repo: InMemoryAdmissionRepository, request_id: str | None = None) -> str:
-    person = Person(id=uuid4(), first_name="John", last_name="Doe", email="j@t.com", phone="+213555123456")
-    dp = DesiredProgram(program_code="ENG", program_name="English")
-    request = AdmissionRequest.create(person=person, desired_program=dp, request_id=request_id)
-    request.pull_events()
-    repo.add(request)
-    return request.id
+def _create_cmd(**kw):
+    defaults = {
+        "tenant_id": TENANT,
+        "first_name": "Ada",
+        "last_name": "Lovelace",
+        "program_id": "prog-1",
+        "level_id": "lvl-1",
+    }
+    defaults.update(kw)
+    return CreateAdmissionRequestCommand(**defaults)
 
 
-def _get(repo: InMemoryAdmissionRepository, rid: str) -> AdmissionRequest:
-    req = repo.get_by_id(rid)
-    assert req is not None
-    return req
+def _create_request(session, publisher, tenant=TENANT):
+    """Happy-path helper — request with reference identity anchored."""
+    repo = _repo(session, tenant)
+    uow = SessionUnitOfWork(session)
+    validator = _AdmissionReferenceValidator(
+        ProgramRepository(session), LevelRepository(session), StudentRepository(session)
+    )
+    result = CreateAdmissionRequestHandler(
+        repo, uow, publisher, validator
+    ).handle(_create_cmd(tenant_id=tenant))
+    assert not result.is_failure, result.error_or_none()
+    return result.unwrap()
 
 
-class TestQueueAdmissionRequestHandler:
-    def test_queues_request(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        handler = QueueAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(QueueAdmissionRequestCommand(request_id=rid))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.WAITING
-        uow.commit.assert_called_once()
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = QueueAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(QueueAdmissionRequestCommand(request_id="missing"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+def _assert_failure(result, code):
+    assert result.is_failure
+    failure = result.error_or_none()
+    assert failure.code == code, failure
 
 
-class TestScheduleContactHandler:
-    def test_schedules_contact(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _get(repo, rid).queue()
-        handler = ScheduleContactHandler(repo, uow, event_publisher)
-        result = handler.handle(ScheduleContactCommand(
-            request_id=rid, scheduled_at=datetime.now(timezone.utc), scheduled_by="Agent"
-        ))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.CONTACT_SCHEDULED
+class TestCreateAdmissionRequest:
+    def test_creates_new_request_and_publishes_created(
+        self, session, publisher,
+    ) -> None:
+        _seed_refs(session)
+        captured = _capture(publisher, AdmissionRequestCreated)
+        dto = _create_request(session, publisher)
+        assert dto.status is AdmissionStatus.NEW
+        assert dto.tenant_id == TENANT
+        assert dto.program_id == "prog-1"
+        assert dto.level_id == "lvl-1"
+        assert dto.first_name == "Ada"
+        assert dto.version == 1
+        assert len(captured) == 1
+        assert captured[0].admission_id == dto.id
 
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = ScheduleContactHandler(repo, uow, event_publisher)
-        result = handler.handle(ScheduleContactCommand(
-            request_id="missing", scheduled_at=datetime.now(timezone.utc), scheduled_by="Agent"
-        ))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+    def test_program_same_tenant_parity_404(self, session, publisher) -> None:
+        _seed_refs(session, tenant=OTHER)  # refs exist, but in another tenant
+        repo = _repo(session)
+        validator = _AdmissionReferenceValidator(
+            ProgramRepository(session), LevelRepository(session), StudentRepository(session)
+        )
+        result = CreateAdmissionRequestHandler(
+            repo, SessionUnitOfWork(session), publisher, validator
+        ).handle(_create_cmd())
+        _assert_failure(result, "NOT_FOUND")
 
+    def test_missing_program_404(self, session, publisher) -> None:
+        result = CreateAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _AdmissionReferenceValidator(
+                ProgramRepository(session),
+                LevelRepository(session),
+                StudentRepository(session),
+            ),
+        ).handle(_create_cmd())
+        _assert_failure(result, "NOT_FOUND")
 
-class TestRecordContactHandler:
-    def test_records_contact(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        req = _get(repo, rid)
-        req.queue()
-        req.schedule_contact(scheduled_at=datetime.now(timezone.utc), scheduled_by="Agent")
-        handler = RecordContactHandler(repo, uow, event_publisher)
-        result = handler.handle(RecordContactCommand(request_id=rid, result="Reached", contacted_by="Agent"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.CONTACTED
+    def test_level_not_in_program_422(self, session, publisher) -> None:
+        _seed_refs(session)
+        s = Session(session.get_bind())
+        try:
+            s.add(
+                Level(
+                    id="lvl-2", school_id=TENANT, tenant_id=TENANT, version=1,
+                    program_id="prog-other", code="L2", name="Level Two",
+                )
+            )
+            s.commit()
+        finally:
+            s.close()
+        result = CreateAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _AdmissionReferenceValidator(
+                ProgramRepository(session),
+                LevelRepository(session),
+                StudentRepository(session),
+            ),
+        ).handle(_create_cmd(level_id="lvl-2"))
+        _assert_failure(result, "INVALID_STATE")
 
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RecordContactHandler(repo, uow, event_publisher)
-        result = handler.handle(RecordContactCommand(request_id="missing", result="Reached", contacted_by="Agent"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+    def test_student_same_tenant_parity_404(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session, tenant=OTHER)
+        result = CreateAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _AdmissionReferenceValidator(
+                ProgramRepository(session),
+                LevelRepository(session),
+                StudentRepository(session),
+            ),
+        ).handle(_create_cmd(student_id="stu-1"))
+        _assert_failure(result, "NOT_FOUND")
 
+    def test_student_id_is_captured_when_present(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        repo = _repo(session)
+        result = CreateAdmissionRequestHandler(
+            repo, SessionUnitOfWork(session), publisher,
+            _AdmissionReferenceValidator(
+                ProgramRepository(session),
+                LevelRepository(session),
+                StudentRepository(session),
+            ),
+        ).handle(_create_cmd(student_id="stu-1"))
+        assert not result.is_failure, result.error_or_none()
+        assert result.unwrap().student_id == "stu-1"
 
-class TestConfirmRegistrationHandler:
-    def test_confirms(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _move_to_contacted(repo, rid)
-        handler = ConfirmRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(ConfirmRegistrationCommand(request_id=rid, confirmed_by="Agent"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.CONFIRMED
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = ConfirmRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(ConfirmRegistrationCommand(request_id="missing", confirmed_by="Agent"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-    def test_rejects_from_new(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        handler = ConfirmRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(ConfirmRegistrationCommand(request_id=rid, confirmed_by="Agent"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "INVALID_STATE"
-
-
-class TestDeferRegistrationHandler:
-    def test_defers(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _move_to_contacted(repo, rid)
-        handler = DeferRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(DeferRegistrationCommand(request_id=rid, reason="Need docs"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.DEFERRED
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = DeferRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(DeferRegistrationCommand(request_id="missing", reason="No"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-
-class TestDeclineRegistrationHandler:
-    def test_declines(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _move_to_contacted(repo, rid)
-        handler = DeclineRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(DeclineRegistrationCommand(request_id=rid, reason="Not interested"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.DECLINED
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = DeclineRegistrationHandler(repo, uow, event_publisher)
-        result = handler.handle(DeclineRegistrationCommand(request_id="missing", reason="No"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+    def test_blank_first_name_400(self, session, publisher) -> None:
+        _seed_refs(session)
+        result = CreateAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _AdmissionReferenceValidator(
+                ProgramRepository(session),
+                LevelRepository(session),
+                StudentRepository(session),
+            ),
+        ).handle(_create_cmd(first_name=" "))
+        _assert_failure(result, "VALIDATION")
 
 
-class TestCancelAdmissionRequestHandler:
-    def test_cancels(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        handler = CancelAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(CancelAdmissionRequestCommand(request_id=rid, reason="Withdrawn"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.CANCELLED
+class TestCancelAdmissionRequest:
+    def test_cancels_and_publishes(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher)
+        cancelled_events = _capture(publisher, AdmissionRequestCancelled)
+        result = CancelAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher
+        ).handle(
+            CancelAdmissionRequestCommand(
+                tenant_id=TENANT, request_id=dto.id, cancelled_by="user-1",
+            )
+        )
+        assert not result.is_failure, result.error_or_none()
+        assert result.unwrap().status is AdmissionStatus.CANCELLED
+        assert len(cancelled_events) == 1
+        assert cancelled_events[0].admission_id == dto.id
 
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = CancelAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(CancelAdmissionRequestCommand(request_id="missing", reason="No"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+    def test_missing_request_404(self, session, publisher) -> None:
+        result = CancelAdmissionRequestHandler(
+            _repo(session), SessionUnitOfWork(session), publisher
+        ).handle(
+            CancelAdmissionRequestCommand(
+                tenant_id=TENANT, request_id="nope",
+            )
+        )
+        _assert_failure(result, "NOT_FOUND")
 
+    def test_foreign_tenant_request_404(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher, tenant=TENANT)
+        result = CancelAdmissionRequestHandler(
+            _repo(session, tenant=OTHER), SessionUnitOfWork(session), publisher
+        ).handle(
+            CancelAdmissionRequestCommand(
+                tenant_id=OTHER, request_id=dto.id,
+            )
+        )
+        _assert_failure(result, "NOT_FOUND")
 
-class TestRequeueAdmissionRequestHandler:
-    def test_requeues(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _move_to_contacted(repo, rid)
-        handler = RequeueAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(RequeueAdmissionRequestCommand(request_id=rid))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.WAITING
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RequeueAdmissionRequestHandler(repo, uow, event_publisher)
-        result = handler.handle(RequeueAdmissionRequestCommand(request_id="missing"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-
-class TestRescheduleContactHandler:
-    def test_reschedules(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        req = _get(repo, rid)
-        req.queue()
-        req.schedule_contact(scheduled_at=datetime.now(timezone.utc), scheduled_by="Agent")
-        handler = RescheduleContactHandler(repo, uow, event_publisher)
-        result = handler.handle(RescheduleContactCommand(request_id=rid))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.WAITING
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RescheduleContactHandler(repo, uow, event_publisher)
-        result = handler.handle(RescheduleContactCommand(request_id="missing"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-
-class TestRequestEnrollmentHandler:
-    def test_requests_enrollment(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        _move_to_contacted(repo, rid)
-        req = _get(repo, rid)
-        req.confirm(confirmed_by="Agent")
-        handler = RequestEnrollmentHandler(repo, uow, event_publisher)
-        result = handler.handle(RequestEnrollmentCommand(request_id=rid, enrolled_by="Admin"))
-        assert result.is_success
-        assert result.unwrap().status == AdmissionStatus.ENROLLED
-
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = RequestEnrollmentHandler(repo, uow, event_publisher)
-        result = handler.handle(RequestEnrollmentCommand(request_id="missing", enrolled_by="Admin"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-    def test_rejects_from_new(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        handler = RequestEnrollmentHandler(repo, uow, event_publisher)
-        result = handler.handle(RequestEnrollmentCommand(request_id=rid, enrolled_by="Admin"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "INVALID_STATE"
+    def test_terminal_state_rejected(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher)
+        repo = _repo(session)
+        uow = SessionUnitOfWork(session)
+        p2 = InMemoryEventPublisher()
+        result = CancelAdmissionRequestHandler(repo, uow, p2).handle(
+            CancelAdmissionRequestCommand(tenant_id=TENANT, request_id=dto.id)
+        )
+        assert not result.is_failure
+        # second cancel on the terminal request
+        result = CancelAdmissionRequestHandler(
+            repo, uow, publisher
+        ).handle(
+            CancelAdmissionRequestCommand(tenant_id=TENANT, request_id=dto.id)
+        )
+        _assert_failure(result, "VALIDATION")
 
 
-class TestAddAdmissionNoteHandler:
-    def test_adds_note(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        rid = _create_request(repo)
-        handler = AddAdmissionNoteHandler(repo, uow, event_publisher)
-        result = handler.handle(AddAdmissionNoteCommand(request_id=rid, content="Test note", created_by="Agent"))
-        assert result.is_success
-        assert len(result.unwrap().notes) == 1
-        assert result.unwrap().notes[0].content == "Test note"
-        uow.commit.assert_called_once()
+class TestAddAdmissionNote:
+    def test_adds_note_without_event(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher)
+        notes = SqlAlchemyAdmissionNoteRepository(session, tenant_id=TENANT)
+        result = AddAdmissionNoteHandler(
+            _repo(session), notes, SessionUnitOfWork(session)
+        ).handle(
+            AddAdmissionNoteCommand(
+                tenant_id=TENANT, request_id=dto.id, content="Follow up",
+                created_by="user-1",
+            )
+        )
+        assert not result.is_failure, result.error_or_none()
+        note = result.unwrap()
+        assert note.admission_request_id == dto.id
+        assert note.content == "Follow up"
+        assert note.created_by == "user-1"
+        # notes carry no event — the ratified catalog (ADR-033 §10) has
+        # exactly 3 events and AddAdmissionNote emits none of them
+        captured = []
+        for cls in (
+            AdmissionRequestCreated,
+            AdmissionRequestCancelled,
+            EnrollmentRequested,
+        ):
+            publisher.subscribe(cls, captured.append)
+        result2 = AddAdmissionNoteHandler(
+            _repo(session),
+            SqlAlchemyAdmissionNoteRepository(session, tenant_id=TENANT),
+            SessionUnitOfWork(session),
+        ).handle(
+            AddAdmissionNoteCommand(
+                tenant_id=TENANT, request_id=dto.id, content="Second note",
+            )
+        )
+        assert not result2.is_failure, result2.error_or_none()
+        assert captured == []
 
-    def test_not_found(self, repo: InMemoryAdmissionRepository, uow: Mock, event_publisher: Mock) -> None:
-        handler = AddAdmissionNoteHandler(repo, uow, event_publisher)
-        result = handler.handle(AddAdmissionNoteCommand(request_id="missing", content="Note", created_by="Agent"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
+    def test_missing_request_404(self, session, publisher) -> None:
+        notes = SqlAlchemyAdmissionNoteRepository(session, tenant_id=TENANT)
+        result = AddAdmissionNoteHandler(
+            _repo(session), notes, SessionUnitOfWork(session)
+        ).handle(
+            AddAdmissionNoteCommand(
+                tenant_id=TENANT, request_id="nope", content="x",
+            )
+        )
+        _assert_failure(result, "NOT_FOUND")
+
+    def test_oversized_content_400(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher)
+        notes = SqlAlchemyAdmissionNoteRepository(session, tenant_id=TENANT)
+        result = AddAdmissionNoteHandler(
+            _repo(session), notes, SessionUnitOfWork(session)
+        ).handle(
+            AddAdmissionNoteCommand(
+                tenant_id=TENANT, request_id=dto.id, content="x" * 2001,
+            )
+        )
+        _assert_failure(result, "VALIDATION")
 
 
-# ---------------------------------------------------------------------------
-# Query Handlers
-# ---------------------------------------------------------------------------
+class TestRequestEnrollment:
+    def test_confirmed_intake_transitions_to_enrolled(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        _seed_enrollment(session)
+        dto = _create_request(session, publisher)
+        enroll_events = _capture(publisher, EnrollmentRequested)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+            )
+        )
+        assert not result.is_failure, result.error_or_none()
+        enrolled = result.unwrap()
+        assert enrolled.status is AdmissionStatus.ENROLLED
+        assert enrolled.student_id == "stu-1"  # captured from the enrollment
+        assert len(enroll_events) == 1
+        event = enroll_events[0]
+        assert event.admission_id == dto.id
+        assert event.enrollment_id == "enr-1"
+        assert event.student_id == "stu-1"
+
+    def test_missing_enrollment_404(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        dto = _create_request(session, publisher)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="nope",
+            )
+        )
+        _assert_failure(result, "NOT_FOUND")
+
+    def test_foreign_tenant_enrollment_404(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        _seed_enrollment(session, tenant=OTHER)
+        dto = _create_request(session, publisher)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+            )
+        )
+        _assert_failure(result, "NOT_FOUND")
+
+    def test_student_mismatch_422(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session, student_id="stu-1")
+        _seed_student(session, student_id="stu-2")
+        _seed_enrollment(session, student_id="stu-2")
+        dto = _create_request(session, publisher)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+                student_id="stu-1",
+            )
+        )
+        _assert_failure(result, "INVALID_STATE")
+
+    def test_program_mismatch_422(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        _seed_enrollment(session, program_id="prog-other")
+        dto = _create_request(session, publisher)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+            )
+        )
+        _assert_failure(result, "INVALID_STATE")
+
+    def test_level_mismatch_422(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        _seed_enrollment(session, level_id="lvl-other")
+        dto = _create_request(session, publisher)
+        result = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        ).handle(
+            RequestEnrollmentCommand(
+                tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+            )
+        )
+        _assert_failure(result, "INVALID_STATE")
+
+    def test_already_enrolled_request_rejected(self, session, publisher) -> None:
+        _seed_refs(session)
+        _seed_student(session)
+        _seed_enrollment(session)
+        dto = _create_request(session, publisher)
+        handler = RequestEnrollmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            EnrollmentRepository(session),
+        )
+        cmd = RequestEnrollmentCommand(
+            tenant_id=TENANT, request_id=dto.id, enrollment_id="enr-1",
+        )
+        assert not handler.handle(cmd).is_failure
+        result = handler.handle(cmd)  # terminal state
+        _assert_failure(result, "VALIDATION")
 
 
-class TestGetAdmissionRequestByIdHandler:
-    def test_returns_request(self, repo: InMemoryAdmissionRepository) -> None:
-        rid = _create_request(repo)
-        handler = GetAdmissionRequestByIdHandler(repo)
-        result = handler.handle(GetAdmissionRequestByIdQuery(request_id=rid))
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto is not None
-        assert dto.person_first_name == "John"
+class TestQueries:
+    def test_get_by_id_tenant_scoped(self, session, publisher) -> None:
+        _seed_refs(session)
+        dto = _create_request(session, publisher)
+        handler = GetAdmissionRequestByIdHandler(_repo(session))
+        ok = handler.handle(
+            GetAdmissionRequestByIdQuery(tenant_id=TENANT, request_id=dto.id)
+        )
+        assert not ok.is_failure
+        assert ok.unwrap().id == dto.id
+        foreign = handler.handle(
+            GetAdmissionRequestByIdQuery(tenant_id=OTHER, request_id=dto.id)
+        )
+        _assert_failure(foreign, "NOT_FOUND")
 
-    def test_returns_failure_when_not_found(self, repo: InMemoryAdmissionRepository) -> None:
-        handler = GetAdmissionRequestByIdHandler(repo)
-        result = handler.handle(GetAdmissionRequestByIdQuery(request_id="missing"))
-        assert result.is_failure
-        err = result.error_or_none()
-        assert err is not None
-        assert err.code == "NOT_FOUND"
-
-
-class TestListAdmissionRequestsHandler:
-    def test_returns_all(self, repo: InMemoryAdmissionRepository) -> None:
-        _create_request(repo, "req-1")
-        _create_request(repo, "req-2")
-        handler = ListAdmissionRequestsHandler(repo)
-        result = handler.handle(ListAdmissionRequestsQuery())
-        assert result.is_success
-        assert len(result.unwrap()) == 2
-
-    def test_returns_empty(self, repo: InMemoryAdmissionRepository) -> None:
-        handler = ListAdmissionRequestsHandler(repo)
-        result = handler.handle(ListAdmissionRequestsQuery())
-        assert result.is_success
+    def test_list_is_tenant_scoped(self, session, publisher) -> None:
+        _seed_refs(session)
+        _create_request(session, publisher)  # TENANT
+        other_repo = _repo(session, tenant=OTHER)
+        # a request created under TENANT never appears in OTHER's list
+        result = ListAdmissionRequestsHandler(other_repo).handle(
+            ListAdmissionRequestsQuery(tenant_id=OTHER)
+        )
+        assert not result.is_failure
         assert result.unwrap() == []
-
-
-class TestListAdmissionRequestsByStatusHandler:
-    def test_returns_filtered(self, repo: InMemoryAdmissionRepository) -> None:
-        rid1 = _create_request(repo, "req-1")
-        _create_request(repo, "req-2")
-        _get(repo, rid1).queue()
-        handler = ListAdmissionRequestsByStatusHandler(repo)
-        result = handler.handle(ListAdmissionRequestsByStatusQuery(status=AdmissionStatus.WAITING))
-        assert result.is_success
-        assert len(result.unwrap()) == 1
-
-    def test_returns_empty_when_none(self, repo: InMemoryAdmissionRepository) -> None:
-        _create_request(repo)
-        handler = ListAdmissionRequestsByStatusHandler(repo)
-        result = handler.handle(ListAdmissionRequestsByStatusQuery(status=AdmissionStatus.CONTACTED))
-        assert result.is_success
-        assert result.unwrap() == []
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _move_to_contacted(repo: InMemoryAdmissionRepository, rid: str) -> None:
-    req = repo.get_by_id(rid)
-    if req is None:
-        return
-    req.queue()
-    req.schedule_contact(scheduled_at=datetime.now(timezone.utc), scheduled_by="Agent")
-    req.record_contact(result="Reached", contacted_by="Agent")
+        mine = ListAdmissionRequestsHandler(_repo(session)).handle(
+            ListAdmissionRequestsQuery(tenant_id=TENANT)
+        )
+        assert not mine.is_failure
+        assert len(mine.unwrap()) == 1

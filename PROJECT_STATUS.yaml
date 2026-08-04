@@ -2,7 +2,7 @@ project: EduNova ERP
 status: CORE_FROZEN
 phase: 3  # Core Domain Frozen — development occurs around, not inside, 8 certified BCs
 updated: 2026-08-03
-version: 10.40.0
+version: 10.42.0
 reference_domain:
   status: CERTIFIED
   domain: Program BC
@@ -76,8 +76,6 @@ domains:
   admission:
     status: FULLY_IMPLEMENTED
     aggregate: AdmissionRequest
-    entities:
-      - Person
 
 legacy_auth_cleanup:
   task: TECH-002
@@ -160,14 +158,17 @@ modernization_strategy:
     - "BCMP-005 Discovery — COMPLETED 2026-08-03 (STOP GATE HIT: CRITICAL R-1/R-2/R-3 — Attendance BC is a full DDD island: 3 fictional tables (attendance_sessions/attendance_entries/attendance_entry_history) absent from live PG, zero tenant at any layer, invented RECORDING/PUBLISHED/CORRECTED lifecycle + lock/correction/lesson-consumption, student×lesson grain vs production enrollment×session; 150 island tests on sqlite-only substrate; legacy surface healthy (4 endpoints, zero tests); report verification/BCMP-005_DISCOVERY_REPORT.md)"
     - "ADR-032 Attendance Domain Modernization — APPROVED 2026-08-03 (production-aligned AttendanceRecord+LearningSession catalogs, lifecycle = production only (no states), 2 events w/ tenant_id+enrollment_id+session_id, additive version+tenant_id, vocabulary freeze, island retirement + 150 tests + read_repository row, no ACL (bridge unconstructible), supersedes ADR-028 §4/§5/§10 attendance rows, baseline 2,438−150−r+F+N (N≥60), BCMP-005 UNBLOCKED)"
     - "BCMP-005 Attendance (B+C) — IMPLEMENTED 2026-08-03 per ADR-032 (island retired: domains/application/infrastructure attendance + 150 tests + 27 framework files; additive migration 7b1e5d9c2a83 version+tenant_id+ix; AttendanceRecord+LearningSession aggregates, production lifecycle only (no states), 2 events; tenant-scoped/version-guarded/delete-guarded commit-free repos; 4 legacy endpoints re-routed verbatim (attendance.view/create/record, error map 404/409/422/400, cross-tenant ownership probe 403); OpenAPI 61; 2,361 tests = 2,257+16+88; ruff/mypy clean; live-PG smoke green; report verification/BCMP-005_IMPLEMENTATION_REPORT.md; next BCMP-005R)"
-    - "BCMP-006 Admission (B greenfield)"
+    - "BCMP-005 CERTIFIED 2026-08-03 (BCMP-005R review + 005A corrective + 005AR focused review: F-2/F-3/G3/G6/G7 closed — docs-only corrective, +5 lines; 2,361 passed/0 failed, ruff/mypy clean, OpenAPI 61, single alembic head 7b1e5d9c2a83 current==head; commit 5515a86; reports verification/BCMP-005R/005A/005AR)"
+    - "BCMP-006 Discovery — COMPLETED 2026-08-03 (STOP GATE HIT — ADR-033 REQUIRED: Admission BC is pure B greenfield — no legacy runtime/API/tables/service ever existed (0 admission tables among 29 public PG tables, 0 migrations, 0 of 61 OpenAPI paths, 0 of 39 permission codes); the entire reference model is a pre-program DDD island (37 py files, ~1,933 LOC, commit c5cf391): 3 fictional tables (admission_requests/contact_attempts/notes), ZERO tenant at any layer (0 tenant refs in 153 sqlite-only tests), unanchored desired_program/level string snapshots, fictional Person/Guardian entities duplicating real students.guardian_name/guardian_phone/enrollment_date, 9-state invented pipeline + 2 dead events, dead ENROLLED/EnrollmentRequested handoff (zero consumers); report verification/BCMP-006_DISCOVERY_REPORT.md)"
+    - "ADR-033 Admission Domain Modernization — APPROVED 2026-08-03 (B greenfield ratified: AdmissionRequest aggregate 1:1 new admission_requests table + AdmissionNote leaf; tenant-by-construction; program_id/level_id FK identity anchors (NOT NULL, same-tenant 404 probes); applicant/guardian embedded VOs shaped to students columns; lifecycle = minimal NEW→ENROLLED(terminal, on confirmed intake)/CANCELLED(terminal) — pipeline rejected; Enrollment Contract ratified (Admission never writes students/enrollments; ENROLLED only on confirmed enrollment intake via ADR-029/BCMP-002 surface; no dead ENROLLED); 3 events v1 w/ tenant_id+admission_id+program_id+level_id; admission.view/create/cancel/enroll permission family; greenfield migration bcmp006_admission_greenfield (2 tables + admissionstatus enum + FKs + indexes, NO contact_attempts); NO ACL (greenfield); vocabulary freeze; island retirement 37 files + 153 tests + read_repository row; baseline 2,361−153−1+F+N (N≥56); OpenAPI 61→66; BCMP-006 UNBLOCKED)"
+    - "BCMP-006 Admission (B greenfield) — IMPLEMENTED 2026-08-03 per ADR-033 (island retired: 37 files + 153 tests + read_repository row + 29 framework tests; greenfield migration a4e8c2f9b1d6 bcmp006_admission_greenfield — admission_requests/admission_notes + admissionstatus enum + 4 FKs + 3 indexes + version, NO contact_attempts, sqlite + live-PG roundtrips on throwaway DBs; AdmissionRequest+AdmissionNote domains, minimal NEW→ENROLLED/CANCELLED lifecycle, 3 events v1; tenant-scoped/version-guarded/delete-guarded commit-free repos; 4 commands + 2 queries + 6 handlers w/ reference parity 404/422 + enrollment intake probes (ADR-033 §8); 6 API endpoints permission-gated (admission.view/create/cancel/enroll, seeded), ownership probe 403, error map 404/409/422/400; OpenAPI 61→66 paths; 2,279 tests = 2,175+27+77 (N=77≥56); ruff/mypy/compileall/configure_mappers green; real dev DB untouched 7b1e5d9c2a83; report verification/BCMP-006_IMPLEMENTATION_REPORT.md; next BCMP-006R)"
     - "BCMP-007 Assessment (B greenfield)"
     - "BCMP-008 Finance (B greenfield)"
   blocked_evidence: verification/BCI-001_IMPLEMENTATION_REPORT.md
   finding_source: verification/PSR-001_PLATFORM_STABILIZATION_REVIEW.md (F-01)
 
 next:
-  - "BCMP-005R (Independent certification review of BCMP-005 — READ-ONLY, mandatory B+C)"
+  - "BCMP-006R independent certification review of the BCMP-006 implementation (report verification/BCMP-006_IMPLEMENTATION_REPORT.md, migration a4e8c2f9b1d6, commit-per-sprint)"
   - "Revisit R-7 adjacent islands (assessment layer, finance GroupPriceSet) per ADR-030 §2"
   - "Mount app/api/v1/subjects.py (router authored + permission-gated but not registered in main.py — deferred, out of ID-008A scope)"
 

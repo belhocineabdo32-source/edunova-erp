@@ -2,6 +2,51 @@
 
 ---
 
+## [10.42.0] — 2026-08-03
+
+### BCMP-006 — Admission Domain Modernization: IMPLEMENTED (per ADR-033, FROZEN)
+
+**Phase 1 — island retirement (ADR-033 §9).** Removed `app/domains/admission/` (29 files), `app/application/admission/` (5), `app/infrastructure/persistence/admission/` (3) + the 153 island tests (105/33/15) after zero-consumer/import/runtime audits; stripped the 17 dead export tokens from `app/application/__init__.py`; removed the island contract row from `tests/domains/shared/test_read_repository.py`. Retirement baseline **2,175** verified (2,361 − 153 − 4 − 29 exact).
+
+**Phase 2 — greenfield migration `a4e8c2f9b1d6` (`bcmp006_admission_greenfield`).** `admission_requests` (15 columns: tenant-by-construction `tenant_id` NOT NULL, applicant/guardian seed shaped to `students` columns, `program_id`/`level_id` NOT NULL FK anchors, `student_id` NULL, `admissionstatus` default `'NEW'`, ConcurrencyToken `version` default 1, audit timestamps) + `admission_notes` (6 columns, no version) + new PG enum `admissionstatus` (NEW/ENROLLED/CANCELLED) + 4 FKs + 3 indexes; **`admission_contact_attempts` NOT created** (serves only the rejected pipeline — ADR-033 §11); full downgrade. Verified: sqlite roundtrip, live-PG roundtrip on throwaway DBs (upgrade→inspect→downgrade→upgrade, single head), FK enforcement live-probed; real `edunova` dev DB untouched (`7b1e5d9c2a83`).
+
+**Phase 3 — domain.** `AdmissionRequest` aggregate (tenant-by-construction; minimal lifecycle NEW→ENROLLED(terminal, only on confirmed enrollment intake)/CANCELLED(terminal); `request_enrollment` captures the produced `student_id`) + `AdmissionNote` leaf (≤2000 chars, ambient `created_by`, no event); 3 ratified events v1 (AdmissionRequestCreated / AdmissionRequestCancelled / EnrollmentRequested); Applicant/GuardianData VOs with `students`-column parity; Person/Guardian entities + snapshots + pipeline rejected (vocabulary freeze).
+
+**Phase 4 — infrastructure.** Core tables (`PgEnum(create_type=False)`), zero-translation mappers (restore `_version`+`_base_version`), tenant-scoped `SqlAlchemyAdmissionRequestRepository` (version-guarded UPDATE→ConflictError; delete guard raw COUNT on notes→409; unscoped writes refused) + `SqlAlchemyAdmissionNoteRepository` (leaf delete, no version), commit-free.
+
+**Phase 5 — application.** 4 commands + 2 queries + 6 handlers; `_AdmissionReferenceValidator` (program/level/student same-tenant parity 404, level↔program pairing 422); ADR-033 §8 enrollment intake — same-tenant probe on `enrollment_id` (404), student/program/level match (422), terminal transition + `EnrollmentRequested` post-commit; Admission never writes `students`/`enrollments` (no duplicated ownership).
+
+**Phase 6 — API.** 6 ratified endpoints (GET/POST `/admission-requests`, GET `/{id}` with ID-008A ownership probe 403, POST `/{id}/cancel`, POST `/{id}/enroll`, POST `/{id}/notes`) permission-gated `admission.view/create/cancel/enroll` (seeded in `scripts/seed_identity_roles.py` — School Admin + super_admin informational); error map 404/409/422/400; `school_id` mirrors `tenant_id`; no version exposed; **OpenAPI 61 → 66 paths**.
+
+**Quality gates — all green:** pytest **2,279 passed / 0 failed** (= 2,175 retirement baseline + 27 framework re-add + **77 new tests** — N=77 ≥ 56 ✓); ruff 0 new violations (frozen 11-site baseline only); mypy 641 files; compileall; configure_mappers; alembic single head `a4e8c2f9b1d6`; live-PG smoke (insert/read FK-enforced, delete guard ConflictError). Report: `verification/BCMP-006_IMPLEMENTATION_REPORT.md`. **Next: BCMP-006R independent certification review.**
+
+### Changed
+- `PROJECT_STATUS.yaml` — version 10.42.0; BCMP-006 IMPLEMENTED row; next → BCMP-006R
+- `HANDOFF.md` — BCMP-006 IMPLEMENTED current-state block; footer v10.42.0
+- `app/main.py` — `admission` router mounted
+- `scripts/seed_identity_roles.py` — `admission.view/create/cancel/enroll` seeded
+
+---
+
+## [10.41.0] — 2026-08-03
+
+### BCMP-006 Discovery — Admission Business Context (READ-ONLY, STOP GATE HIT)
+- **STOP GATE HIT — ADR-033 REQUIRED (CRITICAL R-1/R-2 + HIGH R-3/R-4).** Admission verified as pure **B greenfield** (ADR-028 §4/§5): no legacy runtime/API/tables/service ever existed — 0 admission tables among 29 public PG tables, 0 alembic migrations (current == head `7b1e5d9c2a83`), 0/61 OpenAPI paths, 16 routers mounted + 1 commented (`billing`) — none admission, **0/39 permission codes** are `.admission.*`.
+- **Full DDD island confirmed:** 37 py files / ~1,933 LOC (`domains/admission` 24 + `application/admission` 5 + `infrastructure/persistence/admission` 3 + 5 glue), born whole in pre-program commit `c5cf391`: 3 fictional tables (`admission_requests`/`admission_contact_attempts`/`admission_notes`) with **zero tenant** at any layer (0 tenant refs in all 153 tests), unanchored `desired_program_code/name` + `desired_level_code/name` free-text snapshots (no FK to modernized `programs`/`levels`), fictional `Person`/`Guardian` entities duplicating real `students.guardian_name/guardian_phone/enrollment_date` columns, 9-state invented pipeline (NEW→…→ENROLLED + DEFERRED/DECLINED/CANCELLED) with no runtime counterpart, 10 events (8 emitted, 2 dead: `InquiryReceived`/`RecommendationGenerated`), dead `ENROLLED`+`EnrollmentRequested` handoff (zero in-tree consumers), unscoped `list_all`/`list_by_status` repository; 153 island tests (105/33/15) on sqlite-only substrate. Version guard correct (mapper restores `_concurrency`+`_base`).
+- Report: `verification/BCMP-006_DISCOVERY_REPORT.md` (7 matrices, D1/D2/D3, 8 audits, Risk Register R-1…R-7, §16 unblocker set).
+
+### ADR-033 — Admission Domain Modernization (APPROVED — FROZEN)
+- **Catalog:** `AdmissionRequest` aggregate 1:1 new `admission_requests` table (tenant-by-construction `tenant_id` NOT NULL; `program_id`→`programs.id` + `level_id`→`levels.id` FK identity anchors NOT NULL with same-tenant 404 probes; optional `student_id`→`students.id`; applicant/guardian embedded VOs shaped to `students` columns; status = new PG enum `admissionstatus` NEW/ENROLLED/CANCELLED; version + audit) + `AdmissionNote` leaf (content ≤2000, created_by ambient). `Person`/`Guardian` entities and `DesiredProgramSnapshot`/`DesiredLevelSnapshot` **rejected** (R-4/R-2).
+- **Lifecycle = ratified minimal set:** `NEW` → `ENROLLED` (terminal, only on confirmed enrollment intake — no dead ENROLLED) ｜ `NEW` → `CANCELLED` (terminal). Contact/recommendation/deferral pipeline REJECTED (invented process, ADR-032 precedent; R-6); commands = CreateAdmissionRequest / CancelAdmissionRequest / RequestEnrollment / AddAdmissionNote + 2 queries.
+- **Enrollment Contract:** Admission never writes `students`/`enrollments`; terminal transition fires only when the Enrollment BC (ADR-029/BCMP-002 surface) confirms the enrollment row; `EnrollmentRequested` = post-commit confirmation (admission_id/tenant_id/program_id/level_id/student_id/enrollment_id); no duplicated lifecycle (R-3).
+- **Events (3, v1):** AdmissionRequestCreated / AdmissionRequestCancelled / EnrollmentRequested — all with tenant_id + admission_id + program_id + level_id (+ student_id/enrollment_id where produced); no in-tree consumers (outbox-ready).
+- **Tenancy & authorization:** `tenant_id` on every table from day one (greenfield — no backfill), repos `_scoped()` with unscoped-write refusal, ID-008A ownership probes → 403; new permission family **`admission.view/create/cancel/enroll`** seeded idempotently (R-5/R-1).
+- **Greenfield migration** `bcmp006_admission_greenfield`: 2 tables + `admissionstatus` enum + 3 FKs + 3 indexes + version; **`admission_contact_attempts` NOT created** (serves only the rejected pipeline — R-6); delete guards (request referenced by notes → 409; notes leaf); full downgrade; no destructive change (ADR-028 §9).
+- **No ACL required** (greenfield — nothing to bridge; D1 verdict; R-7).
+- **Vocabulary freeze:** forbidden — contact attempts, Person/Guardian entities, snapshot refs, WAITING/CONTACT_SCHEDULED/CONTACTED/CONFIRMED/DEFERRED/DECLINED, pipeline events/commands, `preferred_schedule_*`, `source`.
+- **Island retirement:** 37 island files + 153 island tests (105/33/15) + read_repository island row retired; nothing to keep (no legacy admission runtime exists); rewrite in-place per ratified catalog. Baseline **2,361 − 153 − 1 + F + N (N ≥ 56)**; OpenAPI 61 → 66 (6 new endpoints: GET/POST `/admission-requests`, GET `/{id}`, POST `/{id}/cancel`, `/{id}/enroll`, `/{id}/notes`).
+- **Governance only — zero code/schema changes; no commits.** **BCMP-006 UNBLOCKED.** ADR: `docs/architecture/adr/ADR-033-admission-domain-modernization.md`.
+
 ## [10.40.0] — 2026-08-03
 
 ### BCMP-005 — Attendance Domain Modernization IMPLEMENTED (per ADR-032 — awaiting BCMP-005R)

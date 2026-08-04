@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app.domains.admission.exceptions import InvalidAdmissionConfigurationError
+
+_FIRST_NAME_MAX = 100  # production `students.first_name` VARCHAR(100)
+_LAST_NAME_MAX = 100  # production `students.last_name` VARCHAR(100)
+_EMAIL_MAX = 255  # production `students.email` VARCHAR(255)
+_PHONE_MAX = 50  # production `students.phone` VARCHAR(50)
+
+
+@dataclass(frozen=True)
+class Applicant:
+    """Applicant identity captured at request time — an EMBEDDED VALUE
+    OBJECT shaped to the production ``students`` columns (ADR-033 §5.2;
+    R-4: the island's ``Person`` entity is rejected — no second person
+    record, capture-only seed data; Student BC owns the row)."""
+
+    first_name: str
+    last_name: str
+    email: str | None = None
+    phone: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.first_name or not self.first_name.strip():
+            raise InvalidAdmissionConfigurationError(
+                "first_name is required"
+            )
+        if len(self.first_name) > _FIRST_NAME_MAX:
+            raise InvalidAdmissionConfigurationError(
+                f"first_name must be at most {_FIRST_NAME_MAX} characters"
+            )
+        if not self.last_name or not self.last_name.strip():
+            raise InvalidAdmissionConfigurationError("last_name is required")
+        if len(self.last_name) > _LAST_NAME_MAX:
+            raise InvalidAdmissionConfigurationError(
+                f"last_name must be at most {_LAST_NAME_MAX} characters"
+            )
+        if self.email is not None and len(self.email) > _EMAIL_MAX:
+            raise InvalidAdmissionConfigurationError(
+                f"email must be at most {_EMAIL_MAX} characters"
+            )
+        if self.phone is not None and len(self.phone) > _PHONE_MAX:
+            raise InvalidAdmissionConfigurationError(
+                f"phone must be at most {_PHONE_MAX} characters"
+            )

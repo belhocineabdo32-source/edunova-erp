@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-03 (ADR-032)
+**Updated:** 2026-08-03 (ADR-033)
 **Scope:** EduNova Core Domain
 
 ---
@@ -21,6 +21,7 @@
 | ADR-030 | Group Domain Modernization Strategy | APPROVED | 2026-08-02 |
 | ADR-031 | Program Domain Modernization Strategy | APPROVED | 2026-08-02 |
 | ADR-032 | Attendance Domain Modernization Strategy | APPROVED | 2026-08-03 |
+| ADR-033 | Admission Domain Modernization Strategy | APPROVED | 2026-08-03 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -64,6 +65,15 @@ Resolves every BCMP-003 Discovery STOP-GATE finding (R-1/R-2 CRITICAL: pre-exist
 **Date:** 2026-08-03
 
 Resolves every BCMP-005 Discovery STOP-GATE finding (R-1/R-2/R-3 CRITICAL: pre-existing DDD island layers — `domains/attendance`, `application/attendance`, `infrastructure/persistence/attendance` (36 files, commit `c5cf391`) — built on a fictional schema: 3 tables (`attendance_sessions`/`attendance_entries`/`attendance_entry_history`) absent from live PG, no tenant at any layer, invented RECORDING/PUBLISHED/CORRECTED lifecycle + lock/correction/lesson-consumption concepts, student×lesson grain vs production enrollment×session). Ratifies the **production-aligned Attendance catalog**: two aggregates mapped 1:1 to the live 7-column `attendance_records` and 11-column `learning_sessions` tables (tenant_id = school_id zero translation; status = PG `attendancestatus` name-tokens PRESENT/LATE/ABSENT/EXCUSED; per-(enrollment, session) uniqueness `uq_attendance_per_enrollment_session`; legacy-parity invariants — enrollment ACTIVE, enrollment↔session group match, same-tenant ownership). **Lifecycle = production reality only — no states, no transitions** (island lifecycle rejected). **2 events v1** (AttendanceRecorded / LearningSessionCreated) carrying tenant_id + enrollment_id + session_id (ADR-029 §7.3 analog). **Cross-BC contract ratified**: attendance anchors to `learning_sessions` (not `lessons`; re-anchor only via future teaching ADR), frozen reader of enrollments/groups, identity via ICurrentUser only. **Additive schema only**: `version` + `tenant_id` (backfill from school_id, 0 rows → no-op) + index on both tables; no new tables/enums/FKs/unique indexes. **No ACL required** (structural incompatibility — lesson bridge unconstructible; zero-translation mapper). **Vocabulary freeze** (forbidden: attendance_sessions/entries/history, SessionAttendance, RECORDING/PUBLISHED/CORRECTED, lock/correction/history, lesson_consumption, make_up_lesson_id, lesson_id/student_id as attendance keys). **Island retirement approved**: 36 island files + 150 island tests + read_repository row retired; legacy runtime kept as single writer until cut-over. **Baseline**: 2,438 − 150 − r + F + N (N ≥ 60). **Supersedes ADR-028 §4/§5/§10 attendance rows (R-7); ADR-028 §14 exit criteria remain binding.** Governance only — zero code/schema changes. **Unblocks BCMP-005 (Attendance).** See `docs/architecture/adr/ADR-032-attendance-domain-modernization.md`.
+
+## ADR-033 — Admission Domain Modernization Strategy
+
+**Status:** APPROVED
+**Date:** 2026-08-03
+
+Ratifies the **Admission business context** as a clean **B greenfield** (ADR-028 §4/§5 — no legacy runtime/API/tables/service ever existed; the entire reference model is a pre-program DDD island in 2 commits (`c5cf391`): 37 py files / ~1,933 LOC — `domains/admission` (24) + `application/admission` (5) + `infrastructure/persistence/admission` (3) + 5 glue files). Resolves **every BCMP-006 Discovery STOP-GATE finding** (R-1 tenantless — CRITICAL, R-2 unanchored program/level snapshots — CRITICAL, R-3 dead `ENROLLED`/`EnrollmentRequested` handoff — HIGH, R-4 fictional `Person`/`Guardian` entities — HIGH, R-5 zero `.admission.*` permission codes — HIGH, R-6 unratified 9-state pipeline — MEDIUM, R-7 no runtime/API/live-PG parity — LOW). Ratifies the **production-aligned Admission catalog**: one aggregate `AdmissionRequest` (1:1 new `admission_requests` table: tenant-by-construction `tenant_id` NOT NULL, `program_id`→`programs.id` + `level_id`→`levels.id` FK identity NOT NULL, optional `student_id`→`students.id`, applicant/guardian embedded VOs shaped to real `students.guardian_name/guardian_phone/enrollment_date` columns, status = new PG enum `admissionstatus` — `NEW`/`ENROLLED`/`CANCELLED`) + supporting `AdmissionNote` leaf; `Person`/`Guardian` entities and `DesiredProgramSnapshot`/`DesiredLevelSnapshot` **rejected**. **Lifecycle = ratified minimal set**: `NEW` → `ENROLLED` (terminal, only on confirmed enrollment intake) ｜ `NEW` → `CANCELLED` (terminal); the contact/recommendation/deferral pipeline is invented process with no runtime counterpart (ADR-032 precedent) and is rejected. **Enrollment Contract ratified**: Admission never writes `students`/`enrollments`; the **ENROLLED** terminal transition fires only when the Enrollment BC (ADR-029/BCMP-002 surface) has created the enrollment row; `EnrollmentRequested` is a post-commit confirmation event (no dead `ENROLLED`, no duplicated lifecycle). **3 events v1** (AdmissionRequestCreated / AdmissionRequestCancelled / EnrollmentRequested) all carrying tenant_id + admission_id + program_id + level_id (+ student_id/enrollment_id where produced). **Tenancy**: `tenant_id` on every table from day one, repo `_scoped()`, ID-008A ownership probes; new permission family `admission.view/create/cancel/enroll` seeded idempotently. **Additive greenfield migration** `bcmp006_admission_greenfield`: 2 tables + new enum + FKs + indexes + version; `admission_contact_attempts` NOT created (serves only the rejected pipeline); full downgrade. **No ACL required** (greenfield — nothing to bridge; D1 verdict). **Vocabulary freeze** (forbidden: contact attempts, Person/Guardian entities, snapshot refs, WAITING/CONTACT_SCHEDULED/CONTACTED/CONFIRMED/DEFERRED/DECLINED, pipeline events/commands, `preferred_schedule_*`, `source`). **Island retirement approved**: 37 island files + 153 island tests (105/33/15) + `read_repository` row retired; baseline **2,361 − 153 − 1 + F + N (N ≥ 56)**; OpenAPI grows 61 → 66 (6 new endpoints). Governance-only — zero code/schema changes. **Unblocks BCMP-006 (Admission).** See `docs/architecture/adr/ADR-033-admission-domain-modernization.md`.
+
+---
 
 ## ADR-022 — CORE-001A Certification Note Resolutions
 

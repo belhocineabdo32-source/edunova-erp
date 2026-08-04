@@ -1,401 +1,215 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from uuid import uuid4
+from datetime import UTC, datetime
 
 from app.application.admission.commands import (
     AddAdmissionNoteCommand,
     CancelAdmissionRequestCommand,
-    ConfirmRegistrationCommand,
     CreateAdmissionRequestCommand,
-    DeclineRegistrationCommand,
-    DeferRegistrationCommand,
-    QueueAdmissionRequestCommand,
-    RecordContactCommand,
     RequestEnrollmentCommand,
-    RequeueAdmissionRequestCommand,
-    RescheduleContactCommand,
-    ScheduleContactCommand,
 )
 from app.application.admission.dtos import (
     AdmissionNoteDTO,
     AdmissionRequestDTO,
-    ContactAttemptDTO,
 )
 from app.application.admission.queries import (
     GetAdmissionRequestByIdQuery,
-    ListAdmissionRequestsByStatusQuery,
     ListAdmissionRequestsQuery,
 )
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
+from app.domains.admission.entities.admission_note import AdmissionNote
 from app.domains.admission.entities.admission_request import AdmissionRequest
-from app.domains.admission.entities.guardian import Guardian
-from app.domains.admission.entities.person import Person
-from app.domains.admission.exceptions import InvalidAdmissionStateError
-from app.domains.admission.repositories import AdmissionRepository
-from app.domains.admission.value_objects.desired_level import DesiredLevel
-from app.domains.admission.value_objects.desired_program import DesiredProgram
-from app.domains.admission.value_objects.preferred_schedule import (
-    PreferredSchedule,
+from app.domains.admission.exceptions import (
+    InvalidAdmissionConfigurationError,
+    InvalidAdmissionStateError,
 )
-from app.domains.shared.identifier import UserId
+from app.domains.admission.identifiers import AdmissionRequestId
+from app.domains.admission.repositories import (
+    AdmissionNoteRepository,
+    AdmissionRequestRepository,
+)
+from app.domains.admission.value_objects.applicant import Applicant
+from app.domains.admission.value_objects.guardian_data import GuardianData
 from app.domains.shared.result import Failure, Result
+from app.models.enrollment import Enrollment
+from app.repositories.enrollment_repository import EnrollmentRepository
+from app.repositories.level_repository import LevelRepository
+from app.repositories.program_repository import ProgramRepository
+from app.repositories.student_repository import StudentRepository
 
-
-def _request_to_dto(request: AdmissionRequest) -> AdmissionRequestDTO:
-    person = request.person
-    guardian = request.guardian
-    dl = request.desired_level
-    ps = request.preferred_schedule
-
-    contact_attempts = [
-        ContactAttemptDTO(
-            id=str(ca.id),
-            attempted_at=ca.attempted_at.isoformat() if ca.attempted_at else None,
-            result=ca.result,
-            notes=ca.notes,
-        )
-        for ca in request.contact_attempts
-    ]
-    notes = [
-        AdmissionNoteDTO(
-            id=str(n.id),
-            content=n.content,
-            created_by=str(n.audit_info.created_by) if n.audit_info and n.audit_info.created_by else None,
-            created_at=n.audit_info.created_at.isoformat() if n.audit_info and n.audit_info.created_at else None,
-        )
-        for n in request.notes
-    ]
-
-    return AdmissionRequestDTO(
-        id=request.id,
-        person_first_name=person.first_name,
-        person_last_name=person.last_name,
-        person_email=person.email,
-        person_phone=person.phone,
-        desired_program_code=request.desired_program.program_code,
-        desired_program_name=request.desired_program.program_name,
-        status=request.status,
-        source=request.source,
-        version=request.version,
-        guardian_full_name=guardian.full_name if guardian else None,
-        guardian_relationship=guardian.relationship if guardian else None,
-        guardian_phone=guardian.phone if guardian else None,
-        guardian_email=guardian.email if guardian else None,
-        desired_level_code=dl.level_code if dl else None,
-        desired_level_name=dl.level_name if dl else None,
-        preferred_schedule_days=ps.days if ps else None,
-        preferred_schedule_time_slot=ps.time_slot if ps else None,
-        contact_attempts=contact_attempts,
-        notes=notes,
-    )
+# Legacy ORM repositories used READ-ONLY for the cross-BC reference probes
+# (ADR-033 §5.4/§8 — frozen readers; single-writer discipline retained:
+# admission writes only its own tables). Level↔program pairing parity is
+# BCMP-003 precedent (level belongs to program — ADR-033 §9).
 
 
 def _handle_domain_error(e: Exception) -> Failure:
-    if isinstance(e, InvalidAdmissionStateError):
-        return Failure(code="INVALID_STATE", message=str(e))
-    return Failure(code="DOMAIN_ERROR", message=str(e))
+    if isinstance(
+        e,
+        (
+            InvalidAdmissionConfigurationError,
+            InvalidAdmissionStateError,
+        ),
+    ):
+        return Failure(code="VALIDATION", message=str(e))
+    return Failure(code="UNKNOWN", message=str(e))
 
 
-# ---------------------------------------------------------------------------
-# Command Handlers
-# ---------------------------------------------------------------------------
+def _not_found(entity: str, entity_id: object) -> Failure:
+    return Failure(code="NOT_FOUND", message=f"{entity} {entity_id} not found")
+
+
+def _request_dto(request: AdmissionRequest) -> AdmissionRequestDTO:
+    return AdmissionRequestDTO(
+        id=str(request.id),
+        tenant_id=request.tenant_id,
+        first_name=request.applicant.first_name,
+        last_name=request.applicant.last_name,
+        email=request.applicant.email,
+        phone=request.applicant.phone,
+        guardian_name=(
+            request.guardian.guardian_name if request.guardian else None
+        ),
+        guardian_phone=(
+            request.guardian.guardian_phone if request.guardian else None
+        ),
+        program_id=request.program_id,
+        level_id=request.level_id,
+        student_id=request.student_id,
+        status=request.status,
+        created_at=request.created_at,
+        updated_at=request.updated_at,
+        version=request.version,
+    )
+
+
+def _note_dto(note: AdmissionNote) -> AdmissionNoteDTO:
+    return AdmissionNoteDTO(
+        id=str(note.id),
+        tenant_id=note.tenant_id,
+        admission_request_id=note.admission_request_id,
+        content=note.content,
+        created_by=note.created_by,
+        created_at=note.created_at,
+    )
+
+
+class _AdmissionReferenceValidator:
+    """ADR-033 §5.4 invariants 1–3 (read-only, BCMP-004/005
+    ``_ReferenceValidator`` precedent — parity 404):
+
+    1. ``program_id`` references an existing same-tenant program -> 404
+    2. ``level_id`` references an existing same-tenant level -> 404
+       (plus level↔program pairing parity, ADR-033 §9 — BCMP-003
+       precedent -> INVALID_STATE 422)
+    3. ``student_id`` (when present) references an existing same-tenant
+       student -> 404
+    """
+
+    def __init__(
+        self,
+        programs: ProgramRepository,
+        levels: LevelRepository,
+        students: StudentRepository,
+    ) -> None:
+        self._programs = programs
+        self._levels = levels
+        self._students = students
+
+    def validate(
+        self,
+        tenant_id: str,
+        program_id: str,
+        level_id: str,
+        student_id: str | None = None,
+    ) -> Failure | None:
+        program = self._programs.get_by_id(program_id)
+        if program is None or program.school_id != tenant_id:
+            return _not_found("Program", program_id)
+        level = self._levels.get_by_id(level_id)
+        if level is None or level.school_id != tenant_id:
+            return _not_found("Level", level_id)
+        if level.program_id != program_id:
+            return Failure(
+                code="INVALID_STATE",
+                message="The level does not belong to the program",
+            )
+        if student_id is not None:
+            student = self._students.get_by_id(student_id)
+            if student is None or student.school_id != tenant_id:
+                return _not_found("Student", student_id)
+        return None
 
 
 class CreateAdmissionRequestHandler(
-    CommandHandler[CreateAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]]
+    CommandHandler[
+        CreateAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]
+    ]
 ):
     def __init__(
         self,
-        repository: AdmissionRepository,
+        repository: AdmissionRequestRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _AdmissionReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
     def handle(
         self, command: CreateAdmissionRequestCommand
     ) -> Result[AdmissionRequestDTO, Failure]:
-        try:
-            desired_program = DesiredProgram(
-                program_code=command.desired_program_code,
-                program_name=command.desired_program_name,
-            )
-        except ValueError as e:
-            return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        desired_level: DesiredLevel | None = None
-        if command.desired_level_code or command.desired_level_name:
-            try:
-                desired_level = DesiredLevel(
-                    level_code=command.desired_level_code or "",
-                    level_name=command.desired_level_name or "",
-                )
-            except ValueError as e:
-                return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        preferred_schedule: PreferredSchedule | None = None
-        if command.preferred_schedule_days or command.preferred_schedule_time_slot:
-            try:
-                preferred_schedule = PreferredSchedule(
-                    days=command.preferred_schedule_days or (),
-                    time_slot=command.preferred_schedule_time_slot or "",
-                )
-            except ValueError as e:
-                return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
-        guardian: Guardian | None = None
-        if command.guardian_full_name:
-            guardian = Guardian(
-                id=uuid4(),
-                full_name=command.guardian_full_name,
-                relationship=command.guardian_relationship or "",
-                phone=command.guardian_phone or "",
-                email=command.guardian_email or "",
-            )
-
-        person = Person(
-            id=uuid4(),
-            first_name=command.person_first_name,
-            last_name=command.person_last_name,
-            email=command.person_email,
-            phone=command.person_phone,
+        failure = self._validator.validate(
+            command.tenant_id,
+            command.program_id,
+            command.level_id,
+            command.student_id,
         )
-
+        if failure is not None:
+            return Result.failure(failure)  # validator returns plain Failure
         try:
             request = AdmissionRequest.create(
-                person=person,
-                desired_program=desired_program,
-                desired_level=desired_level,
-                preferred_schedule=preferred_schedule,
-                guardian=guardian,
-                source=command.source,
-                request_id=command.request_id,
+                tenant_id=command.tenant_id,
+                applicant=Applicant(
+                    first_name=command.first_name,
+                    last_name=command.last_name,
+                    email=command.email,
+                    phone=command.phone,
+                ),
+                guardian=(
+                    GuardianData(
+                        guardian_name=command.guardian_name,
+                        guardian_phone=command.guardian_phone,
+                    )
+                    if command.guardian_name is not None
+                    or command.guardian_phone is not None
+                    else None
+                ),
+                program_id=command.program_id,
+                level_id=command.level_id,
+                student_id=command.student_id,
             )
-        except ValueError as e:
-            return Result.failure(Failure(code="VALIDATION", message=str(e)))
-
+        except (InvalidAdmissionConfigurationError, ValueError) as e:
+            return Result.failure(_handle_domain_error(e))
         self._repository.add(request)
         self._uow.commit()
         self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class QueueAdmissionRequestHandler(
-    CommandHandler[QueueAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: QueueAdmissionRequestCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.queue()
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class ScheduleContactHandler(
-    CommandHandler[ScheduleContactCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: ScheduleContactCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.schedule_contact(
-                scheduled_at=command.scheduled_at,
-                scheduled_by=command.scheduled_by,
-            )
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class RecordContactHandler(
-    CommandHandler[RecordContactCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: RecordContactCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.record_contact(
-                result=command.result,
-                contacted_by=command.contacted_by,
-            )
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class ConfirmRegistrationHandler(
-    CommandHandler[ConfirmRegistrationCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: ConfirmRegistrationCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.confirm(confirmed_by=command.confirmed_by)
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class DeferRegistrationHandler(
-    CommandHandler[DeferRegistrationCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: DeferRegistrationCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.defer(reason=command.reason, defer_until=command.defer_until)
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class DeclineRegistrationHandler(
-    CommandHandler[DeclineRegistrationCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: DeclineRegistrationCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.decline(reason=command.reason)
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
+        return Result.success(_request_dto(request))
 
 
 class CancelAdmissionRequestHandler(
-    CommandHandler[CancelAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]]
+    CommandHandler[
+        CancelAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]
+    ]
 ):
     def __init__(
         self,
-        repository: AdmissionRepository,
+        repository: AdmissionRequestRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
     ) -> None:
@@ -406,201 +220,188 @@ class CancelAdmissionRequestHandler(
     def handle(
         self, command: CancelAdmissionRequestCommand
     ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
+        request = self._repository.get_by_id(
+            AdmissionRequestId(command.request_id)
+        )
+        if request is None or request.tenant_id != command.tenant_id:
+            return Result.failure(_not_found("AdmissionRequest", command.request_id))
         try:
-            request.cancel(reason=command.reason)
+            request.cancel(cancelled_by=command.cancelled_by)
         except InvalidAdmissionStateError as e:
             return Result.failure(_handle_domain_error(e))
-
         self._repository.update(request)
         self._uow.commit()
         self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class RequeueAdmissionRequestHandler(
-    CommandHandler[RequeueAdmissionRequestCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: RequeueAdmissionRequestCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.requeue()
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
-
-
-class RescheduleContactHandler(
-    CommandHandler[RescheduleContactCommand, Result[AdmissionRequestDTO, Failure]]
-):
-    def __init__(
-        self,
-        repository: AdmissionRepository,
-        uow: UnitOfWork,
-        event_publisher: EventPublisher,
-    ) -> None:
-        self._repository = repository
-        self._uow = uow
-        self._event_publisher = event_publisher
-
-    def handle(
-        self, command: RescheduleContactCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        try:
-            request.reschedule()
-        except InvalidAdmissionStateError as e:
-            return Result.failure(_handle_domain_error(e))
-
-        self._repository.update(request)
-        self._uow.commit()
-        self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
+        return Result.success(_request_dto(request))
 
 
 class RequestEnrollmentHandler(
-    CommandHandler[RequestEnrollmentCommand, Result[AdmissionRequestDTO, Failure]]
+    CommandHandler[
+        RequestEnrollmentCommand, Result[AdmissionRequestDTO, Failure]
+    ]
 ):
+    """Enrollment intake (ADR-033 §8 — "Enrollment confirmation ends
+    Admission"; mission CROSS-BC CONTRACT):
+
+    - the enrollment row is created through the Enrollment BC's OWN
+      ratified application surface (never by Admission — no duplicated
+      ownership, no writes into ``students``/``enrollments``)
+    - the terminal NEW -> ENROLLED transition fires ONLY after the
+      confirmation probes pass:
+        1. request exists + same-tenant -> 404
+        2. enrollment exists + same-tenant -> 404 (frozen reader,
+           attendance-precedent)
+        3. student linkage: the enrollment row's student is the source of
+           truth; a captured ``student_id`` on the request (or in the
+           command) must match the enrollment's student -> 422
+        4. program/level parity: the enrollment's program/level must match
+           the lead's anchors -> 422 (the published handoff record is
+           faithful — no dead ENROLLED, R-3)
+    """
+
     def __init__(
         self,
-        repository: AdmissionRepository,
+        repository: AdmissionRequestRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        enrollments: EnrollmentRepository,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._enrollments = enrollments
 
     def handle(
         self, command: RequestEnrollmentCommand
     ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
+        request = self._repository.get_by_id(
+            AdmissionRequestId(command.request_id)
+        )
+        if request is None or request.tenant_id != command.tenant_id:
+            return Result.failure(_not_found("AdmissionRequest", command.request_id))
+        enrollment = self._probe_enrollment(command)
+        if isinstance(enrollment, Failure):
+            return Result.failure(enrollment)
+        student_id = self._resolve_student(command, request, enrollment)
+        if isinstance(student_id, Failure):
+            return Result.failure(student_id)
         try:
             request.request_enrollment(
+                student_id=student_id,
+                enrollment_id=command.enrollment_id,
                 enrolled_by=command.enrolled_by,
-                target_date=command.target_date,
             )
         except InvalidAdmissionStateError as e:
             return Result.failure(_handle_domain_error(e))
-
         self._repository.update(request)
         self._uow.commit()
         self._event_publisher.publish_many(request.pull_events())
-        return Result.success(_request_to_dto(request))
+        return Result.success(_request_dto(request))
+
+    def _probe_enrollment(
+        self, command: RequestEnrollmentCommand
+    ) -> Enrollment | Failure:
+        """ADR-033 §8 — same-tenant probe on ``enrollment_id`` (frozen
+        reader; 404 parity for missing/foreign)."""
+        enrollment = self._enrollments.get_by_id(command.enrollment_id)
+        if enrollment is None or enrollment.school_id != command.tenant_id:
+            return _not_found("Enrollment", command.enrollment_id)
+        return enrollment
+
+    def _resolve_student(
+        self,
+        command: RequestEnrollmentCommand,
+        request: AdmissionRequest,
+        enrollment: Enrollment,
+    ) -> str | Failure:
+        """Student linkage (ADR-033 §8/§5.2 — capture-only): the
+        enrollment row's student is the source of truth; a captured or
+        command-provided ``student_id`` must match it (422 mismatch)."""
+        captured = command.student_id or request.student_id
+        if captured is not None and captured != enrollment.student_id:
+            return Failure(
+                code="INVALID_STATE",
+                message=(
+                    "The enrollment does not belong to this admission "
+                    "request's student"
+                ),
+            )
+        if request.program_id != enrollment.program_id:
+            return Failure(
+                code="INVALID_STATE",
+                message="The enrollment is for a different program",
+            )
+        if request.level_id != enrollment.level_id:
+            return Failure(
+                code="INVALID_STATE",
+                message="The enrollment is for a different level",
+            )
+        return enrollment.student_id
 
 
 class AddAdmissionNoteHandler(
-    CommandHandler[AddAdmissionNoteCommand, Result[AdmissionRequestDTO, Failure]]
+    CommandHandler[AddAdmissionNoteCommand, Result[AdmissionNoteDTO, Failure]]
 ):
     def __init__(
         self,
-        repository: AdmissionRepository,
+        repository: AdmissionRequestRepository,
+        notes: AdmissionNoteRepository,
         uow: UnitOfWork,
-        event_publisher: EventPublisher,
     ) -> None:
         self._repository = repository
+        self._notes = notes
         self._uow = uow
-        self._event_publisher = event_publisher
 
     def handle(
         self, command: AddAdmissionNoteCommand
-    ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(command.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {command.request_id} not found")
-            )
-
-        request.add_note(
-            content=command.content,
-            created_at=datetime.now(timezone.utc),
-            created_by=UserId(command.created_by) if command.created_by else None,
+    ) -> Result[AdmissionNoteDTO, Failure]:
+        request = self._repository.get_by_id(
+            AdmissionRequestId(command.request_id)
         )
-
-        self._repository.update(request)
+        if request is None or request.tenant_id != command.tenant_id:
+            return Result.failure(_not_found("AdmissionRequest", command.request_id))
+        try:
+            note = request.add_note(
+                content=command.content,
+                created_at=datetime.now(UTC),
+                created_by=command.created_by,
+            )
+        except (InvalidAdmissionConfigurationError, ValueError) as e:
+            return Result.failure(_handle_domain_error(e))
+        self._notes.add(note)
         self._uow.commit()
-        return Result.success(_request_to_dto(request))
-
-
-# ---------------------------------------------------------------------------
-# Query Handlers
-# ---------------------------------------------------------------------------
+        return Result.success(_note_dto(note))
 
 
 class GetAdmissionRequestByIdHandler(
-    QueryHandler[GetAdmissionRequestByIdQuery, Result[AdmissionRequestDTO, Failure]]
+    QueryHandler[
+        GetAdmissionRequestByIdQuery, Result[AdmissionRequestDTO, Failure]
+    ]
 ):
-    def __init__(self, repository: AdmissionRepository) -> None:
+    def __init__(self, repository: AdmissionRequestRepository) -> None:
         self._repository = repository
 
     def handle(
         self, query: GetAdmissionRequestByIdQuery
     ) -> Result[AdmissionRequestDTO, Failure]:
-        request = self._repository.get_by_id(query.request_id)
-        if request is None:
-            return Result.failure(
-                Failure(code="NOT_FOUND", message=f"Admission request {query.request_id} not found")
-            )
-        return Result.success(_request_to_dto(request))
+        request = self._repository.get_by_id(
+            AdmissionRequestId(query.request_id)
+        )
+        if request is None or request.tenant_id != query.tenant_id:
+            return Result.failure(_not_found("AdmissionRequest", query.request_id))
+        return Result.success(_request_dto(request))
 
 
 class ListAdmissionRequestsHandler(
-    QueryHandler[ListAdmissionRequestsQuery, Result[list[AdmissionRequestDTO], Failure]]
+    QueryHandler[
+        ListAdmissionRequestsQuery, Result[list[AdmissionRequestDTO], Failure]
+    ]
 ):
-    def __init__(self, repository: AdmissionRepository) -> None:
+    def __init__(self, repository: AdmissionRequestRepository) -> None:
         self._repository = repository
 
     def handle(
         self, query: ListAdmissionRequestsQuery
     ) -> Result[list[AdmissionRequestDTO], Failure]:
-        requests = self._repository.list_all()
-        return Result.success([_request_to_dto(r) for r in requests])
-
-
-class ListAdmissionRequestsByStatusHandler(
-    QueryHandler[ListAdmissionRequestsByStatusQuery, Result[list[AdmissionRequestDTO], Failure]]
-):
-    def __init__(self, repository: AdmissionRepository) -> None:
-        self._repository = repository
-
-    def handle(
-        self, query: ListAdmissionRequestsByStatusQuery
-    ) -> Result[list[AdmissionRequestDTO], Failure]:
-        requests = self._repository.list_by_status(query.status)
-        return Result.success([_request_to_dto(r) for r in requests])
+        requests = self._repository.list_by_tenant(query.tenant_id)
+        return Result.success([_request_dto(r) for r in requests])
