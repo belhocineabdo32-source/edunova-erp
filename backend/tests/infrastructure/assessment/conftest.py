@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -5,21 +7,29 @@ from sqlalchemy.orm import Session
 from app.infrastructure.persistence.assessment.assessment_repository import (
     SqlAlchemyAssessmentRepository,
 )
-from app.infrastructure.persistence.assessment.assessment_table import metadata
-from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def setup_database():
     yield
 
 
 @pytest.fixture
 def engine():
-    engine = create_engine("sqlite:///:memory:", echo=False)
-    metadata.create_all(engine)
+    engine = create_engine("sqlite:///:memory:")
+    from app.infrastructure.persistence.assessment.assessment_tables import (
+        assessment_notes_table,
+        assessment_results_table,
+        assessments_table,
+    )
+
+    assessments_table.create(engine)
+    assessment_results_table.create(engine)
+    assessment_notes_table.create(engine)
     yield engine
-    metadata.drop_all(engine)
+    assessment_notes_table.drop(engine)
+    assessment_results_table.drop(engine)
+    assessments_table.drop(engine)
 
 
 @pytest.fixture
@@ -33,9 +43,4 @@ def session(engine):
 
 @pytest.fixture
 def repo(session):
-    return SqlAlchemyAssessmentRepository(session)
-
-
-@pytest.fixture
-def uow(session):
-    return SessionUnitOfWork(session)
+    return SqlAlchemyAssessmentRepository(session, tenant_id="school-1")

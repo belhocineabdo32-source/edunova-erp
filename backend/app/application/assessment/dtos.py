@@ -1,50 +1,59 @@
-from dataclasses import dataclass, field
-from datetime import datetime
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 
-
-@dataclass(frozen=True)
-class SkillResultDTO:
-    skill: str
-    score: Decimal | None = None
-    grade: str | None = None
-    pass_fail: str | None = None
-    comments: str | None = None
-
-
-@dataclass(frozen=True)
-class AssessmentResultDTO:
-    student_id: str
-    overall_score: Decimal | None = None
-    overall_grade: str | None = None
-    pass_fail: str | None = None
-    teacher_recommendation: str | None = None
-    teacher_comments: str | None = None
-    recorded_by: str | None = None
-    recorded_at: datetime | None = None
-    skill_results: tuple[SkillResultDTO, ...] = field(default_factory=tuple)
-
-
-@dataclass(frozen=True)
-class NoteDTO:
-    id: str
-    author: str
-    content: str
-    category: str | None = None
+from app.domains.assessment.value_objects.assessment_status import (
+    AssessmentStatus,
+)
 
 
 @dataclass(frozen=True)
 class AssessmentDTO:
+    """Ratified read model (ADR-034 §5.2 — no version exposed at the API
+    boundary, ADR-028 P4; tenant_id carried on every DTO, ADR-027).
+    Carries the per-student roster (``results``) and lifecycle-neutral
+    annotations (``notes``) — island read-model parity (BCMP-007,
+    Discovery §3.4)."""
+
     id: str
-    assessment_type: str
+    tenant_id: str
     program_id: str
     level_id: str
+    status: AssessmentStatus
     group_id: str | None = None
-    unit_number: int | None = None
-    status: str = "SCHEDULED"
-    scheduled_date: str | None = None
-    completed_date: datetime | None = None
-    published_date: datetime | None = None
+    scheduled_date: date | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     version: int = 1
-    results: tuple[AssessmentResultDTO, ...] = field(default_factory=tuple)
-    notes: tuple[NoteDTO, ...] = field(default_factory=tuple)
+    results: tuple[AssessmentResultDTO, ...] = ()
+    notes: tuple[AssessmentNoteDTO, ...] = ()
+
+
+@dataclass(frozen=True)
+class AssessmentResultDTO:
+    """Ratified read model (ADR-034 §5.3 — per-student roster row)."""
+
+    id: str
+    tenant_id: str
+    assessment_id: str
+    student_id: str
+    overall_score: Decimal | None = None
+    overall_grade: str | None = None
+    pass_fail: str | None = None
+    teacher_comments: str | None = None
+    recorded_by: str | None = None
+    recorded_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class AssessmentNoteDTO:
+    """Ratified read model (ADR-034 §5.4)."""
+
+    id: str
+    tenant_id: str
+    assessment_id: str
+    content: str
+    created_by: str | None = None
+    created_at: datetime | None = None

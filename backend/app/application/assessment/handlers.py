@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from decimal import Decimal
+from datetime import UTC, datetime
 
 from app.application.assessment.commands import (
-    AddNoteCommand,
+    AddAssessmentNoteCommand,
     CompleteAssessmentCommand,
     CreateAssessmentCommand,
     PublishAssessmentCommand,
@@ -14,16 +14,14 @@ from app.application.assessment.commands import (
 )
 from app.application.assessment.dtos import (
     AssessmentDTO,
+    AssessmentNoteDTO,
     AssessmentResultDTO,
-    NoteDTO,
-    SkillResultDTO,
 )
 from app.application.assessment.queries import (
     GetAssessmentByIdQuery,
     ListAssessmentsByGroupQuery,
     ListAssessmentsByStatusQuery,
     ListAssessmentsByStudentQuery,
-    ListAssessmentsByTypeQuery,
     ListAssessmentsQuery,
 )
 from app.application.command import CommandHandler
@@ -34,70 +32,144 @@ from app.domains.assessment.entities.assessment import Assessment
 from app.domains.assessment.entities.assessment_note import AssessmentNote
 from app.domains.assessment.entities.assessment_result import AssessmentResult
 from app.domains.assessment.exceptions import (
+    InvalidAssessmentConfigurationError,
     InvalidAssessmentResultError,
     InvalidAssessmentStateError,
 )
+from app.domains.assessment.identifiers import AssessmentId
 from app.domains.assessment.repositories import AssessmentRepository
-from app.domains.assessment.value_objects.grade import Grade
 from app.domains.shared.result import Failure, Result
+from app.repositories.group_repository import GroupRepository
+from app.repositories.level_repository import LevelRepository
+from app.repositories.program_repository import ProgramRepository
+from app.repositories.student_repository import StudentRepository
 
-
-def _result_to_dto(result: AssessmentResult) -> AssessmentResultDTO:
-    return AssessmentResultDTO(
-        student_id=result.student_id,
-        overall_score=result.overall_score,
-        overall_grade=result.overall_grade.value if result.overall_grade else None,
-        pass_fail=result.pass_fail.value if result.pass_fail else None,
-        teacher_recommendation=result.teacher_recommendation,
-        teacher_comments=result.teacher_comments,
-        recorded_by=result.recorded_by,
-        recorded_at=result.recorded_at,
-        skill_results=tuple(
-            SkillResultDTO(
-                skill=sr.skill,
-                score=sr.score,
-                grade=sr.grade.value if sr.grade else None,
-                pass_fail=sr.pass_fail.value if sr.pass_fail else None,
-                comments=sr.comments,
-            )
-            for sr in result.skill_results
-        ),
-    )
-
-
-def _note_to_dto(note: AssessmentNote) -> NoteDTO:
-    return NoteDTO(
-        id=str(note.id),
-        author=note.author,
-        content=note.content,
-        category=note.category,
-    )
-
-
-def _assessment_to_dto(assessment: Assessment) -> AssessmentDTO:
-    return AssessmentDTO(
-        id=assessment.id,
-        assessment_type=assessment.assessment_type,
-        program_id=assessment.program_id,
-        level_id=assessment.level_id,
-        group_id=assessment.group_id,
-        unit_number=assessment.unit_number,
-        status=assessment.status,
-        scheduled_date=assessment.scheduled_date,
-        completed_date=assessment.completed_date,
-        published_date=assessment.published_date,
-        version=assessment.version,
-        results=tuple(_result_to_dto(r) for r in assessment.results),
-        notes=tuple(_note_to_dto(n) for n in assessment.notes),
-    )
+# Legacy ORM repositories used READ-ONLY for the cross-BC reference probes
+# (ADR-034 §5.4 — frozen readers; single-writer discipline retained:
+# assessment writes only its own tables). Level↔program pairing parity is
+# BCMP-003 precedent (level belongs to program — ADR-034 §8).
 
 
 def _handle_domain_error(e: Exception) -> Failure:
     if isinstance(e, InvalidAssessmentStateError):
-        return Failure(code="INVALID_STATE", message=str(e))
-    if isinstance(e, InvalidAssessmentResultError):
-        return Failure(code="INVALID_RESULT", message=str(e))
+        # ADR-034 §5.5 item 5 / §16 exit criteria — lifecycle violations
+        # are state conflicts: 409 ("lifecycle 409"). BCMP-007A F-1
+        # closure: the ADR contract is authoritative over the inherited
+        # admission 400 mapping (report of BCMP-007R).
+        return Failure(code="CONFLICT", message=str(e))
+    if isinstance(
+        e,
+        (
+            InvalidAssessmentConfigurationError,
+            InvalidAssessmentResultError,
+        ),
+    ):
+        return Failure(code="VALIDATION", message=str(e))
     return Failure(code="UNKNOWN", message=str(e))
+
+
+def _not_found(entity: str, entity_id: object) -> Failure:
+    return Failure(code="NOT_FOUND", message=f"{entity} {entity_id} not found")
+
+
+def _result_dto(result: AssessmentResult) -> AssessmentResultDTO:
+    return AssessmentResultDTO(
+        id=str(result.id),
+        tenant_id=result.tenant_id,
+        assessment_id=result.assessment_id,
+        student_id=result.student_id,
+        overall_score=result.overall_score,
+        overall_grade=result.overall_grade,
+        pass_fail=result.pass_fail,
+        teacher_comments=result.teacher_comments,
+        recorded_by=result.recorded_by,
+        recorded_at=result.recorded_at,
+    )
+
+
+def _note_dto(note: AssessmentNote) -> AssessmentNoteDTO:
+    return AssessmentNoteDTO(
+        id=str(note.id),
+        tenant_id=note.tenant_id,
+        assessment_id=note.assessment_id,
+        content=note.content,
+        created_by=note.created_by,
+        created_at=note.created_at,
+    )
+
+
+def _assessment_dto(assessment: Assessment) -> AssessmentDTO:
+    return AssessmentDTO(
+        id=str(assessment.id),
+        tenant_id=assessment.tenant_id,
+        program_id=assessment.program_id,
+        level_id=assessment.level_id,
+        status=assessment.status,
+        group_id=assessment.group_id,
+        scheduled_date=assessment.scheduled_date,
+        created_at=assessment.created_at,
+        updated_at=assessment.updated_at,
+        version=assessment.version,
+        results=tuple(_result_dto(r) for r in assessment.results),
+        notes=tuple(_note_dto(n) for n in assessment.notes),
+    )
+
+
+class _AssessmentReferenceValidator:
+    """ADR-034 §5.4 invariants 1–4 (read-only, BCMP-004/005/006
+    ``_ReferenceValidator`` precedent — parity 404):
+
+    1. ``program_id`` references an existing same-tenant program -> 404
+    2. ``level_id`` references an existing same-tenant level -> 404
+       (plus level↔program pairing parity, ADR-034 §8 — BCMP-003
+       precedent -> INVALID_STATE 422)
+    3. ``group_id`` (when present) references an existing same-tenant
+       group -> 404
+    4. every ``student_id`` in the roster references an existing
+       same-tenant student -> 404 (the roster is persisted as per-student
+       result rows — no unanchored results)
+    """
+
+    def __init__(
+        self,
+        programs: ProgramRepository,
+        levels: LevelRepository,
+        groups: GroupRepository,
+        students: StudentRepository,
+    ) -> None:
+        self._programs = programs
+        self._levels = levels
+        self._groups = groups
+        self._students = students
+
+    def validate(
+        self,
+        tenant_id: str,
+        program_id: str,
+        level_id: str,
+        student_ids: list[str],
+        group_id: str | None = None,
+    ) -> Failure | None:
+        program = self._programs.get_by_id(program_id)
+        if program is None or program.school_id != tenant_id:
+            return _not_found("Program", program_id)
+        level = self._levels.get_by_id(level_id)
+        if level is None or level.school_id != tenant_id:
+            return _not_found("Level", level_id)
+        if level.program_id != program_id:
+            return Failure(
+                code="INVALID_STATE",
+                message="The level does not belong to the program",
+            )
+        if group_id is not None:
+            group = self._groups.get_by_id(group_id)
+            if group is None or group.school_id != tenant_id:
+                return _not_found("Group", group_id)
+        for student_id in student_ids:
+            student = self._students.get_by_id(student_id)
+            if student is None or student.school_id != tenant_id:
+                return _not_found("Student", student_id)
+        return None
 
 
 class CreateAssessmentHandler(
@@ -108,31 +180,42 @@ class CreateAssessmentHandler(
         repository: AssessmentRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        validator: _AssessmentReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
     def handle(
         self, command: CreateAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
+        failure = self._validator.validate(
+            command.tenant_id,
+            command.program_id,
+            command.level_id,
+            list(command.student_ids),
+            command.group_id,
+        )
+        if failure is not None:
+            return Result.failure(failure)
         try:
             assessment = Assessment.create(
-                assessment_type=command.assessment_type,
+                tenant_id=command.tenant_id,
                 program_id=command.program_id,
                 level_id=command.level_id,
                 student_ids=command.student_ids,
                 group_id=command.group_id,
-                unit_number=command.unit_number,
                 scheduled_date=command.scheduled_date,
-                assessment_id=command.assessment_id,
             )
-        except InvalidAssessmentResultError as e:
+        except (InvalidAssessmentResultError, ValueError) as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.add(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
 class StartAssessmentHandler(
@@ -151,13 +234,12 @@ class StartAssessmentHandler(
     def handle(
         self, command: StartAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
             assessment.start(started_by=command.started_by)
@@ -166,11 +248,13 @@ class StartAssessmentHandler(
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
 class RecordResultHandler(
-    CommandHandler[RecordResultCommand, Result[AssessmentDTO, Failure]]
+    CommandHandler[RecordResultCommand, Result[AssessmentResultDTO, Failure]]
 ):
     def __init__(
         self,
@@ -184,43 +268,40 @@ class RecordResultHandler(
 
     def handle(
         self, command: RecordResultCommand
-    ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+    ) -> Result[AssessmentResultDTO, Failure]:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
-            grade = Grade(value=command.grade) if command.grade else Grade.c()
-            skill_scores = None
-            if command.skill_scores:
-                skill_scores = [
-                    (
-                        s["skill"],
-                        Decimal(str(s["score"])),
-                        Grade(value=s["grade"]) if s.get("grade") else Grade.c(),
-                        s.get("comments"),
-                    )
-                    for s in command.skill_scores
-                ]
             assessment.record_result(
                 student_id=command.student_id,
-                score=command.score,
-                grade=grade,
-                recorded_by=command.recorded_by,
+                overall_score=command.overall_score,
+                overall_grade=command.overall_grade,
+                pass_fail=command.pass_fail,
                 teacher_comments=command.teacher_comments,
-                teacher_recommendation=command.teacher_recommendation,
-                skill_scores=skill_scores,
+                recorded_by=command.recorded_by,
             )
-        except (InvalidAssessmentStateError, InvalidAssessmentResultError) as e:
+        except (
+            InvalidAssessmentResultError,
+            InvalidAssessmentStateError,
+        ) as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        result = next(
+            (r for r in assessment.results if r.student_id == command.student_id),
+            None,
+        )
+        if result is None:
+            return Result.failure(
+                _not_found("AssessmentResult", command.student_id)
+            )
+        return Result.success(_result_dto(result))
 
 
 class CompleteAssessmentHandler(
@@ -239,13 +320,12 @@ class CompleteAssessmentHandler(
     def handle(
         self, command: CompleteAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
             assessment.complete(completed_by=command.completed_by)
@@ -254,7 +334,9 @@ class CompleteAssessmentHandler(
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
 class PublishAssessmentHandler(
@@ -273,13 +355,12 @@ class PublishAssessmentHandler(
     def handle(
         self, command: PublishAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
             assessment.publish(published_by=command.published_by)
@@ -288,11 +369,15 @@ class PublishAssessmentHandler(
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
 class RescheduleAssessmentHandler(
-    CommandHandler[RescheduleAssessmentCommand, Result[AssessmentDTO, Failure]]
+    CommandHandler[
+        RescheduleAssessmentCommand, Result[AssessmentDTO, Failure]
+    ]
 ):
     def __init__(
         self,
@@ -307,22 +392,23 @@ class RescheduleAssessmentHandler(
     def handle(
         self, command: RescheduleAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
-            assessment.reschedule()
+            assessment.reschedule(command.scheduled_date)
         except InvalidAssessmentStateError as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
 class ReopenAssessmentHandler(
@@ -341,13 +427,12 @@ class ReopenAssessmentHandler(
     def handle(
         self, command: ReopenAssessmentCommand
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
+                _not_found("Assessment", command.assessment_id)
             )
         try:
             assessment.reopen(started_by=command.started_by)
@@ -356,41 +441,45 @@ class ReopenAssessmentHandler(
         self._repository.update(assessment)
         self._uow.commit()
         self._event_publisher.publish_many(assessment.pull_events())
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(
+            _assessment_dto(assessment)
+        )
 
 
-class AddNoteHandler(
-    CommandHandler[AddNoteCommand, Result[AssessmentDTO, Failure]]
+class AddAssessmentNoteHandler(
+    CommandHandler[
+        AddAssessmentNoteCommand, Result[AssessmentNoteDTO, Failure]
+    ]
 ):
     def __init__(
         self,
         repository: AssessmentRepository,
         uow: UnitOfWork,
-        event_publisher: EventPublisher,
     ) -> None:
         self._repository = repository
         self._uow = uow
-        self._event_publisher = event_publisher
 
     def handle(
-        self, command: AddNoteCommand
-    ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(command.assessment_id)
-        if assessment is None:
-            return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {command.assessment_id} not found",
-                )
-            )
-        assessment.add_note(
-            author=command.author,
-            content=command.content,
-            category=command.category,
+        self, command: AddAssessmentNoteCommand
+    ) -> Result[AssessmentNoteDTO, Failure]:
+        assessment = self._repository.get_by_id(
+            AssessmentId(command.assessment_id)
         )
+        if assessment is None or assessment.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("Assessment", command.assessment_id)
+            )
+        try:
+            note = assessment.add_note(
+                content=command.content,
+                created_at=datetime.now(UTC),
+                created_by=command.created_by,
+            )
+        except (InvalidAssessmentConfigurationError, ValueError) as e:
+            return Result.failure(_handle_domain_error(e))
         self._repository.update(assessment)
         self._uow.commit()
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(_note_dto(note))
 
 
 class GetAssessmentByIdHandler(
@@ -402,15 +491,14 @@ class GetAssessmentByIdHandler(
     def handle(
         self, query: GetAssessmentByIdQuery
     ) -> Result[AssessmentDTO, Failure]:
-        assessment = self._repository.get_by_id(query.assessment_id)
-        if assessment is None:
+        assessment = self._repository.get_by_id(
+            AssessmentId(query.assessment_id)
+        )
+        if assessment is None or assessment.tenant_id != query.tenant_id:
             return Result.failure(
-                Failure(
-                    code="NOT_FOUND",
-                    message=f"Assessment {query.assessment_id} not found",
-                )
+                _not_found("Assessment", query.assessment_id)
             )
-        return Result.success(_assessment_to_dto(assessment))
+        return Result.success(_assessment_dto(assessment))
 
 
 class ListAssessmentsHandler(
@@ -422,8 +510,13 @@ class ListAssessmentsHandler(
     def handle(
         self, query: ListAssessmentsQuery
     ) -> Result[list[AssessmentDTO], Failure]:
-        assessments = self._repository.list_all()
-        return Result.success([_assessment_to_dto(a) for a in assessments])
+        assessments = self._repository.list_by_tenant(query.tenant_id)
+        return Result.success(
+            [
+                _assessment_dto(a)
+                for a in assessments
+            ]
+        )
 
 
 class ListAssessmentsByStatusHandler(
@@ -437,23 +530,15 @@ class ListAssessmentsByStatusHandler(
     def handle(
         self, query: ListAssessmentsByStatusQuery
     ) -> Result[list[AssessmentDTO], Failure]:
-        assessments = self._repository.list_by_status(query.status)
-        return Result.success([_assessment_to_dto(a) for a in assessments])
-
-
-class ListAssessmentsByTypeHandler(
-    QueryHandler[
-        ListAssessmentsByTypeQuery, Result[list[AssessmentDTO], Failure]
-    ]
-):
-    def __init__(self, repository: AssessmentRepository) -> None:
-        self._repository = repository
-
-    def handle(
-        self, query: ListAssessmentsByTypeQuery
-    ) -> Result[list[AssessmentDTO], Failure]:
-        assessments = self._repository.list_by_type(query.assessment_type)
-        return Result.success([_assessment_to_dto(a) for a in assessments])
+        assessments = self._repository.list_by_status(
+            query.tenant_id, query.status
+        )
+        return Result.success(
+            [
+                _assessment_dto(a)
+                for a in assessments
+            ]
+        )
 
 
 class ListAssessmentsByGroupHandler(
@@ -467,8 +552,15 @@ class ListAssessmentsByGroupHandler(
     def handle(
         self, query: ListAssessmentsByGroupQuery
     ) -> Result[list[AssessmentDTO], Failure]:
-        assessments = self._repository.list_by_group(query.group_id)
-        return Result.success([_assessment_to_dto(a) for a in assessments])
+        assessments = self._repository.list_by_group(
+            query.tenant_id, query.group_id
+        )
+        return Result.success(
+            [
+                _assessment_dto(a)
+                for a in assessments
+            ]
+        )
 
 
 class ListAssessmentsByStudentHandler(
@@ -482,5 +574,12 @@ class ListAssessmentsByStudentHandler(
     def handle(
         self, query: ListAssessmentsByStudentQuery
     ) -> Result[list[AssessmentDTO], Failure]:
-        assessments = self._repository.list_by_student(query.student_id)
-        return Result.success([_assessment_to_dto(a) for a in assessments])
+        assessments = self._repository.list_by_student(
+            query.tenant_id, query.student_id
+        )
+        return Result.success(
+            [
+                _assessment_dto(a)
+                for a in assessments
+            ]
+        )

@@ -1,100 +1,118 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from app.application.command import Command
 
 
+@dataclass(frozen=True)
 class CreateAssessmentCommand(Command):
-    def __init__(
-        self,
-        assessment_type: str,
-        program_id: str,
-        level_id: str,
-        student_ids: list[str],
-        group_id: str | None = None,
-        unit_number: int | None = None,
-        scheduled_date: str | None = None,
-        assessment_id: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.assessment_type = assessment_type
-        self.program_id = program_id
-        self.level_id = level_id
-        self.student_ids = student_ids
-        self.group_id = group_id
-        self.unit_number = unit_number
-        self.scheduled_date = scheduled_date
-        self.assessment_id = assessment_id
+    """Ratified command (ADR-034 §7) — POST /assessments.
+
+    Tenant comes from the ambient ICurrentUser (ADR-027). Program/level
+    (and optional group + the student roster) same-tenant existence is
+    enforced by ``_AssessmentReferenceValidator`` (ADR-034 §5.4 — parity
+    404). The roster (>= 1 student) is persisted as per-student result
+    rows at create."""
+
+    tenant_id: str
+    program_id: str
+    level_id: str
+    student_ids: tuple[str, ...]
+    group_id: str | None = None
+    scheduled_date: date | None = None
 
 
+@dataclass(frozen=True)
 class StartAssessmentCommand(Command):
-    def __init__(self, assessment_id: str, started_by: str) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.started_by = started_by
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/start.
+
+    SCHEDULED -> IN_PROGRESS. ``started_by`` is the ambient ICurrentUser
+    identity (empty-safe)."""
+
+    tenant_id: str
+    assessment_id: str
+    started_by: str | None = None
 
 
+@dataclass(frozen=True)
 class RecordResultCommand(Command):
-    def __init__(
-        self,
-        assessment_id: str,
-        student_id: str,
-        score: Decimal,
-        grade: str,
-        recorded_by: str,
-        teacher_comments: str | None = None,
-        teacher_recommendation: str | None = None,
-        skill_scores: list[dict] | None = None,
-    ) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.student_id = student_id
-        self.score = score
-        self.grade = grade
-        self.recorded_by = recorded_by
-        self.teacher_comments = teacher_comments
-        self.teacher_recommendation = teacher_recommendation
-        self.skill_scores = skill_scores
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/results.
+
+    Records a per-student outcome (score/grade/pass_fail/comments);
+    guarded: not after PUBLISHED; the student must be on the roster.
+    ``recorded_by`` is the ambient ICurrentUser identity (empty-safe)."""
+
+    tenant_id: str
+    assessment_id: str
+    student_id: str
+    overall_score: Decimal | None = None
+    overall_grade: str | None = None
+    pass_fail: str | None = None
+    teacher_comments: str | None = None
+    recorded_by: str | None = None
 
 
+@dataclass(frozen=True)
 class CompleteAssessmentCommand(Command):
-    def __init__(self, assessment_id: str, completed_by: str) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.completed_by = completed_by
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/complete.
+
+    IN_PROGRESS -> COMPLETED. ``completed_by`` is the ambient ICurrentUser
+    identity (empty-safe)."""
+
+    tenant_id: str
+    assessment_id: str
+    completed_by: str | None = None
 
 
+@dataclass(frozen=True)
 class PublishAssessmentCommand(Command):
-    def __init__(self, assessment_id: str, published_by: str) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.published_by = published_by
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/publish.
+
+    COMPLETED -> PUBLISHED — TERMINAL; results released. ``published_by``
+    is the ambient ICurrentUser identity (empty-safe)."""
+
+    tenant_id: str
+    assessment_id: str
+    published_by: str | None = None
 
 
+@dataclass(frozen=True)
 class RescheduleAssessmentCommand(Command):
-    def __init__(self, assessment_id: str) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/reschedule.
+
+    IN_PROGRESS -> SCHEDULED with the updated ``scheduled_date`` (re-emits
+    AssessmentScheduled — island behavior)."""
+
+    tenant_id: str
+    assessment_id: str
+    scheduled_date: date | None = None
 
 
+@dataclass(frozen=True)
 class ReopenAssessmentCommand(Command):
-    def __init__(self, assessment_id: str, started_by: str) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.started_by = started_by
+    """Ratified command (ADR-034 §7) — POST /assessments/{id}/reopen.
+
+    COMPLETED -> IN_PROGRESS (re-emits AssessmentStarted — island
+    behavior). ``started_by`` is the ambient ICurrentUser identity
+    (empty-safe)."""
+
+    tenant_id: str
+    assessment_id: str
+    started_by: str | None = None
 
 
-class AddNoteCommand(Command):
-    def __init__(
-        self,
-        assessment_id: str,
-        author: str,
-        content: str,
-        category: str | None = None,
-    ) -> None:
-        super().__init__()
-        self.assessment_id = assessment_id
-        self.author = author
-        self.content = content
-        self.category = category
+@dataclass(frozen=True)
+class AddAssessmentNoteCommand(Command):
+    """Ratified supporting command (ADR-034 §7) —
+    POST /assessments/{id}/notes.
+
+    Lifecycle-neutral (no status change); no event in the ratified catalog
+    (ADR-034 §10). Content <= 2000."""
+
+    tenant_id: str
+    assessment_id: str
+    content: str
+    created_by: str | None = None

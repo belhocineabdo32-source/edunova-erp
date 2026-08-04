@@ -18,6 +18,7 @@ from app.domains.admission.repositories.admission_request_repository import (
     AdmissionRequestRepository,
 )
 from app.domains.assessment.entities.assessment import Assessment
+from app.domains.assessment.identifiers import AssessmentId
 from app.domains.assessment.repositories.assessment_repository import (
     AssessmentRepository,
 )
@@ -291,9 +292,12 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
+    # BCMP-007A F-2 closure (ADR-034 §14): production-anchored
+    # AssessmentRepository contract re-added after the island retirement
+    # (BCMP-003/004/005/006 precedent).
+    ("assessment", AssessmentRepository, Assessment, AssessmentId),
     ("admission_request", AdmissionRequestRepository, AdmissionRequest, AdmissionRequestId),
     ("admission_note", AdmissionNoteRepository, AdmissionNote, AdmissionNoteId),
-    ("assessment", AssessmentRepository, Assessment, str),
     (
         "attendance_record",
         AttendanceRecordRepository,

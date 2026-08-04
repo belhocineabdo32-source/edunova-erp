@@ -1,37 +1,46 @@
-from abc import abstractmethod
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
 
 from app.domains.assessment.entities.assessment import Assessment
+from app.domains.assessment.identifiers import AssessmentId
 from app.domains.shared.read_repository import IReadRepository
-from app.domains.shared.repository import Repository
 
 
-class AssessmentRepository(Repository["Assessment"], IReadRepository[Assessment, str]):
-    @abstractmethod
-    def next_id(self) -> str: ...
+class AssessmentRepository(
+    IReadRepository[Assessment, AssessmentId], ABC
+):
+    """AssessmentRepository contract (ADR-034 §5/§6/§11).
+
+    Implementations must be tenant-scoped (P3 — ``_scoped()``; unscoped
+    writes refused), commit-free (UoW-owned), version-guarded (P4 — UPDATE
+    ... WHERE version = base -> ConflictError -> 409), and delete-guarded
+    (ADR-034 §5.6 — raw COUNT over results/notes -> ConflictError -> 409;
+    no delete command exists in the ratified surface)."""
 
     @abstractmethod
     def add(self, assessment: Assessment) -> None: ...
 
     @abstractmethod
-    def get_by_id(self, assessment_id: str) -> Assessment | None: ...
-
-    @abstractmethod
-    def exists_by_id(self, id: str) -> bool: ...
-
-    @abstractmethod
     def update(self, assessment: Assessment) -> None: ...
 
     @abstractmethod
-    def list_all(self) -> list[Assessment]: ...
+    def remove(self, assessment: Assessment) -> None: ...
 
     @abstractmethod
-    def list_by_status(self, status: str) -> list[Assessment]: ...
+    def list_by_tenant(self, tenant_id: str) -> list[Assessment]: ...
 
     @abstractmethod
-    def list_by_type(self, assessment_type: str) -> list[Assessment]: ...
+    def list_by_status(
+        self, tenant_id: str, status: str
+    ) -> list[Assessment]: ...
 
     @abstractmethod
-    def list_by_group(self, group_id: str) -> list[Assessment]: ...
+    def list_by_group(
+        self, tenant_id: str, group_id: str
+    ) -> list[Assessment]: ...
 
     @abstractmethod
-    def list_by_student(self, student_id: str) -> list[Assessment]: ...
+    def list_by_student(
+        self, tenant_id: str, student_id: str
+    ) -> list[Assessment]: ...

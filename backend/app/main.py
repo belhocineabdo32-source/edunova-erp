@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.api.v1.academic_years import router as academic_years_router
 # BCMP-006 (Admission BC — ADR-033)
 from app.api.v1 import admission as admission_api
+from app.api.v1 import assessment as assessment_api
 from app.api.v1.attendance import router as attendance_router
 from app.api.v1.classes import (
     router as classes_router,
@@ -67,6 +68,7 @@ app.include_router(enrollments_router)
 app.include_router(attendance_router)
 # BCMP-006 (Admission BC — ADR-033)
 app.include_router(admission_api.router)
+app.include_router(assessment_api.router)
 app.include_router(lessons_router)  # BCMP-001 (Teaching BC)
 # app.include_router(billing_router)  # Legacy billing has model issues
 # New Identity API (ID-006)

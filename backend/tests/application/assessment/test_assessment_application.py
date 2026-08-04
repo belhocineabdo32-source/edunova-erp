@@ -1,9 +1,28 @@
+"""BCMP-007 (Assessment BC) — application handler tests (ADR-034 §5.4/§7).
+
+Covers: CreateAssessment (program/level/group/student same-tenant parity
+-> 404, level<->program pairing -> INVALID_STATE 422, roster >= 1 ->
+VALIDATION, post-commit AssessmentScheduled), the lifecycle commands
+(Start/Complete/Publish/Reschedule/Reopen — state guards -> CONFLICT 409
+per ADR-034 §5.5; BCMP-007A F-1, post-commit events in ADR-034 §10
+order), RecordResult (unknown student, terminal guard,
+StudentPassed/StudentFailed), AddAssessmentNote (content bound ->
+VALIDATION, no event), the ratified queries (GetById/List/
+ByStatus/ByGroup/ByStudent), the tenant-isolation invariant across every
+handler, and the ABSENCE of any type-dimension surface.
+"""
+
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
 from app.application.assessment.commands import (
-    AddNoteCommand,
+    AddAssessmentNoteCommand,
     CompleteAssessmentCommand,
     CreateAssessmentCommand,
     PublishAssessmentCommand,
@@ -13,765 +32,594 @@ from app.application.assessment.commands import (
     StartAssessmentCommand,
 )
 from app.application.assessment.handlers import (
-    AddNoteHandler,
+    AddAssessmentNoteHandler,
     CompleteAssessmentHandler,
     CreateAssessmentHandler,
     GetAssessmentByIdHandler,
     ListAssessmentsByGroupHandler,
     ListAssessmentsByStatusHandler,
     ListAssessmentsByStudentHandler,
-    ListAssessmentsByTypeHandler,
     ListAssessmentsHandler,
     PublishAssessmentHandler,
     RecordResultHandler,
     ReopenAssessmentHandler,
     RescheduleAssessmentHandler,
     StartAssessmentHandler,
+    _AssessmentReferenceValidator,
 )
 from app.application.assessment.queries import (
     GetAssessmentByIdQuery,
     ListAssessmentsByGroupQuery,
     ListAssessmentsByStatusQuery,
     ListAssessmentsByStudentQuery,
-    ListAssessmentsByTypeQuery,
     ListAssessmentsQuery,
 )
-from app.domains.assessment.entities.assessment import Assessment
-from app.domains.assessment.repositories import AssessmentRepository
-from app.domains.assessment.value_objects.grade import Grade
+from app.db.base import Base
+from app.domains.assessment.events import (
+    AssessmentCompleted,
+    AssessmentPublished,
+    AssessmentScheduled,
+    AssessmentStarted,
+    StudentFailed,
+    StudentPassed,
+)
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.assessment.assessment_repository import (
+    SqlAlchemyAssessmentRepository,
+)
+from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.models.group import Group
+from app.models.level import Level
+from app.models.program import Program
+from app.models.student import Student, StudentStatus
+from app.repositories.group_repository import GroupRepository
+from app.repositories.level_repository import LevelRepository
+from app.repositories.program_repository import ProgramRepository
+from app.repositories.student_repository import StudentRepository
+
+TENANT = "tenant-a"
+OTHER = "tenant-b"
 
 
-class InMemoryAssessmentRepository(AssessmentRepository):
-    def __init__(self) -> None:
-        self._store: dict[str, Assessment] = {}
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    # Greenfield core tables are NOT registered on Base.metadata (no
+    # legacy ORM model exists for Assessment — ADR-034 §11) — create them
+    # explicitly, mirroring the migration DDL.
+    from app.infrastructure.persistence.assessment.assessment_tables import (
+        assessment_notes_table,
+        assessment_results_table,
+        assessments_table,
+    )
 
-    def next_id(self) -> str:
-        from uuid import uuid4
-        return str(uuid4())
-
-    def add(self, assessment: Assessment) -> None:
-        self._store[assessment.id] = assessment
-
-    def get_by_id(self, assessment_id: str) -> Assessment | None:
-        return self._store.get(assessment_id)
-
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
-
-    def update(self, assessment: Assessment) -> None:
-        self._store[assessment.id] = assessment
-
-    def list_all(self) -> list[Assessment]:
-        return list(self._store.values())
-
-    def list_by_status(self, status: str) -> list[Assessment]:
-        return [a for a in self._store.values() if a.status == status]
-
-    def list_by_type(self, assessment_type: str) -> list[Assessment]:
-        return [a for a in self._store.values() if a.assessment_type == assessment_type]
-
-    def list_by_group(self, group_id: str) -> list[Assessment]:
-        return [a for a in self._store.values() if a.group_id == group_id]
-
-    def list_by_student(self, student_id: str) -> list[Assessment]:
-        return [a for a in self._store.values() if any(r.student_id == student_id for r in a.results)]
-
-    def get(self, object_id: str) -> Assessment | None:
-        return self.get_by_id(object_id)
-
-    def remove(self, assessment: Assessment) -> None:
-        self._store.pop(assessment.id, None)
-
-    def exists(self, **filters: object) -> bool:
-        for a in self._store.values():
-            match = True
-            for col, val in filters.items():
-                if getattr(a, col, None) != val:
-                    match = False
-                    break
-            if match:
-                return True
-        return False
+    assessments_table.create(engine)
+    assessment_results_table.create(engine)
+    assessment_notes_table.create(engine)
+    s = Session(engine)
+    try:
+        yield s
+    finally:
+        s.close()
+        engine.dispose()
 
 
-class FakeUnitOfWork:
-    def __init__(self) -> None:
-        self.committed = False
-
-    def commit(self) -> None:
-        self.committed = True
-
-    def rollback(self) -> None:
-        pass
-
-    def flush(self) -> None:
-        pass
+@pytest.fixture
+def publisher():
+    return InMemoryEventPublisher()
 
 
-class FakeEventPublisher:
-    def __init__(self) -> None:
-        self.published_events: list = []
-
-    def publish(self, event: object) -> None:
-        self.published_events.append(event)
-
-    def publish_many(self, events: list) -> None:
-        self.published_events.extend(events)
-
-    def subscribe(self, event_type: type, handler: object) -> None:
-        pass
+def _capture(publisher, event_cls):
+    captured = []
+    publisher.subscribe(event_cls, captured.append)
+    return captured
 
 
-class TestCreateAssessmentHandler:
-    def test_creates_assessment(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CreateAssessmentCommand(
-                assessment_type="UNIT_TEST",
-                program_id="p1",
-                level_id="l1",
-                student_ids=["s1", "s2"],
-                scheduled_date="2026-08-01",
-            )
+def _seed_refs(session, tenant=TENANT) -> None:
+    s = Session(session.get_bind())
+    try:
+        s.add_all(
+            [
+                Program(
+                    id="prog-1", school_id=tenant, tenant_id=tenant, version=1,
+                    code="P1", name="Prog",
+                ),
+                Level(
+                    id="lvl-1", school_id=tenant, tenant_id=tenant, version=1,
+                    program_id="prog-1", code="L1", name="Level One",
+                ),
+                Group(
+                    id="grp-1", school_id=tenant, tenant_id=tenant,
+                    version=1, subject_id="subj-1", program_id="prog-1",
+                    level_id="lvl-1", code="G1", name="Group One",
+                    status="ACTIVE",
+                ),
+                Student(
+                    id="stu-1", school_id=tenant, student_code="S-1",
+                    first_name="Ada", last_name="Lovelace",
+                    gender="female", enrollment_date=None,
+                    status=StudentStatus.ACTIVE,
+                ),
+                Student(
+                    id="stu-2", school_id=tenant, student_code="S-2",
+                    first_name="Grace", last_name="Hopper",
+                    gender="female", enrollment_date=None,
+                    status=StudentStatus.ACTIVE,
+                ),
+            ]
         )
+        s.commit()
+    finally:
+        s.close()
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.assessment_type == "UNIT_TEST"
-        assert dto.program_id == "p1"
-        assert dto.level_id == "l1"
-        assert dto.status == "SCHEDULED"
-        assert dto.version == 1
-        assert uow.committed
+
+def _repo(session, tenant=TENANT) -> SqlAlchemyAssessmentRepository:
+    return SqlAlchemyAssessmentRepository(session, tenant_id=tenant)
+
+
+def _validator(session) -> _AssessmentReferenceValidator:
+    return _AssessmentReferenceValidator(
+        ProgramRepository(session), LevelRepository(session),
+        GroupRepository(session), StudentRepository(session),
+    )
+
+
+def _create_cmd(**kw) -> CreateAssessmentCommand:
+    defaults = {
+        "tenant_id": TENANT,
+        "program_id": "prog-1",
+        "level_id": "lvl-1",
+        "student_ids": ("stu-1", "stu-2"),
+        "group_id": "grp-1",
+        "scheduled_date": date(2026, 5, 1),
+    }
+    defaults.update(kw)
+    return CreateAssessmentCommand(**defaults)
+
+
+def _create_assessment(session, publisher, *, tenant=TENANT, **kw) -> dict:
+    handler = CreateAssessmentHandler(
+        _repo(session, tenant), SessionUnitOfWork(session), publisher,
+        _validator(session),
+    )
+    result = handler.handle(_create_cmd(tenant_id=tenant, **kw))
+    assert result.is_success, result.error_or_none().message
+    return result.unwrap()
+
+
+class TestCreateAssessment:
+    def test_create_publishes_scheduled(self, session, publisher):
+        _seed_refs(session)
+        scheduled = _capture(publisher, AssessmentScheduled)
+        dto = _create_assessment(session, publisher)
+        assert dto.status.value == "SCHEDULED"
+        assert dto.program_id == "prog-1"
+        assert dto.level_id == "lvl-1"
+        assert dto.group_id == "grp-1"
         assert len(dto.results) == 2
+        assert scheduled[0].student_ids == ("stu-1", "stu-2")
+        assert scheduled[0].tenant_id == TENANT
 
-    def test_publishes_events(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateAssessmentHandler(repo, uow, publisher)
-
-        handler.handle(
-            CreateAssessmentCommand(
-                assessment_type="UNIT_TEST",
-                program_id="p1",
-                level_id="l1",
-                student_ids=["s1"],
-            )
+    def test_missing_program_404(self, session, publisher):
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
         )
-
-        assert len(publisher.published_events) == 1
-
-    def test_rejects_invalid_type(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CreateAssessmentCommand(
-                assessment_type="INVALID",
-                program_id="p1",
-                level_id="l1",
-                student_ids=["s1"],
-            )
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_RESULT"
-
-
-class TestStartAssessmentHandler:
-    def test_starts_assessment(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = StartAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            StartAssessmentCommand(
-                assessment_id=assessment.id, started_by="teacher1"
-            )
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "IN_PROGRESS"
-
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = StartAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            StartAssessmentCommand(
-                assessment_id="not-found", started_by="teacher1"
-            )
-        )
-
+        result = handler.handle(_create_cmd(program_id="ghost"))
         assert result.is_failure
         assert result.error_or_none().code == "NOT_FOUND"
 
-    def test_rejects_from_terminal(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+    def test_missing_level_404(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
         )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        grade = Grade(value="B")
-        assessment.record_result(
-            student_id="s1",
-            score=Decimal(85),
-            grade=grade,
-            recorded_by="teacher1",
-        )
-        assessment.complete(completed_by="teacher1")
-        assessment.pull_events()
-        assessment.publish(published_by="admin")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = StartAssessmentHandler(repo, uow, publisher)
+        result = handler.handle(_create_cmd(level_id="ghost"))
+        assert result.is_failure
+        assert result.error_or_none().code == "NOT_FOUND"
 
-        result = handler.handle(
-            StartAssessmentCommand(
-                assessment_id=assessment.id, started_by="teacher1"
+    def test_level_not_in_program_422(self, session, publisher):
+        _seed_refs(session)
+        s = Session(session.get_bind())
+        try:
+            s.add(
+                Level(
+                    id="lvl-other", school_id=TENANT, tenant_id=TENANT,
+                    version=1, program_id="prog-other", code="L2",
+                    name="Other Level",
+                )
             )
+            s.commit()
+        finally:
+            s.close()
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
         )
-
+        result = handler.handle(_create_cmd(level_id="lvl-other"))
         assert result.is_failure
         assert result.error_or_none().code == "INVALID_STATE"
 
-
-class TestRecordResultHandler:
-    def test_records_result(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+    def test_missing_group_404(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
         )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordResultHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordResultCommand(
-                assessment_id=assessment.id,
-                student_id="s1",
-                score=Decimal(85),
-                grade="B",
-                recorded_by="teacher1",
-            )
-        )
-
-        assert result.is_success
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordResultHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordResultCommand(
-                assessment_id="not-found",
-                student_id="s1",
-                score=Decimal(85),
-                grade="B",
-                recorded_by="teacher1",
-            )
-        )
-
+        result = handler.handle(_create_cmd(group_id="ghost"))
         assert result.is_failure
         assert result.error_or_none().code == "NOT_FOUND"
 
-    def test_unknown_student(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+    def test_missing_student_404(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
         )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordResultHandler(repo, uow, publisher)
+        result = handler.handle(_create_cmd(student_ids=("ghost",)))
+        assert result.is_failure
+        assert result.error_or_none().code == "NOT_FOUND"
 
+    def test_foreign_tenant_reference_404(self, session, publisher):
+        _seed_refs(session, tenant=OTHER)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        result = handler.handle(_create_cmd())
+        assert result.is_failure
+        assert result.error_or_none().code == "NOT_FOUND"
+
+    def test_empty_roster_validated(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        result = handler.handle(_create_cmd(student_ids=()))
+        assert result.is_failure
+        assert result.error_or_none().code == "VALIDATION"
+
+    def test_assessment_dto_carries_roster_and_no_type(self, session, publisher):
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        assert not hasattr(dto, "assessment_type")
+        assert dto.version == 1
+
+
+class TestLifecycleCommands:
+    def _start(self, session, publisher) -> str:
+        dto = _create_assessment(session, publisher)
+        handler = StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
         result = handler.handle(
-            RecordResultCommand(
-                assessment_id=assessment.id,
-                student_id="unknown",
-                score=Decimal(85),
-                grade="B",
-                recorded_by="teacher1",
+            StartAssessmentCommand(
+                tenant_id=TENANT, assessment_id=dto.id, started_by="u-1",
             )
         )
+        assert result.is_success
+        return dto.id
 
-        assert result.is_failure
-        assert result.error_or_none().code == "INVALID_RESULT"
+    def test_start_publishes_started(self, session, publisher):
+        _seed_refs(session)
+        started = _capture(publisher, AssessmentStarted)
+        self._start(session, publisher)
+        assert started[0].started_by == "u-1"
+        assert started[0].tenant_id == TENANT
 
-
-class TestCompleteAssessmentHandler:
-    def test_completes(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+    def test_complete(self, session, publisher):
+        _seed_refs(session)
+        aid = self._start(session, publisher)
+        completed = _capture(publisher, AssessmentCompleted)
+        handler = CompleteAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
         )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        assessment.record_result(
-            student_id="s1",
-            score=Decimal(85),
-            grade=Grade(value="B"),
-            recorded_by="teacher1",
-        )
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CompleteAssessmentHandler(repo, uow, publisher)
-
         result = handler.handle(
             CompleteAssessmentCommand(
-                assessment_id=assessment.id, completed_by="teacher1"
+                tenant_id=TENANT, assessment_id=aid, completed_by="u-1",
             )
         )
-
         assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "COMPLETED"
+        assert result.unwrap().status.value == "COMPLETED"
+        assert completed[0].result_count == 2
 
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CompleteAssessmentHandler(repo, uow, publisher)
-
+    def test_complete_from_scheduled_is_conflict(self, session, publisher):
+        """Lifecycle guard -> CONFLICT 409 (ADR-034 §5.5 item 5;
+        BCMP-007A F-1 — was VALIDATION 400)."""
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        handler = CompleteAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
         result = handler.handle(
             CompleteAssessmentCommand(
-                assessment_id="not-found", completed_by="teacher1"
+                tenant_id=TENANT, assessment_id=dto.id,
             )
         )
-
         assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+        assert result.error_or_none().code == "CONFLICT"
 
-
-class TestPublishAssessmentHandler:
-    def test_publishes(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+    def test_publish_terminal(self, session, publisher):
+        _seed_refs(session)
+        aid = self._start(session, publisher)
+        published = _capture(publisher, AssessmentPublished)
+        complete = CompleteAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
         )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        assessment.record_result(
-            student_id="s1",
-            score=Decimal(85),
-            grade=Grade(value="B"),
-            recorded_by="teacher1",
+        complete.handle(CompleteAssessmentCommand(tenant_id=TENANT, assessment_id=aid))
+        publish = PublishAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
         )
-        assessment.complete(completed_by="teacher1")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = PublishAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
+        result = publish.handle(
             PublishAssessmentCommand(
-                assessment_id=assessment.id, published_by="admin"
+                tenant_id=TENANT, assessment_id=aid, published_by="u-1",
             )
         )
-
         assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "PUBLISHED"
+        assert result.unwrap().status.value == "PUBLISHED"
+        assert published[0].total_students == 2
 
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = PublishAssessmentHandler(repo, uow, publisher)
-
+    def test_reschedule(self, session, publisher):
+        _seed_refs(session)
+        aid = self._start(session, publisher)
+        scheduled = _capture(publisher, AssessmentScheduled)
+        handler = RescheduleAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
         result = handler.handle(
-            PublishAssessmentCommand(
-                assessment_id="not-found", published_by="admin"
+            RescheduleAssessmentCommand(
+                tenant_id=TENANT, assessment_id=aid,
+                scheduled_date=date(2026, 6, 1),
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestRescheduleAssessmentHandler:
-    def test_reschedules(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RescheduleAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RescheduleAssessmentCommand(assessment_id=assessment.id)
-        )
-
         assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "SCHEDULED"
+        assert result.unwrap().scheduled_date == date(2026, 6, 1)
+        assert scheduled[0].scheduled_date == date(2026, 6, 1)
 
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RescheduleAssessmentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RescheduleAssessmentCommand(assessment_id="not-found")
+    def test_reopen(self, session, publisher):
+        _seed_refs(session)
+        aid = self._start(session, publisher)
+        CompleteAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        ).handle(CompleteAssessmentCommand(tenant_id=TENANT, assessment_id=aid))
+        started = _capture(publisher, AssessmentStarted)
+        handler = ReopenAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestReopenAssessmentHandler:
-    def test_reopens(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        assessment.record_result(
-            student_id="s1",
-            score=Decimal(85),
-            grade=Grade(value="B"),
-            recorded_by="teacher1",
-        )
-        assessment.complete(completed_by="teacher1")
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReopenAssessmentHandler(repo, uow, publisher)
-
         result = handler.handle(
             ReopenAssessmentCommand(
-                assessment_id=assessment.id, started_by="teacher1"
+                tenant_id=TENANT, assessment_id=aid, started_by="u-1",
             )
         )
-
         assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "IN_PROGRESS"
+        assert result.unwrap().status.value == "IN_PROGRESS"
+        assert len(started) == 1
 
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReopenAssessmentHandler(repo, uow, publisher)
-
+    def test_missing_assessment_404(self, session, publisher):
+        handler = StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
         result = handler.handle(
-            ReopenAssessmentCommand(
-                assessment_id="not-found", started_by="teacher1"
+            StartAssessmentCommand(tenant_id=TENANT, assessment_id="ghost"),
+        )
+        assert result.is_failure
+        assert result.error_or_none().code == "NOT_FOUND"
+
+    def test_foreign_tenant_assessment_404(self, session, publisher):
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        handler = StartAssessmentHandler(
+            _repo(session, OTHER), SessionUnitOfWork(session), publisher,
+        )
+        result = handler.handle(
+            StartAssessmentCommand(
+                tenant_id=OTHER, assessment_id=dto.id,
             )
         )
-
         assert result.is_failure
         assert result.error_or_none().code == "NOT_FOUND"
 
 
-class TestAddNoteHandler:
-    def test_adds_note(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AddNoteHandler(repo, uow, publisher)
+class TestRecordResult:
+    def _in_progress(self, session, publisher) -> str:
+        aid = self._start(session, publisher) if hasattr(self, "_start") else None
+        return aid
 
-        result = handler.handle(
-            AddNoteCommand(
-                assessment_id=assessment.id,
-                author="teacher1",
-                content="Great progress",
-                category="feedback",
+    def test_record_result_publishes_passed(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        dto = handler.handle(_create_cmd()).unwrap()
+        StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        ).handle(StartAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        passed = _capture(publisher, StudentPassed)
+        result_handler = RecordResultHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        result = result_handler.handle(
+            RecordResultCommand(
+                tenant_id=TENANT, assessment_id=dto.id, student_id="stu-1",
+                overall_score=Decimal("85.00"), overall_grade="A",
+                pass_fail="PASS",
             )
         )
-
         assert result.is_success
-        dto = result.unwrap()
-        assert len(dto.notes) == 1
+        assert result.unwrap().pass_fail == "PASS"
+        assert passed[0].student_id == "stu-1"
+        assert passed[0].grade == "A"
 
-    def test_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AddNoteHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AddNoteCommand(
-                assessment_id="not-found",
-                author="teacher1",
-                content="Great progress",
+    def test_record_result_publishes_failed(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        dto = handler.handle(_create_cmd()).unwrap()
+        StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        ).handle(StartAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        failed = _capture(publisher, StudentFailed)
+        result_handler = RecordResultHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        result = result_handler.handle(
+            RecordResultCommand(
+                tenant_id=TENANT, assessment_id=dto.id, student_id="stu-2",
+                overall_score=Decimal("40.00"), pass_fail="FAIL",
             )
         )
+        assert result.is_success
+        assert result.unwrap().pass_fail == "FAIL"
+        assert failed[0].student_id == "stu-2"
 
+    def test_unknown_student_validated(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        dto = handler.handle(_create_cmd()).unwrap()
+        StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        ).handle(StartAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        result_handler = RecordResultHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        result = result_handler.handle(
+            RecordResultCommand(
+                tenant_id=TENANT, assessment_id=dto.id, student_id="ghost",
+                pass_fail="PASS",
+            )
+        )
+        assert result.is_failure
+        assert result.error_or_none().code == "VALIDATION"
+
+    def test_published_blocks_result(self, session, publisher):
+        _seed_refs(session)
+        handler = CreateAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+            _validator(session),
+        )
+        dto = handler.handle(_create_cmd()).unwrap()
+        start = StartAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        start.handle(StartAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        complete = CompleteAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        complete.handle(CompleteAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        publish = PublishAssessmentHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        publish.handle(PublishAssessmentCommand(tenant_id=TENANT, assessment_id=dto.id))
+        result_handler = RecordResultHandler(
+            _repo(session), SessionUnitOfWork(session), publisher,
+        )
+        result = result_handler.handle(
+            RecordResultCommand(
+                tenant_id=TENANT, assessment_id=dto.id, student_id="stu-1",
+                pass_fail="PASS",
+            )
+        )
+        assert result.is_failure
+        assert result.error_or_none().code == "CONFLICT"  # terminal guard
+
+
+class TestAddNote:
+    def test_add_note_no_event(self, session, publisher):
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        handler = AddAssessmentNoteHandler(
+            _repo(session), SessionUnitOfWork(session),
+        )
+        result = handler.handle(
+            AddAssessmentNoteCommand(
+                tenant_id=TENANT, assessment_id=dto.id, content="note",
+                created_by="u-1",
+            )
+        )
+        assert result.is_success
+        note = result.unwrap()
+        assert note.content == "note"
+        assert note.created_by == "u-1"
+
+    def test_note_content_bound(self, session, publisher):
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        handler = AddAssessmentNoteHandler(
+            _repo(session), SessionUnitOfWork(session),
+        )
+        result = handler.handle(
+            AddAssessmentNoteCommand(
+                tenant_id=TENANT, assessment_id=dto.id, content="x" * 2001,
+            )
+        )
+        assert result.is_failure
+        assert result.error_or_none().code == "VALIDATION"
+
+
+class TestQueries:
+    def test_get_foreign_tenant_404(self, session, publisher):
+        _seed_refs(session)
+        dto = _create_assessment(session, publisher)
+        handler = GetAssessmentByIdHandler(_repo(session, OTHER))
+        result = handler.handle(
+            GetAssessmentByIdQuery(tenant_id=OTHER, assessment_id=dto.id),
+        )
         assert result.is_failure
         assert result.error_or_none().code == "NOT_FOUND"
 
-
-class TestGetAssessmentByIdHandler:
-    def test_returns_assessment(self):
-        repo = InMemoryAssessmentRepository()
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        handler = GetAssessmentByIdHandler(repo)
-
-        result = handler.handle(
-            GetAssessmentByIdQuery(assessment_id=assessment.id)
-        )
-
+    def test_list_tenant_scoped(self, session, publisher):
+        _seed_refs(session)
+        _create_assessment(session, publisher)
+        handler = ListAssessmentsHandler(_repo(session))
+        result = handler.handle(ListAssessmentsQuery(tenant_id=TENANT))
         assert result.is_success
-        dto = result.unwrap()
-        assert dto.id == assessment.id
-        assert dto.assessment_type == "UNIT_TEST"
+        assert len(result.unwrap()) == 1
+        other = ListAssessmentsHandler(_repo(session, OTHER))
+        assert other.handle(ListAssessmentsQuery(tenant_id=OTHER)).unwrap() == []
 
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryAssessmentRepository()
-        handler = GetAssessmentByIdHandler(repo)
-
-        result = handler.handle(
-            GetAssessmentByIdQuery(assessment_id="not-found")
+    def test_list_by_status(self, session, publisher):
+        _seed_refs(session)
+        _create_assessment(session, publisher)
+        result = ListAssessmentsByStatusHandler(_repo(session)).handle(
+            ListAssessmentsByStatusQuery(tenant_id=TENANT, status="SCHEDULED"),
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestListAssessmentsHandler:
-    def test_returns_all(self):
-        repo = InMemoryAssessmentRepository()
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+        assert len(result.unwrap()) == 1
+        result = ListAssessmentsByStatusHandler(_repo(session)).handle(
+            ListAssessmentsByStatusQuery(tenant_id=TENANT, status="PUBLISHED"),
         )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
+        assert result.unwrap() == []
+
+    def test_list_by_group(self, session, publisher):
+        _seed_refs(session)
+        _create_assessment(session, publisher)
+        result = ListAssessmentsByGroupHandler(_repo(session)).handle(
+            ListAssessmentsByGroupQuery(tenant_id=TENANT, group_id="grp-1"),
         )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-        handler = ListAssessmentsHandler(repo)
-
-        result = handler.handle(ListAssessmentsQuery())
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 2
-
-    def test_returns_empty(self):
-        repo = InMemoryAssessmentRepository()
-        handler = ListAssessmentsHandler(repo)
-
-        result = handler.handle(ListAssessmentsQuery())
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 0
-
-
-class TestListAssessmentsByStatusHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAssessmentRepository()
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
+        assert len(result.unwrap()) == 1
+        result = ListAssessmentsByGroupHandler(_repo(session)).handle(
+            ListAssessmentsByGroupQuery(tenant_id=TENANT, group_id="ghost"),
         )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
+        assert result.unwrap() == []
+
+    def test_list_by_student(self, session, publisher):
+        _seed_refs(session)
+        _create_assessment(session, publisher)
+        result = ListAssessmentsByStudentHandler(_repo(session)).handle(
+            ListAssessmentsByStudentQuery(tenant_id=TENANT, student_id="stu-1"),
         )
-        a2.pull_events()
-        a1.start(started_by="teacher1")
-        a1.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-        handler = ListAssessmentsByStatusHandler(repo)
+        assert len(result.unwrap()) == 1
 
-        result = handler.handle(
-            ListAssessmentsByStatusQuery(status="IN_PROGRESS")
-        )
+    def test_no_by_type_query(self):
+        # R-3: ListAssessmentsByTypeQuery is rejected — never imported.
+        from app.application.assessment import queries as q
 
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == a1.id
-
-
-class TestListAssessmentsByTypeHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAssessmentRepository()
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-        handler = ListAssessmentsByTypeHandler(repo)
-
-        result = handler.handle(
-            ListAssessmentsByTypeQuery(assessment_type="UNIT_TEST")
-        )
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == a1.id
-
-
-class TestListAssessmentsByGroupHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAssessmentRepository()
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            group_id="g1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            group_id="g2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-        handler = ListAssessmentsByGroupHandler(repo)
-
-        result = handler.handle(
-            ListAssessmentsByGroupQuery(group_id="g1")
-        )
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-        assert dtos[0].id == a1.id
-
-
-class TestListAssessmentsByStudentHandler:
-    def test_returns_filtered(self):
-        repo = InMemoryAssessmentRepository()
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-        handler = ListAssessmentsByStudentHandler(repo)
-
-        result = handler.handle(
-            ListAssessmentsByStudentQuery(student_id="s1")
-        )
-
-        assert result.is_success
-        dtos = result.unwrap()
-        assert len(dtos) == 1
-
+        assert not hasattr(q, "ListAssessmentsByTypeQuery")

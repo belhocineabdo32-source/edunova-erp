@@ -2,6 +2,114 @@
 
 ---
 
+## [10.44.0] — 2026-08-04
+
+### BCMP-007 — Assessment Domain Modernization (IMPLEMENTATION COMPLETE — READY FOR BCMP-007R)
+
+Implemented exactly per ADR-034 (FROZEN). **No rejected island concept survived** — verified by probes (`assessment_type`, `unit_number`, `skill_results`, `assessment.delete`, `ListAssessmentsByTypeQuery`, note `category`/`author` all absent in the new surface).
+
+- **Island retirement:** 82 files (`app/domains|application|infrastructure/persistence/assessment`) + **130 island tests** (86/27/17) + 73 framework-independence rows + `read_repository` contract row (realized **−4** parametrized cases — the ADR's “−1” is the fixture-row semantic, re-derived empirically at G5 per ADR-034 §15) + the 32-symbol `app/application/__init__.py` export block (`__all__` = 63, zero dead tokens, import + `import *` verified).
+- **Greenfield migration** `b5f9d3e7c1a2` (`bcmp007_assessment_greenfield`, down `a4e8c2f9b1d6`, single head): `assessments` (tenant_id NOT NULL; program_id/level_id FK identity NOT NULL; group_id optional; `assessmentstatus` enum SCHEDULED/IN_PROGRESS/COMPLETED/PUBLISHED; scheduled_date DATE; version) + `assessment_results` (student_id FK NOT NULL; overall_score/overall_grade/pass_fail/teacher_comments/recorded_by/recorded_at; **UNIQUE (assessment_id, student_id)**) + `assessment_notes` (≤2000, ambient created_by) + 6 FKs + 6 indexes. **NOT created:** `skill_results`, `assessment_type`/`unit_number` columns, `teacher_recommendation`, note `category`/`author`. SQLite + **live-PG roundtrips on throwaway DBs** (enum + tables + FKs + unique + indexes verified live); dev DB `edunova` at head `b5f9d3e7c1a2` (3 tables, 0 rows — reconciled in BCMP-007A F-3).
+- **Domain:** `Assessment` aggregate (roster ≥ 1 unique student persisted as per-student results; 4-state lifecycle ratified verbatim — reschedule IN_PROGRESS→SCHEDULED re-emits AssessmentScheduled with the updated date; reopen COMPLETED→IN_PROGRESS re-emits AssessmentStarted; PUBLISHED terminal) + `AssessmentResult` + `AssessmentNote`; **6 events v1** (AssessmentScheduled/Started/Completed/Published + StudentPassed/StudentFailed) — every event carries tenant_id + assessment_id + student_id + group_id (+ program_id/level_id).
+- **Infrastructure:** `SqlAlchemyAssessmentRepository` — tenant-scoped (`_scoped`, unscoped writes refuse), version-guarded UPDATE (`WHERE version = base` → ConflictError → 409), delete guards (raw COUNT over results/notes → 409), children re-synced in the version-guarded UPDATE, commit-free, zero-translation mappers.
+- **Application:** 8 commands (Create/Start/RecordResult/Complete/Publish/Reschedule/Reopen/AddNote) + 5 queries (List/GetById/ByStatus/ByGroup/ByStudent — **no ByType**) + 13 handlers; `_AssessmentReferenceValidator` — same-tenant program/level/group/student probes (404) + level↔program pairing parity (422).
+- **API:** 10 endpoints (`app/api/v1/assessment.py`): GET (list + mutually-exclusive status/group/student filters, 422 on combination) + POST `/assessments`, GET `/{id}` (ID-008A ownership probe → 403), POST `/{id}/start|complete|publish|reschedule|reopen|results|notes`; permission-gated **`assessment.view/create/update/grade/result`** (seeded; `assessment.delete` NOT seeded — no delete command exists); error map 404/409/422/400; `school_id` = tenant mirror; version never exposed. **OpenAPI 66 → 75 paths** (10 endpoints; GET+POST share `/assessments` — the ADR's “76” counts endpoints, reconciled empirically at G5).
+- **Tests:** 107 new (29 domain + 29 application + 17 infrastructure + 32 API); baseline arithmetic **exact: 2,200 = 2,279 − 130 − 73 − 4 + 21 + 107**. Gates: pytest **2,200/0**; ruff app clean (tests = frozen 11-site baseline); mypy **591 files** (641−82+32); compileall + configure_mappers; alembic single head `b5f9d3e7c1a2`; **live-PG runtime smoke green** (aggregate add/get, FK/UNIQUE/version/delete guards, tenant isolation).
+- Report: `verification/BCMP-007_IMPLEMENTATION_REPORT.md`. **Next: BCMP-007R independent certification review.**
+
+### BCMP-007A — Corrective Sprint (findings closure per BCMP-007R)
+
+Resolved exactly the BCMP-007R findings — no redesign, no features, no schema/migration changes, no DB operations:
+
+- **F-1 (LOW) — lifecycle → 409.** ADR-034 §5.5 item 5 / §16 are authoritative: `InvalidAssessmentStateError` now maps to `Failure(code="CONFLICT")` → HTTP **409** (was 400 via the inherited admission mapping). Validation errors (roster ≥ 1, unknown student, note ≤ 2000, PASS|FAIL tokens) remain 400. Tests updated: `test_complete_from_scheduled_is_conflict`, `test_published_is_terminal_409`, `test_complete_from_scheduled_409`, `test_result_blocked_after_publish_409`. Count-neutral.
+- **F-2 (MEDIUM) — read_repository contract restored.** `("assessment", AssessmentRepository, Assessment, AssessmentId)` re-added to `REPOSITORY_CONTRACTS` in `tests/domains/shared/test_read_repository.py` per ADR-034 §14 (BCMP-003/004/005/006 precedent) → **+4 parametrized cases**.
+- **F-3 (MEDIUM) — dev-DB documentation reconciled.** Live `edunova` alembic_version = `b5f9d3e7c1a2` with the 3 assessment tables (0 rows). All "real dev DB untouched (7b1e5d9c2a83)" statements corrected in PROJECT_STATUS/HANDOFF/CHANGELOG/implementation report; no destructive DB operations executed.
+- **INFO — OpenAPI 76 → 75.** ADR-034 §16 roadmap + exit criteria updated to the realized 75 paths (10 endpoints over 9 unique paths — GET+POST share `/assessments`), implementation evidence cited.
+- **Final gates: 2,204 passed / 0 failed** (= 2,279 − 130 − 73 − 4 + 4 + 21 + 107; F-2 re-add realized +4); ruff: app clean, tests = frozen 11-site baseline; mypy 591 files; compileall + configure_mappers OK; OpenAPI 75 paths; alembic single head `b5f9d3e7c1a2`. Report: `verification/BCMP-007A_CORRECTIVE_REPORT.md`. **Next: BCMP-007AR.**
+
+### Changed (BCMP-007A)
+
+- `backend/app/application/assessment/handlers.py` — `InvalidAssessmentStateError` → `Failure(code="CONFLICT")` (F-1)
+- `backend/app/api/v1/assessment.py` — error-map docstring (lifecycle → 409)
+- `backend/tests/application/assessment/test_assessment_application.py` — lifecycle guards assert CONFLICT; test rename (F-1)
+- `backend/tests/api/business/test_assessment_api.py` — 3 lifecycle tests assert 409; renames + docstring (F-1)
+- `backend/tests/domains/shared/test_read_repository.py` — assessment contract row re-added (F-2)
+- `docs/architecture/adr/ADR-034-assessment-domain-modernization.md` — OpenAPI 76 → 75 (INFO)
+- `PROJECT_STATUS.yaml`, `HANDOFF.md`, `CHANGELOG.md`, `verification/BCMP-007_IMPLEMENTATION_REPORT.md` — dev-DB state reconciled (F-3)
+
+### BCMP-007B — Documentation Corrective (BCMP-007AR F-4 closure)
+
+Docs-only resolution of the sole BCMP-007AR finding — no code, no tests, no migrations, no API, no runtime changes:
+
+- **ADR_INDEX corrected.** ADR-034 summary row (`ADR_INDEX.md` §ADR-034): “OpenAPI grows 66 → 76 (10 new endpoints)” → **66 → 75 (10 new endpoints over 9 unique paths — GET+POST share `/assessments`; realized spec, corrected from the approval-time estimate at BCMP-007A)**. Matches ADR-034 §16 and the live OpenAPI spec (75 paths).
+- **History preserved.** The three dated ADR-034 approval records retain their approval-time “66 → 76” statement with a short correction note appended (PROJECT_STATUS log row, HANDOFF approval block, CHANGELOG [10.43.0] entry — this entry) — no rewriting of historical records (mission instruction).
+- **State docs synchronized.** PROJECT_STATUS: BCMP-007AR + BCMP-007B rows added, `next:` → BCMP-007BR; HANDOFF: BCMP-007B current-state block, next-tasks rows (007AR DONE / 007B DONE / 007BR NEXT), footer line appended (007A footer record retained).
+- **Consistency verified:** ADR-034 = 75, ADR_INDEX = 75, live OpenAPI = 75 (runtime untouched — verified by `app.openapi()`).
+
+### Changed (BCMP-007B)
+
+- `ADR_INDEX.md` — ADR-034 summary row corrected: OpenAPI 66 → 75 (10 endpoints / 9 unique paths; F-4 closure)
+- `PROJECT_STATUS.yaml` — BCMP-007AR + BCMP-007B rows; approval record note appended; next → BCMP-007BR
+- `HANDOFF.md` — BCMP-007B current-state block; next-tasks rows; approval-record note appended; footer line appended (007A record retained)
+- `CHANGELOG.md` — this entry ([10.43.0] approval-record note appended)
+- `verification/BCMP-007B_CORRECTIVE_REPORT.md` — NEW (corrective report)
+
+### BCMP-007 CERTIFIED (BCMP-007BR — PASS)
+
+Focused independent review of the BCMP-007B documentation corrective — **PASS, zero findings**. Full certification chain re-verified: BCMP-007R (PASS WITH FINDINGS: F-1 LOW lifecycle 400-vs-409, F-2 MED read_repository re-add, F-3 MED dev-DB docs, INFO OpenAPI 76 estimate) → **BCMP-007A** corrective (F-1 lifecycle → CONFLICT 409 per ADR-034 §5.5; F-2 `("assessment", AssessmentRepository, Assessment, AssessmentId)` contract row re-added per §14, +4 cases; F-3 dev-DB documentation reconciled — live `edunova` at `b5f9d3e7c1a2`, 3 tables/0 rows) → **BCMP-007AR** (PASS WITH FINDINGS: F-4 NEW LOW — ADR_INDEX:82 stale “66 → 76”; INFO-3 dated approval records) → **BCMP-007B** docs-only corrective (ADR_INDEX → 66 → 75 with reconciliation note; short notes appended to the 3 dated approval records — history preserved; zero runtime changes) → **BCMP-007BR PASS**. Gates identical across 007A → 007AR → 007B → 007BR: pytest **2,204/0** (= 2,279−130−73−4+4+21+107), ruff app clean (tests = frozen 11-site baseline), mypy 591 files, compileall + configure_mappers OK, OpenAPI **75 paths** (10 endpoints / 9 unique paths), alembic single head `b5f9d3e7c1a2` current==head. Documentation internally consistent: **ADR-034 = ADR_INDEX = state records = live OpenAPI = 75**. Reports: `verification/BCMP-007_IMPLEMENTATION_REPORT.md` + `BCMP-007R/007A/007AR/007B/007BR`. **BCMP-007 → CERTIFIED.** Next: **BCMP-008 Phase 0 Discovery** (Finance BC, ADR-028 roadmap).
+
+### Changed (Stage-7)
+
+- `verification/BCMP-007BR_CERTIFICATION_REVIEW.md` — NEW (certification review — PASS)
+- `PROJECT_STATUS.yaml` — BCMP-007 CERTIFIED row; next → BCMP-008 Discovery
+- `HANDOFF.md` — certification state; task rows (007BR DONE / 007 CERTIFIED); footer
+- `CHANGELOG.md` — this certification entry
+
+### Changed
+
+- `verification/BCMP-007_IMPLEMENTATION_REPORT.md` — NEW (implementation report)
+- `backend/alembic/versions/b5f9d3e7c1a2_bcmp007_assessment_greenfield.py` — NEW (migration)
+- `backend/app/domains/assessment/`, `backend/app/application/assessment/`, `backend/app/infrastructure/persistence/assessment/`, `backend/app/api/v1/assessment.py`, `backend/app/schemas/assessment.py` — greenfield BC (island retired)
+- `backend/tests/{domains,application,infrastructure}/assessment/`, `backend/tests/api/business/test_assessment_api.py` — 107 new tests (island tests retired)
+- `backend/app/main.py` — assessment router mounted
+- `backend/app/application/__init__.py` — island export block stripped (`__all__` 95 → 63, zero dead)
+- `backend/tests/domains/shared/test_read_repository.py` — island contract row removed
+- `backend/scripts/seed_identity_roles.py` — `assessment.view/create/update/grade/result` seeded
+- `PROJECT_STATUS.yaml` — version 10.44.0; BCMP-007 IMPLEMENTED row; next → BCMP-007R
+- `HANDOFF.md` — current-state block; Assessment BC section (greenfield); footer v10.44.0
+
+---
+
+## [10.43.0] — 2026-08-03
+
+### ADR-034 — Assessment Domain Modernization (APPROVED — FROZEN)
+
+**Governance only — zero code/schema changes, no commits.** Ratifies the Assessment business context per `verification/BCMP-007_DISCOVERY_REPORT.md` (STOP GATE HIT: CRITICAL R-1/R-2 + HIGH R-3/R-4/R-5).
+
+- **Catalog:** `Assessment` aggregate 1:1 new `assessments` table (tenant-by-construction `tenant_id` NOT NULL; `program_id`→`programs.id` + `level_id`→`levels.id` FK identity NOT NULL + optional `group_id`→`groups.id` with same-tenant 404 probes; status = new PG enum `assessmentstatus` SCHEDULED/IN_PROGRESS/COMPLETED/PUBLISHED; version + audit) + `AssessmentResult` child (`student_id`→`students.id` FK NOT NULL, overall_score/overall_grade/pass_fail/teacher_comments, `UNIQUE (assessment_id, student_id)`) + `AssessmentNote` leaf (≤2000, ambient `created_by`). The 6 island types (PLACEMENT/UNIT_TEST/PROGRESS_TEST/MID_PROGRAM_REVIEW/FINAL_ASSESSMENT/CERTIFICATE_EVALUATION), all 5 policies, skill machinery, `teacher_recommendation`, `unit_number`, note `category`/`author` **rejected** (no production evidence; ADR-031 `AssessmentPlan` freeze re-affirmed).
+- **Lifecycle = ratified minimal set:** the island's 4-state machine adopted verbatim — SCHEDULED → IN_PROGRESS → COMPLETED → PUBLISHED (terminal), reschedule (IN_PROGRESS→SCHEDULED) + reopen (COMPLETED→IN_PROGRESS) edges command-mapped; every transition exercised by exactly one ratified command (8: Create/Start/RecordResult/Complete/Publish/Reschedule/Reopen/AddNote); 5 queries (ListByType rejected).
+- **Events (6, v1):** AssessmentScheduled/Started/Completed/Published + StudentPassed/StudentFailed — all with tenant_id + assessment_id + student_id + group_id (+ program_id/level_id); the **28 dead events retired** (82% of island event surface).
+- **Tenancy & authorization:** `tenant_id` on every table from day one (greenfield — no backfill), repos `_scoped()` with unscoped-write refusal, ID-008A ownership probes → 403; new permission family **`assessment.view/create/update/grade/result`** seeded idempotently — **`assessment.delete` NOT ratified** (no delete command exists in the island surface; PUBLISHED is terminal).
+- **Cross-BC contract:** identity-only FK anchors to students/groups/programs/levels (same-tenant 404 probes); **no enrollment/attendance/teaching references ratified** (island has none — no duplicated ownership).
+- **Persistence (additive greenfield):** migration `bcmp007_assessment_greenfield` — 3 tables + new enum + 6 FKs + unique (assessment_id, student_id) + 6 indexes + version; **`skill_results` NOT created** (serves only the rejected skill machinery); **no `assessment_type`/`unit_number` columns**; full downgrade. **No ACL required** (greenfield — nothing to bridge; D1 verdict).
+- **Vocabulary freeze** approved/forbidden lists with Discovery evidence (6 types, skill vocabulary, policies, recommendation machinery, 28 dead events forbidden).
+- **Island retirement approved:** 82 files (73 domain/5 application/4 infra) + 130 tests (86/27/17) + 73 framework parametrization rows + read_repository row + 32-symbol export block. Baseline **2,279 − 130 − 73 − 1 + F + N (N ≥ 77)**; OpenAPI 66 → 76 (10 endpoints) at approval — realized spec corrected to **66 → 75** at BCMP-007A (10 endpoints over 9 unique paths; GET+POST share `/assessments`; BCMP-007B note).
+- ADR: `docs/architecture/adr/ADR-034-assessment-domain-modernization.md`. Source of truth: `verification/BCMP-007_DISCOVERY_REPORT.md`. **Next: BCMP-007 implementation per ADR-034.**
+
+### BCMP-007 Discovery — Assessment Business Context (READ-ONLY, STOP GATE HIT)
+- **STOP GATE HIT — ADR-034 REQUIRED (CRITICAL R-1/R-2 + HIGH R-3/R-4/R-5).** Assessment verified as pure **B greenfield** (ADR-028 §4/§5): no legacy runtime/API/tables/service ever existed — 0 assessment tables among 29 public PG tables, 0 alembic migrations (head `a4e8c2f9b1d6`, dev DB `7b1e5d9c2a83`), 0/66 OpenAPI paths, 0/43 permission codes are `.assessment.*`.
+- **Full DDD island confirmed:** 82 py files / ~2,734 LOC (domain 73: 10 entities, 34 events, 4 exceptions, 5 policies, 1 repo, 11 VOs; application 5: 8 commands, 6 queries, 14 handlers; infra 4), born whole in pre-program commit `c5cf391`: 4 fictional tables (`assessments`/`assessment_results`/`skill_results`/`assessment_notes`) with internal FKs only, **zero tenant** at any layer (0 tenant refs in all 130 tests), unanchored `program_id`/`level_id`/`group_id`/`student_id` plain strings (no FK to modernized BCs; ADR-031 R-7 hazard), 6 invented assessment types + 5 policies + skill machinery (no production counterpart), 4-state lifecycle (SCHEDULED→IN_PROGRESS→COMPLETED→PUBLISHED), 34 events with **28 dead (82%)**, unscoped `list_all`/`list_by_status`/`list_by_type`/`list_by_group`/`list_by_student` repository; 130 island tests (86/27/17) on sqlite-only substrate. Version guard correct (mapper restores `_concurrency`+`_base`); shared-kernel discipline clean (positive).
+- Report: `verification/BCMP-007_DISCOVERY_REPORT.md` (7 matrices, D1/D2/D3, 8 audits, Risk Register R-1…R-7, §16 unblocker set).
+
+### Changed
+
+- `docs/architecture/adr/ADR-034-assessment-domain-modernization.md` — NEW (approved ADR)
+- `ADR_INDEX.md` — ADR-034 row + section; Updated line
+- `PROJECT_STATUS.yaml` — version 10.43.0; BCMP-007 Discovery + ADR-034 APPROVED rows; next → BCMP-007 implementation
+- `HANDOFF.md` — ADR-034 APPROVED current-state block; footer v10.43.0
+
+---
+
 ## [10.42.0] — 2026-08-03
 
 ### BCMP-006 — Admission Domain Modernization: IMPLEMENTED (per ADR-033, FROZEN)

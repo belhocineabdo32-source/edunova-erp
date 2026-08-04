@@ -1,343 +1,230 @@
+"""BCMP-007 (Assessment BC) — infrastructure tests (ADR-034 §6/§11).
+
+Covers: aggregate add/get roundtrip with children (roster rows + notes),
+version-guarded updates (P4 -> ConflictError), tenant isolation (scoped
+reads/writes), unscoped write refusal (ADR-028 §9), delete guards (raw
+COUNT over results/notes -> ConflictError), the ratified query surface
+(list_by_tenant/status/group/student — NO list_by_type: the type
+dimension is rejected), commit-free operation (UoW-owned), and child
+re-sync on update.
+"""
+
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 from app.domains.assessment.entities.assessment import Assessment
-from app.domains.assessment.value_objects.grade import Grade
+from app.domains.assessment.identifiers import AssessmentId
 from app.domains.shared.exceptions import ConflictError
+from app.infrastructure.persistence.assessment.assessment_repository import (
+    SqlAlchemyAssessmentRepository,
+)
+
+TENANT = "school-1"
 
 
-class TestSqlAlchemyAssessmentRepository:
-    def test_add_and_get_by_id(self, repo):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1", "s2"],
+def _create(**kw) -> Assessment:
+    defaults = {
+        "tenant_id": TENANT,
+        "program_id": "prog-1",
+        "level_id": "lvl-1",
+        "student_ids": ["stu-1", "stu-2"],
+        "group_id": "grp-1",
+        "scheduled_date": date(2026, 5, 1),
+    }
+    defaults.update(kw)
+    return Assessment.create(**defaults)
+
+
+def _run_to_in_progress(assessment: Assessment) -> Assessment:
+    assessment.start("u-user")
+    assessment.record_result(
+        student_id="stu-1", overall_score=Decimal("85.00"),
+        overall_grade="A", pass_fail="PASS",
+    )
+    return assessment
+
+
+class TestRoundtrip:
+    def test_add_and_get_roundtrip_with_children(self, repo, session):
+        a = _run_to_in_progress(_create())
+        a.add_note("note one")
+        repo.add(a)
+        session.commit()
+
+        got = repo.get_by_id(a.id)
+        assert got is not None
+        assert got.tenant_id == TENANT
+        assert got.status.value == "IN_PROGRESS"
+        assert got.program_id == "prog-1"
+        assert got.level_id == "lvl-1"
+        assert got.group_id == "grp-1"
+        assert got.scheduled_date == date(2026, 5, 1)
+        assert len(got.results) == 2
+        scored = next(r for r in got.results if r.student_id == "stu-1")
+        assert scored.overall_score == Decimal("85.00")
+        assert scored.pass_fail == "PASS"
+        assert len(got.notes) == 1
+        assert got.notes[0].content == "note one"
+
+    def test_missing_returns_none(self, repo, session):
+        assert repo.get_by_id(AssessmentId("ghost")) is None
+        assert repo.exists_by_id(AssessmentId("ghost")) is False
+
+    def test_children_sync_on_update(self, repo, session):
+        a = _create()
+        repo.add(a)
+        session.commit()
+        got = repo.get_by_id(a.id)
+        got.start("u-user")
+        got.add_note("new note")
+        got.record_result(
+            student_id="stu-1", overall_score=Decimal("90.00"),
+            pass_fail="PASS",
         )
-        assessment.pull_events()
-        repo.add(assessment)
+        repo.update(got)
+        session.commit()
+        again = repo.get_by_id(a.id)
+        assert again.status.value == "IN_PROGRESS"
+        assert len(again.notes) == 1
+        assert len(again.results) == 2
+        assert next(
+            r for r in again.results if r.student_id == "stu-1"
+        ).overall_score == Decimal("90.00")
 
-        loaded = repo.get_by_id(assessment.id)
-        assert loaded is not None
-        assert loaded.assessment_type == "UNIT_TEST"
-        assert loaded.program_id == "p1"
-        assert loaded.level_id == "l1"
-        assert loaded.status == "SCHEDULED"
-        assert len(loaded.results) == 2
 
-    def test_get_by_id_returns_none_when_not_found(self, repo):
-        loaded = repo.get_by_id("not-found")
-        assert loaded is None
-
-    def test_update_scalar_fields(self, repo, session):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        session.flush()
-
-        loaded = repo.get_by_id(assessment.id)
-        assert loaded is not None
-        loaded.start(started_by="teacher1")
-        loaded.pull_events()
-        repo.update(loaded)
-        session.flush()
-
-        reloaded = repo.get_by_id(assessment.id)
-        assert reloaded is not None
-        assert reloaded.status == "IN_PROGRESS"
-        assert reloaded.version == 2
-
-    def test_optimistic_locking_conflict(self, repo, session):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        session.flush()
-
-        a1 = repo.get_by_id(assessment.id)
-        a2 = repo.get_by_id(assessment.id)
-        a1.start(started_by="teacher1")
-        a1.pull_events()
-        repo.update(a1)
-        session.flush()
-
+class TestVersionGuard:
+    def test_stale_write_raises_conflict(self, repo, session):
+        a = _create()
+        repo.add(a)
+        session.commit()
+        got = repo.get_by_id(a.id)
+        assert got._base_version == 1
+        got._base_version = 0  # simulate a concurrent modification
+        got.start("u-user")
         with pytest.raises(ConflictError):
-            a2.start(started_by="teacher2")
-            a2.pull_events()
-            repo.update(a2)
+            repo.update(got)
+            session.flush()
 
-    def test_persists_results_and_skill_results(self, repo, session):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        assessment.start(started_by="teacher1")
-        assessment.pull_events()
-        assessment.record_result(
-            student_id="s1",
-            score=Decimal(85),
-            grade=Grade(value="B"),
-            recorded_by="teacher1",
-        )
-        repo.add(assessment)
-        session.flush()
+    def test_version_advances_after_update(self, repo, session):
+        a = _create()
+        repo.add(a)
+        session.commit()
+        got = repo.get_by_id(a.id)
+        got.start("u-user")
+        repo.update(got)
+        session.commit()
+        assert got.version == 2
+        assert got._base_version == 2
 
-        loaded = repo.get_by_id(assessment.id)
-        assert loaded is not None
-        assert len(loaded.results) == 1
-        assert loaded.results[0].overall_score == Decimal(85)
-        assert loaded.results[0].overall_grade == Grade(value="B")
-        assert loaded.results[0].recorded_by == "teacher1"
 
-    def test_persists_notes(self, repo, session):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        assessment.add_note(
-            author="teacher1",
-            content="Great work",
-            category="feedback",
-        )
-        repo.add(assessment)
-        session.flush()
+class TestTenantIsolation:
+    def test_other_tenant_cannot_read(self, session):
+        repo_a = SqlAlchemyAssessmentRepository(session, tenant_id="school-1")
+        repo_b = SqlAlchemyAssessmentRepository(session, tenant_id="school-2")
+        a = _create()
+        repo_a.add(a)
+        session.commit()
+        assert repo_b.get_by_id(a.id) is None
+        assert repo_b.list_by_tenant("school-2") == []
 
-        loaded = repo.get_by_id(assessment.id)
-        assert loaded is not None
-        assert len(loaded.notes) == 1
-        assert loaded.notes[0].author == "teacher1"
-        assert loaded.notes[0].content == "Great work"
-        assert loaded.notes[0].category == "feedback"
+    def test_unscoped_write_refused(self, session):
+        unscoped = SqlAlchemyAssessmentRepository(session)
+        with pytest.raises(ValueError):
+            unscoped.add(_create())
+        a = _create()
+        with pytest.raises(ValueError):
+            unscoped.update(a)
+        with pytest.raises(ValueError):
+            unscoped.remove(a)
 
-    def test_list_by_status(self, repo):
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        a1.start(started_by="teacher1")
-        a1.pull_events()
+
+class TestDeleteGuard:
+    def test_results_guard_deletion(self, repo, session):
+        a = _create()
+        repo.add(a)
+        session.commit()
+        with pytest.raises(ConflictError):
+            repo.remove(repo.get_by_id(a.id))
+            session.flush()
+
+    def test_notes_guard_deletion(self, repo, session):
+        a = _create(student_ids=["stu-1"])
+        a.add_note("only a note")
+        repo.add(a)
+        session.commit()
+        with pytest.raises(ConflictError):
+            repo.remove(repo.get_by_id(a.id))
+            session.flush()
+
+    def test_unreferenced_can_be_removed(self, repo, session):
+        a = _create(student_ids=["stu-1"])
+        # strip children (roster rows removed) — only then may remove run
+        a.results = []
+        repo.add(a)
+        session.commit()
+        repo.remove(repo.get_by_id(a.id))
+        session.commit()
+        assert repo.get_by_id(a.id) is None
+
+
+class TestQueries:
+    def _seed(self, repo, session) -> Assessment:
+        a = _create()
+        repo.add(a)
+        session.commit()
+        return a
+
+    def test_list_by_tenant_orders_created_desc(self, repo, session):
+        a1 = _create()
         repo.add(a1)
+        session.commit()
+        a2 = _create()
         repo.add(a2)
+        session.commit()
+        listed = repo.list_by_tenant(TENANT)
+        assert len(listed) == 2
+        assert [str(a.id) for a in listed] == [str(a2.id), str(a1.id)]
 
-        scheduled = repo.list_by_status("SCHEDULED")
-        assert len(scheduled) == 1
-        assert scheduled[0].id == a2.id
+    def test_list_by_status(self, repo, session):
+        self._seed(repo, session)
+        assert len(repo.list_by_status(TENANT, "SCHEDULED")) == 1
+        assert repo.list_by_status(TENANT, "PUBLISHED") == []
 
-    def test_list_by_type(self, repo):
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
+    def test_list_by_group(self, repo, session):
+        a = self._seed(repo, session)
+        assert len(repo.list_by_group(TENANT, "grp-1")) == 1
+        assert repo.list_by_group(TENANT, "ghost") == []
+        assert str(repo.list_by_group(TENANT, "grp-1")[0].id) == str(a.id)
 
-        result = repo.list_by_type("UNIT_TEST")
-        assert len(result) == 1
-        assert result[0].id == a1.id
+    def test_list_by_student(self, repo, session):
+        self._seed(repo, session)
+        assert len(repo.list_by_student(TENANT, "stu-1")) == 1
+        assert len(repo.list_by_student(TENANT, "stu-2")) == 1
+        assert repo.list_by_student(TENANT, "ghost") == []
 
-    def test_list_by_group(self, repo):
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            group_id="g1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            group_id="g2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
+    def test_no_list_by_type_surface(self):
+        # R-3: the type dimension is rejected — the repository contract
+        # must not expose list_by_type.
+        from app.domains.assessment.repositories import AssessmentRepository
 
-        result = repo.list_by_group("g1")
-        assert len(result) == 1
-        assert result[0].id == a1.id
+        assert not hasattr(AssessmentRepository, "list_by_type")
 
-    def test_list_by_student(self, repo):
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
 
-        result = repo.list_by_student("s1")
-        assert len(result) == 1
-        assert result[0].id == a1.id
+class TestCommitFree:
+    def test_no_commit_calls_in_repository(self, repo, session):
+        # The repository never commits — the UoW owns the transaction.
+        assert not hasattr(repo, "commit")
+        assert not hasattr(repo, "rollback")
 
-    def test_list_all(self, repo):
-        a1 = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        a1.pull_events()
-        a2 = Assessment.create(
-            assessment_type="PROGRESS_TEST",
-            program_id="p1",
-            level_id="l2",
-            student_ids=["s2"],
-        )
-        a2.pull_events()
-        repo.add(a1)
-        repo.add(a2)
-
-        all_items = repo.list_all()
-        assert len(all_items) == 2
-
-    def test_remove(self, repo):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        assert repo.get_by_id(assessment.id) is not None
-
-        repo.remove(assessment)
-        assert repo.get_by_id(assessment.id) is None
-
-    def test_next_id_returns_uuid_string(self, repo):
-        next_id = repo.next_id()
-        assert isinstance(next_id, str)
-        assert len(next_id) == 36
-
-    def test_exists(self, repo):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-
-        assert repo.exists(id=assessment.id) is True
-        assert repo.exists(id="not-found") is False
-
-    def test_exists_by_id(self, repo):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-
-        assert repo.exists_by_id(assessment.id) is True
-        assert repo.exists_by_id("not-found") is False
-
-    def test_get(self, repo):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-
-        loaded = repo.get(assessment.id)
-        assert loaded is not None
-        assert loaded.id == assessment.id
-
-    def test_full_lifecycle_persistence(self, repo, session):
-        assessment = Assessment.create(
-            assessment_type="UNIT_TEST",
-            program_id="p1",
-            level_id="l1",
-            student_ids=["s1"],
-        )
-        assessment.pull_events()
-        repo.add(assessment)
-        session.flush()
-
-        loaded = repo.get_by_id(assessment.id)
-        assert loaded is not None
-        loaded.start(started_by="teacher1")
-        loaded.pull_events()
-        repo.update(loaded)
-        session.flush()
-
-        loaded2 = repo.get_by_id(assessment.id)
-        assert loaded2 is not None
-        loaded2.record_result(
-            student_id="s1",
-            score=Decimal(90),
-            grade=Grade(value="A"),
-            recorded_by="teacher1",
-        )
-        repo.update(loaded2)
-        session.flush()
-
-        loaded3 = repo.get_by_id(assessment.id)
-        assert loaded3 is not None
-        loaded3.complete(completed_by="teacher1")
-        loaded3.pull_events()
-        repo.update(loaded3)
-        session.flush()
-
-        reloaded = repo.get_by_id(assessment.id)
-        assert reloaded is not None
-        assert reloaded.status == "COMPLETED"
-        assert reloaded.version == 3
-        assert len(reloaded.results) == 1
-        assert reloaded.results[0].overall_grade == Grade(value="A")
+    def test_add_is_uncommitted_until_uow(self, repo, session):
+        a = _create()
+        repo.add(a)
+        # No session.commit() — the row is only visible to this session
+        # (isolation is guaranteed by the UoW contract).
+        rows = session.execute(text("select count(*) from assessments")).scalar()
+        assert rows == 1

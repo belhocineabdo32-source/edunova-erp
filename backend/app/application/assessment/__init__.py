@@ -1,5 +1,12 @@
+"""Assessment application package (ADR-034).
+
+Ratified application surface: 8 commands + 5 queries + handlers, all
+tenant-scoped, reference-validated (parity 404), UoW-committed, events
+published post-commit (ADR-034 §7/§10).
+"""
+
 from app.application.assessment.commands import (
-    AddNoteCommand,
+    AddAssessmentNoteCommand,
     CompleteAssessmentCommand,
     CreateAssessmentCommand,
     PublishAssessmentCommand,
@@ -10,19 +17,17 @@ from app.application.assessment.commands import (
 )
 from app.application.assessment.dtos import (
     AssessmentDTO,
+    AssessmentNoteDTO,
     AssessmentResultDTO,
-    NoteDTO,
-    SkillResultDTO,
 )
 from app.application.assessment.handlers import (
-    AddNoteHandler,
+    AddAssessmentNoteHandler,
     CompleteAssessmentHandler,
     CreateAssessmentHandler,
     GetAssessmentByIdHandler,
     ListAssessmentsByGroupHandler,
     ListAssessmentsByStatusHandler,
     ListAssessmentsByStudentHandler,
-    ListAssessmentsByTypeHandler,
     ListAssessmentsHandler,
     PublishAssessmentHandler,
     RecordResultHandler,
@@ -30,37 +35,22 @@ from app.application.assessment.handlers import (
     RescheduleAssessmentHandler,
     StartAssessmentHandler,
 )
-from app.application.assessment.queries import (
-    GetAssessmentByIdQuery,
-    ListAssessmentsByGroupQuery,
-    ListAssessmentsByStatusQuery,
-    ListAssessmentsByStudentQuery,
-    ListAssessmentsByTypeQuery,
-    ListAssessmentsQuery,
-)
 
 __all__ = [
-    "AddNoteCommand",
-    "AddNoteHandler",
+    "AddAssessmentNoteCommand",
+    "AddAssessmentNoteHandler",
     "AssessmentDTO",
+    "AssessmentNoteDTO",
     "AssessmentResultDTO",
     "CompleteAssessmentCommand",
     "CompleteAssessmentHandler",
     "CreateAssessmentCommand",
     "CreateAssessmentHandler",
     "GetAssessmentByIdHandler",
-    "GetAssessmentByIdQuery",
     "ListAssessmentsByGroupHandler",
-    "ListAssessmentsByGroupQuery",
     "ListAssessmentsByStatusHandler",
-    "ListAssessmentsByStatusQuery",
     "ListAssessmentsByStudentHandler",
-    "ListAssessmentsByStudentQuery",
-    "ListAssessmentsByTypeHandler",
-    "ListAssessmentsByTypeQuery",
     "ListAssessmentsHandler",
-    "ListAssessmentsQuery",
-    "NoteDTO",
     "PublishAssessmentCommand",
     "PublishAssessmentHandler",
     "RecordResultCommand",
@@ -69,7 +59,6 @@ __all__ = [
     "ReopenAssessmentHandler",
     "RescheduleAssessmentCommand",
     "RescheduleAssessmentHandler",
-    "SkillResultDTO",
     "StartAssessmentCommand",
     "StartAssessmentHandler",
 ]

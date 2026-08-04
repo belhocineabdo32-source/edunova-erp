@@ -1,30 +1,58 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
 from app.application.query import Query
 
 
-class GetAssessmentByIdQuery(Query):
-    def __init__(self, assessment_id: str) -> None:
-        self.assessment_id = assessment_id
-
-
+@dataclass(frozen=True)
 class ListAssessmentsQuery(Query):
-    pass
+    """Ratified query (ADR-034 §7) — GET /assessments.
+
+    Tenant-scoped list ordered ``created_at`` desc."""
+
+    tenant_id: str
 
 
+@dataclass(frozen=True)
+class GetAssessmentByIdQuery(Query):
+    """Ratified query (ADR-034 §7) — GET /assessments/{id}.
+
+    Tenant ownership probe happens at the API layer (403) and in the
+    handler (404 parity)."""
+
+    tenant_id: str
+    assessment_id: str
+
+
+@dataclass(frozen=True)
 class ListAssessmentsByStatusQuery(Query):
-    def __init__(self, status: str) -> None:
-        self.status = status
+    """Ratified query (ADR-034 §7) — GET /assessments?status=...
+
+    Tenant-scoped status filter over the ratified lifecycle."""
+
+    tenant_id: str
+    status: str
 
 
-class ListAssessmentsByTypeQuery(Query):
-    def __init__(self, assessment_type: str) -> None:
-        self.assessment_type = assessment_type
-
-
+@dataclass(frozen=True)
 class ListAssessmentsByGroupQuery(Query):
-    def __init__(self, group_id: str) -> None:
-        self.group_id = group_id
+    """Ratified query (ADR-034 §7) — GET /assessments?group_id=...
+
+    Tenant-scoped group filter (``group_id`` is empty-safe on the
+    aggregate — program/level-wide assessments have none)."""
+
+    tenant_id: str
+    group_id: str
 
 
+@dataclass(frozen=True)
 class ListAssessmentsByStudentQuery(Query):
-    def __init__(self, student_id: str) -> None:
-        self.student_id = student_id
+    """Ratified query (ADR-034 §7) — GET /assessments?student_id=...
+
+    Tenant-scoped student filter through the per-student roster rows.
+    (ListAssessmentsByType is NOT ratified — the type dimension is
+    rejected, ADR-034 §5.2/R-3.)"""
+
+    tenant_id: str
+    student_id: str
