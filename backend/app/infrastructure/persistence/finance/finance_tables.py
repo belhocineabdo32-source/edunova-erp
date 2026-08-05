@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from sqlalchemy import (
+    Column,
+    Date,
+    DateTime,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import ENUM as PgEnum
+
+# ADR-035 §4/§8 — ratified core-table shapes, 1:1 with the live legacy
+# tables ``financial_contracts`` / ``invoices`` / ``payments`` (created by
+# the initial schema; additive columns ``tenant_id`` + ``version`` from
+# migration c9d4e5f6a7b8 ``bcmp008_finance_modernization``). FKs live in
+# PG (enrollment/school anchors + the contract->invoice->payment chain) —
+# core tables mirror shapes only (BCMP-002/003/004/005/006/007
+# precedent). Statuses map to the live PG enums (``contractstatus`` /
+# ``invoicestatus`` / ``paymentmethod``, ``create_type=False`` — the
+# types already exist; sqlite compiles to VARCHAR). Tenant-by-construction:
+# ``tenant_id`` NOT NULL, mirroring legacy ``school_id`` (ADR-027 — the
+# mapper writes BOTH columns from the aggregate's tenant — single writer,
+# no drift; BCMP-004 ``program_table`` precedent).
+metadata = MetaData()
+
+contract_status_type = PgEnum(
+    "DRAFT", "ACTIVE", "COMPLETED", "CANCELLED",
+    name="contractstatus",
+    create_type=False,
+)
+
+invoice_status_type = PgEnum(
+    "PENDING", "PARTIALLY_PAID", "PAID", "CANCELLED",
+    name="invoicestatus",
+    create_type=False,
+)
+
+payment_method_type = PgEnum(
+    "CASH", "CHEQUE", "CARD", "BANK_TRANSFER", "ONLINE", "WALLET",
+    name="paymentmethod",
+    create_type=False,
+)
+
+financial_contracts_table = Table(
+    "financial_contracts",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    # Legacy tenant column (NOT NULL, FK -> schools.id) — kept; the mapper
+    # writes it from the aggregate tenant (ADR-027 zero-translation
+    # mirror; BCMP-004 precedent).
+    Column("school_id", String(36), nullable=False),
+    # Reference-only FK identity anchor (ADR-035 §6) — enrollment.
+    Column("enrollment_id", String(36), nullable=False),
+    Column("currency", String(10), nullable=False),
+    Column("base_amount", Numeric(12, 2), nullable=False),
+    Column("discount_amount", Numeric(12, 2), nullable=False),
+    Column("registration_fee", Numeric(12, 2), nullable=False),
+    Column("status", contract_status_type, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # ADR-035 §8 — additive modernization columns.
+    Column("tenant_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+)
+
+invoices_table = Table(
+    "invoices",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("school_id", String(36), nullable=False),
+    Column("contract_id", String(36), nullable=False),
+    Column("number", String(50), nullable=False),
+    Column("due_date", Date, nullable=False),
+    Column("amount", Numeric(12, 2), nullable=False),
+    Column("balance", Numeric(12, 2), nullable=False),
+    Column("status", invoice_status_type, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("tenant_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+    # Live constraint parity (uq_invoice_number_per_contract — the PG
+    # migration creates the named constraint; inline for the sqlite test
+    # schema — BCMP-006 precedent).
+    UniqueConstraint("contract_id", "number", name="uq_invoice_number_per_contract"),
+)
+
+payments_table = Table(
+    "payments",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("school_id", String(36), nullable=False),
+    Column("invoice_id", String(36), nullable=False),
+    Column("amount", Numeric(12, 2), nullable=False),
+    Column("method", payment_method_type, nullable=False),
+    Column("reference", String(100), nullable=True),
+    Column("paid_at", DateTime(timezone=True), nullable=False),
+    Column("tenant_id", String(36), nullable=False),
+    Column("version", Integer, nullable=False),
+)

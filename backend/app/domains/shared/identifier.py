@@ -97,24 +97,6 @@ class AttendanceId(Identifier[str]):
         super().__init__(value)
 
 
-class BillingAccountId(Identifier[str]):
-    def __init__(self, value: str) -> None:
-        Guard.against_empty(value, "BillingAccountId")
-        super().__init__(value)
-
-
-class CashSessionId(Identifier[str]):
-    def __init__(self, value: str) -> None:
-        Guard.against_empty(value, "CashSessionId")
-        super().__init__(value)
-
-
-class PaymentRequestId(Identifier[str]):
-    def __init__(self, value: str) -> None:
-        Guard.against_empty(value, "PaymentRequestId")
-        super().__init__(value)
-
-
 class ScheduleId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "ScheduleId")

@@ -9,9 +9,10 @@ from app.api.v1.classes import (
     router as classes_router,
 )
 from app.api.v1.enrollments import router as enrollments_router
+# BCMP-008 (Finance BC — ADR-035)
+from app.api.v1 import finance as finance_api
 from app.api.v1.groups import router as groups_router
 
-# from app.api.v1.billing import router as billing_router  # Legacy billing has model issues
 # New Identity API (ID-006)
 from app.api.v1.identity import (
     auth_router as identity_auth_router,
@@ -70,7 +71,8 @@ app.include_router(attendance_router)
 app.include_router(admission_api.router)
 app.include_router(assessment_api.router)
 app.include_router(lessons_router)  # BCMP-001 (Teaching BC)
-# app.include_router(billing_router)  # Legacy billing has model issues
+# BCMP-008 (Finance BC — ADR-035)
+app.include_router(finance_api.router)
 # New Identity API (ID-006)
 app.include_router(identity_auth_router, prefix="/api/v1")
 app.include_router(identity_users_router, prefix="/api/v1")

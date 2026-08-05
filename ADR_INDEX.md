@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-03 (ADR-034)
+**Updated:** 2026-08-04 (ADR-035)
 **Scope:** EduNova Core Domain
 
 ---
@@ -23,6 +23,7 @@
 | ADR-032 | Attendance Domain Modernization Strategy | APPROVED | 2026-08-03 |
 | ADR-033 | Admission Domain Modernization Strategy | APPROVED | 2026-08-03 |
 | ADR-034 | Assessment Domain Modernization Strategy | APPROVED | 2026-08-03 |
+| ADR-035 | Finance Domain Modernization Strategy | APPROVED | 2026-08-04 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -80,6 +81,15 @@ Ratifies the **Admission business context** as a clean **B greenfield** (ADR-028
 **Date:** 2026-08-03
 
 Resolves **every BCMP-007 Discovery STOP-GATE finding** (R-1 tenantless — CRITICAL, R-2 unanchored program/level/group/student string ids — CRITICAL, R-3 fabricated assessment machinery — HIGH, R-4 zero `.assessment.*` permission codes — HIGH, R-5 unratified 4-state lifecycle + 28/34 dead events — HIGH, R-6 fictional persistence — MEDIUM, R-7 no runtime/API/live-PG parity — LOW). Ratifies the **production-aligned Assessment catalog**: one aggregate `Assessment` (1:1 new `assessments` table: tenant-by-construction `tenant_id` NOT NULL, `program_id`→`programs.id` + `level_id`→`levels.id` FK identity NOT NULL, optional `group_id`→`groups.id`, status = new PG enum `assessmentstatus` — `SCHEDULED`/`IN_PROGRESS`/`COMPLETED`/`PUBLISHED`) + `AssessmentResult` child (per-student: `student_id`→`students.id` FK NOT NULL, overall_score/overall_grade/pass_fail/teacher_comments, UNIQUE (assessment_id, student_id)) + `AssessmentNote` leaf (≤2000, ambient `created_by`); the 6 island types (PLACEMENT/UNIT_TEST/PROGRESS_TEST/MID_PROGRAM_REVIEW/FINAL_ASSESSMENT/CERTIFICATE_EVALUATION), all 5 policies, skill machinery, `teacher_recommendation`, `unit_number`, note `category`/`author` **rejected** (no production evidence; ADR-031 `AssessmentPlan` freeze re-affirmed). **Lifecycle = ratified minimal set**: the island's 4-state machine adopted verbatim (SCHEDULED→IN_PROGRESS→COMPLETED→PUBLISHED terminal; reschedule/reopen edges command-mapped) — every transition exercised by exactly one ratified command, no fabricated sub-workflow. **6 events v1** (AssessmentScheduled/Started/Completed/Published + StudentPassed/StudentFailed) all carrying tenant_id + assessment_id + student_id + group_id (+ program_id/level_id); the 28 dead events retired (82% of island event surface). **Tenancy**: `tenant_id` on every table from day one, repo `_scoped()`, ID-008A ownership probes; new permission family `assessment.view/create/update/grade/result` seeded idempotently — **`assessment.delete` NOT ratified** (no delete command exists in the island surface; PUBLISHED is terminal). **Additive greenfield migration** `bcmp007_assessment_greenfield`: 3 tables + new enum + FKs + unique + indexes + version; `skill_results` NOT created (serves only the rejected skill machinery); full downgrade. **No ACL required** (greenfield — nothing to bridge; D1 verdict; ADR-033 §12 precedent). **Cross-BC contract**: identity-only FK anchors to students/groups/programs/levels; **no enrollment/attendance/teaching references ratified**. **Vocabulary freeze** (forbidden: 6 types, skill vocabulary, policies, recommendation, placement/retake/certificate/graduation machinery, 28 dead events). **Island retirement approved**: 82 island files + 130 island tests (86/27/17) + 73 framework parametrization rows + `read_repository` row + 32-symbol export block retired; baseline **2,279 − 130 − 73 − 1 + F + N (N ≥ 77)**; OpenAPI grows 66 → 75 (10 new endpoints over 9 unique paths — GET+POST share `/assessments`; realized spec, corrected from the approval-time estimate at BCMP-007A). Governance-only — zero code/schema changes. **Unblocks BCMP-007 (Assessment).** See `docs/architecture/adr/ADR-034-assessment-domain-modernization.md`.
+
+---
+
+## ADR-035 — Finance Domain Modernization Strategy
+
+**Status:** APPROVED → FROZEN
+**Date:** 2026-08-04
+
+Resolves **every BCMP-008 Discovery STOP-GATE finding** (R-1 tenantless island — CRITICAL, R-2 fictional persistence — CRITICAL, R-3 unwired island / PSR-001 F-01 — HIGH, R-4 invented lifecycle — HIGH, R-5 zero finance permission codes — MEDIUM, R-6 no version/tenant on legacy tables — MEDIUM, R-7 empty data — LOW). Ratifies **Finance = Accounts Receivable (single BC, evidence-backed)** — canonical catalog = the 3 production tables verbatim (FinancialContract → Invoice → Payment: `tenant_id` NOT NULL by construction, `version` token, enums `contractstatus`/`invoicestatus`/`paymentmethod` live-verified, `financial_contracts.enrollment_id → enrollments.id` reference-only FK identity); **lifecycle = production states only** (contract DRAFT/ACTIVE/COMPLETED/CANCELLED; invoice PENDING/PARTIALLY_PAID/PAID/CANCELLED; payment methods ×6) — cash-session/payment-request/ledger/refund/credit machinery **rejected** (0 production artifacts; ADR-022-N4 + C9 refunds remain DEFERRED v1.1); **v1 events** (ContractCreated/Activated/Cancelled, InvoiceIssued, PaymentRecorded, InvoiceSettled — tenant_id mandatory, post-commit only; 19 fabricated island events + 8 "consumed" events removed — 5 fictional, 3 real-but-never-subscribed stay Enrollment's); **additive persistence** on the 3 tables only (tenant_id + version + server_default + delete guards, single head preserved, no fictional tables); **repo standards = certified set** (scoped/commit-free/ConflictError/delete-guard/single-writer, `IReadRepository`); **permission family ratified** `finance.contract_view/create/cancel` + `finance.invoice_view/create` + `finance.payment_record/view` — **no delete permissions** (no delete command; CANCELLED terminal); **D1 — NO ACL** (legacy lifecycle IS the domain; zero-translation mappers; ADR-033/034 precedent); **island retirement approved** (83 files / 4,787 LOC + 220 island tests; baseline **2,204 − 220 + N**; OpenAPI 75 → new; billing router re-wired resolving the documented "model issues" additively — zero data rewrite); **cross-BC contract**: Enrollment reference-only identity anchor, no Group/Teaching/Admission coupling (R-7 GroupPriceSet stays future adjacent work). Governance-only — zero code/schema/commits. **Unblocks BCMP-008 (Finance).** See `docs/architecture/adr/ADR-035-finance-domain-modernization.md`.
 
 ---
 

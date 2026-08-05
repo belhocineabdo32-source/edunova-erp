@@ -7,12 +7,9 @@ from app.domains.shared.identifier import (
     AdmissionRequestId,
     AssessmentId,
     AttendanceId,
-    BillingAccountId,
-    CashSessionId,
     EnrollmentId,
     GroupId,
     LessonId,
-    PaymentRequestId,
     PermissionId,
     PersonId,
     ProgramId,
@@ -200,36 +197,6 @@ class TestAttendanceId:
     def test_rejects_empty(self):
         with pytest.raises(ValidationError):
             AttendanceId("")
-
-
-class TestBillingAccountId:
-    def test_creates(self):
-        ident = BillingAccountId("ba-1")
-        assert str(ident) == "ba-1"
-
-    def test_rejects_empty(self):
-        with pytest.raises(ValidationError):
-            BillingAccountId("")
-
-
-class TestCashSessionId:
-    def test_creates(self):
-        ident = CashSessionId("cs-1")
-        assert str(ident) == "cs-1"
-
-    def test_rejects_empty(self):
-        with pytest.raises(ValidationError):
-            CashSessionId("")
-
-
-class TestPaymentRequestId:
-    def test_creates(self):
-        ident = PaymentRequestId("pr-1")
-        assert str(ident) == "pr-1"
-
-    def test_rejects_empty(self):
-        with pytest.raises(ValidationError):
-            PaymentRequestId("")
 
 
 class TestScheduleId:

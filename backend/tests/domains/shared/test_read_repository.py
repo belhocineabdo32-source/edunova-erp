@@ -38,13 +38,22 @@ from app.domains.enrollment.entities.enrollment import Enrollment
 from app.domains.enrollment.repositories.enrollment_repository import (
     EnrollmentRepository,
 )
-from app.domains.finance.aggregates.billing_account import BillingAccount
-from app.domains.finance.aggregates.cash_session import CashSession
-from app.domains.finance.repositories.billing_account_repository import (
-    BillingAccountRepository,
+from app.domains.finance.entities.financial_contract import FinancialContract
+from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.payment import Payment
+from app.domains.finance.identifiers import (
+    FinancialContractId,
+    InvoiceId,
+    PaymentId,
 )
-from app.domains.finance.repositories.cash_session_repository import (
-    CashSessionRepository,
+from app.domains.finance.repositories.financial_contract_repository import (
+    FinancialContractRepository,
+)
+from app.domains.finance.repositories.invoice_repository import (
+    InvoiceRepository,
+)
+from app.domains.finance.repositories.payment_repository import (
+    PaymentRepository,
 )
 from app.domains.program.entities.level import Level
 from app.domains.program.entities.program import Program
@@ -292,6 +301,12 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
+    # BCMP-008 (ADR-035 §9): production-anchored Finance repository
+    # contracts — island rows (billing_account/cash_session) retired with
+    # the island (ADR-035 §13).
+    ("financial_contract", FinancialContractRepository, FinancialContract, FinancialContractId),
+    ("invoice", InvoiceRepository, Invoice, InvoiceId),
+    ("payment", PaymentRepository, Payment, PaymentId),
     # BCMP-007A F-2 closure (ADR-034 §14): production-anchored
     # AssessmentRepository contract re-added after the island retirement
     # (BCMP-003/004/005/006 precedent).
@@ -311,8 +326,6 @@ REPOSITORY_CONTRACTS = [
         LearningSessionId,
     ),
     ("enrollment", EnrollmentRepository, Enrollment, EnrollmentId),
-    ("billing_account", BillingAccountRepository, BillingAccount, str),
-    ("cash_session", CashSessionRepository, CashSession, str),
     ("schedule", ScheduleRepository, Schedule, str),
     ("lesson", LessonRepository, Lesson, str),
     ("program", ProgramRepository, Program, ProgramId),

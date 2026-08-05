@@ -51,6 +51,15 @@ BASELINE_ROLES = [
             "assessment.update",
             "assessment.grade",
             "assessment.result",
+            # BCMP-008 (Finance BC — ADR-035; super_admin bypasses every
+            # policy — BR-AUTHZ-07 — these are informational)
+            "finance.contract_view",
+            "finance.contract_create",
+            "finance.contract_cancel",
+            "finance.invoice_view",
+            "finance.invoice_create",
+            "finance.payment_view",
+            "finance.payment_record",
         ],
     },
     {
@@ -109,6 +118,14 @@ BASELINE_ROLES = [
             "assessment.update",
             "assessment.grade",
             "assessment.result",
+            # BCMP-008 (Finance BC — ADR-035)
+            "finance.contract_view",
+            "finance.contract_create",
+            "finance.contract_cancel",
+            "finance.invoice_view",
+            "finance.invoice_create",
+            "finance.payment_view",
+            "finance.payment_record",
             # BCMP-001 (Teaching BC — lessons API)
             "teaching.view",
             "teaching.create",

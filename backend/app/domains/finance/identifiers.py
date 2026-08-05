@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from app.domains.shared.guard import Guard
+from app.domains.shared.identifier import Identifier
+
+
+class FinancialContractId(Identifier[str]):
+    """Strongly typed financial-contract identifier (ADR-035 §4).
+
+    Local subclass of the Shared Kernel ``Identifier`` (ADR-024) — zero
+    Shared Kernel changes (ADR-031/032/033/034 precedent).
+    """
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "FinancialContractId")
+        super().__init__(value)
+
+
+class InvoiceId(Identifier[str]):
+    """Strongly typed invoice identifier (ADR-035 §4)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "InvoiceId")
+        super().__init__(value)
+
+
+class PaymentId(Identifier[str]):
+    """Strongly typed payment identifier (ADR-035 §4)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "PaymentId")
+        super().__init__(value)

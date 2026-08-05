@@ -7,6 +7,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Integer,
     Numeric,
     String,
     UniqueConstraint,
@@ -67,6 +68,10 @@ class FinancialContract(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )
+    # BCMP-008 additive columns (ADR-035 §8): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken.
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     enrollment = relationship("Enrollment", back_populates="financial_contract")
     invoices = relationship(
         "Invoice", back_populates="contract", cascade="all, delete-orphan"
@@ -99,6 +104,10 @@ class Invoice(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )
+    # BCMP-008 additive columns (ADR-035 §8): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken.
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     contract = relationship("FinancialContract", back_populates="invoices")
     payments = relationship(
         "Payment", back_populates="invoice", cascade="all, delete-orphan"
@@ -124,4 +133,8 @@ class Payment(Base):
     paid_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )
+    # BCMP-008 additive columns (ADR-035 §8): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken.
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     invoice = relationship("Invoice", back_populates="payments")

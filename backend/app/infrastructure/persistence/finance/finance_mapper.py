@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from app.domains.finance.entities.financial_contract import FinancialContract
+from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.payment import Payment
+from app.domains.finance.identifiers import (
+    FinancialContractId,
+    InvoiceId,
+    PaymentId,
+)
+from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_status import InvoiceStatus
+from app.domains.finance.value_objects.payment_method import PaymentMethod
+
+
+def row_to_contract(row) -> FinancialContract:
+    """Zero-translation mapper (ADR-035 §12): the ratified columns map
+    1:1 (status = ``contractstatus`` name-token verbatim; amounts are
+    Numeric(12,2) parity). Restores BOTH the current version and the base
+    version the row was read at (ConcurrencyToken P4 — BCMP-002/003/004/
+    005/006/007 mapper precedent). ``school_id`` is not part of the
+    aggregate (ADR-027 mirror; tenant_id is authoritative)."""
+    contract = FinancialContract(
+        id=FinancialContractId(row["id"]),
+        tenant_id=row["tenant_id"],
+        enrollment_id=row["enrollment_id"],
+        currency=row["currency"],
+        base_amount=row["base_amount"],
+        discount_amount=row["discount_amount"],
+        registration_fee=row["registration_fee"],
+        status=ContractStatus(row["status"]),
+        created_at=row["created_at"],
+    )
+    contract._version = row["version"]
+    contract._base_version = row["version"]
+    return contract
+
+
+def contract_to_row(contract: FinancialContract, *, tenant_id: str) -> dict:
+    """Aggregate -> storage row. ``tenant_id`` AND the legacy ``school_id``
+    are both written from the aggregate's tenant (ADR-027 — school_id IS
+    tenant_id; single writer, no drift — BCMP-004 mapper precedent)."""
+    return {
+        "id": str(contract.id),
+        "school_id": tenant_id,
+        "enrollment_id": contract.enrollment_id,
+        "currency": contract.currency,
+        "base_amount": contract.base_amount,
+        "discount_amount": contract.discount_amount,
+        "registration_fee": contract.registration_fee,
+        "status": contract.status.value,
+        "created_at": contract.created_at or datetime.now(UTC),
+        "tenant_id": tenant_id,
+        "version": contract.version,
+    }
+
+
+def row_to_invoice(row) -> Invoice:
+    invoice = Invoice(
+        id=InvoiceId(row["id"]),
+        tenant_id=row["tenant_id"],
+        contract_id=row["contract_id"],
+        number=row["number"],
+        due_date=row["due_date"],
+        amount=row["amount"],
+        balance=row["balance"],
+        status=InvoiceStatus(row["status"]),
+        created_at=row["created_at"],
+    )
+    invoice._version = row["version"]
+    invoice._base_version = row["version"]
+    return invoice
+
+
+def invoice_to_row(invoice: Invoice, *, tenant_id: str) -> dict:
+    return {
+        "id": str(invoice.id),
+        "school_id": tenant_id,
+        "contract_id": invoice.contract_id,
+        "number": invoice.number,
+        "due_date": invoice.due_date,
+        "amount": invoice.amount,
+        "balance": invoice.balance,
+        "status": invoice.status.value,
+        "created_at": invoice.created_at or datetime.now(UTC),
+        "tenant_id": tenant_id,
+        "version": invoice.version,
+    }
+
+
+def row_to_payment(row) -> Payment:
+    payment = Payment(
+        id=PaymentId(row["id"]),
+        tenant_id=row["tenant_id"],
+        invoice_id=row["invoice_id"],
+        amount=row["amount"],
+        method=PaymentMethod(row["method"]),
+        reference=row["reference"],
+        paid_at=row["paid_at"],
+    )
+    payment._version = row["version"]
+    payment._base_version = row["version"]
+    return payment
+
+
+def payment_to_row(payment: Payment, *, tenant_id: str) -> dict:
+    return {
+        "id": str(payment.id),
+        "school_id": tenant_id,
+        "invoice_id": payment.invoice_id,
+        "amount": payment.amount,
+        "method": payment.method.value,
+        "reference": payment.reference,
+        "paid_at": payment.paid_at or datetime.now(UTC),
+        "tenant_id": tenant_id,
+        "version": payment.version,
+    }

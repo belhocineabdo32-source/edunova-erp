@@ -2,17 +2,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 
-from app.domains.finance.value_objects.money import Money
 from app.domains.shared.domain_event import DomainEvent
 
 
 @dataclass(frozen=True, kw_only=True)
 class PaymentRecorded(DomainEvent):
+    """ADR-035 §7 v1 — ratified payload. Published post-commit by the
+    RecordPayment handler. ``method`` is the ``paymentmethod`` label
+    verbatim; ``reference`` is the optional external reference (nullable
+    in the production table)."""
+
     payment_id: str
-    billing_account_id: str
-    amount: Money
+    tenant_id: str
+    invoice_id: str
+    amount: Decimal
     method: str
-    cash_session_id: str | None = None
-    received_by: str = ""
-    received_at: datetime | None = None
+    reference: str | None
+    paid_at: datetime

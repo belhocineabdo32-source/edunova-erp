@@ -1,168 +1,164 @@
+"""BCMP-008 (Finance BC) — application-layer tests (ADR-035 §5/§6).
+
+Covers: the ratified command surface (CreateContract / CancelContract /
+RecordPayment), the enrollment reference validator (ADR-035 §6 — same-
+tenant parity 404), the one-contract-per-enrollment invariant (409 —
+legacy ContractAlreadyExistsException parity), the delete guard on
+cancel (recorded payments -> 409), the payment-balance invariant
+(overpayment -> 400 — legacy PaymentAmountException parity), post-commit
+event publication (ContractCreated/InvoiceIssued/PaymentRecorded/
+InvoiceSettled/ContractCancelled), tenant parity guards (cross-tenant
+reads/writes -> 404), and the ratified queries.
+"""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date
 from decimal import Decimal
-from uuid import uuid4
+
+import pytest
 
 from app.application.finance.commands import (
-    AllocatePaymentCommand,
-    ApplyDiscountCommand,
-    AuditCashSessionCommand,
-    CancelPaymentRequestCommand,
-    CloseBillingAccountCommand,
-    CloseCashSessionCommand,
-    CreateBillingAccountCommand,
-    CreatePaymentRequestCommand,
-    DeactivateBillingAccountCommand,
-    IssueRefundCommand,
-    MarkPaymentRequestOverdueCommand,
-    OpenCashSessionCommand,
-    ReactivateBillingAccountCommand,
-    ReconcileCashSessionCommand,
-    RecordCashMovementCommand,
+    CancelContractCommand,
+    CreateContractCommand,
     RecordPaymentCommand,
-    SendPaymentRequestCommand,
-    TransferCreditCommand,
 )
 from app.application.finance.handlers import (
-    AllocatePaymentHandler,
-    ApplyDiscountHandler,
-    AuditCashSessionHandler,
-    CancelPaymentRequestHandler,
-    CloseBillingAccountHandler,
-    CloseCashSessionHandler,
-    CreateBillingAccountHandler,
-    CreatePaymentRequestHandler,
-    DeactivateBillingAccountHandler,
-    GetActiveCashSessionByCashierHandler,
-    GetBillingAccountByIdHandler,
-    GetBillingAccountByStudentHandler,
-    GetCashSessionByIdHandler,
-    GetPaymentRequestHandler,
-    IssueRefundHandler,
-    MarkPaymentRequestOverdueHandler,
-    OpenCashSessionHandler,
-    ReactivateBillingAccountHandler,
-    ReconcileCashSessionHandler,
-    RecordCashMovementHandler,
+    CancelContractHandler,
+    CreateContractHandler,
+    GetContractByEnrollmentHandler,
+    GetContractByIdHandler,
+    GetInvoiceByIdHandler,
+    ListContractsHandler,
+    ListInvoicesByContractHandler,
+    ListInvoicesHandler,
+    ListPaymentsByInvoiceHandler,
     RecordPaymentHandler,
-    SendPaymentRequestHandler,
-    TransferCreditHandler,
+    _FinanceReferenceValidator,
 )
 from app.application.finance.queries import (
-    GetActiveCashSessionByCashierQuery,
-    GetBillingAccountByIdQuery,
-    GetBillingAccountByStudentQuery,
-    GetCashSessionByIdQuery,
-    GetPaymentRequestQuery,
+    GetContractByEnrollmentQuery,
+    GetContractByIdQuery,
+    GetInvoiceByIdQuery,
+    ListContractsQuery,
+    ListInvoicesByContractQuery,
+    ListInvoicesQuery,
+    ListPaymentsByInvoiceQuery,
 )
-from app.domains.finance.aggregates.billing_account import BillingAccount
-from app.domains.finance.aggregates.cash_session import CashSession
-from app.domains.finance.entities.payment_request_line_item import (
-    PaymentRequestLineItem,
+from app.domains.finance.entities.financial_contract import FinancialContract
+from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.payment import Payment
+from app.domains.finance.identifiers import (
+    FinancialContractId,
+    InvoiceId,
+    PaymentId,
 )
-from app.domains.finance.policies.cash_session_policy import CashSessionPolicy
-from app.domains.finance.repositories.billing_account_repository import (
-    BillingAccountRepository,
+from app.domains.finance.repositories import (
+    FinancialContractRepository,
+    InvoiceRepository,
+    PaymentRepository,
 )
-from app.domains.finance.repositories.cash_session_repository import (
-    CashSessionRepository,
-)
-from app.domains.finance.value_objects.cash_movement_type import CashMovementType
-from app.domains.finance.value_objects.fee_type import FeeType
-from app.domains.finance.value_objects.money import Money
-from app.domains.finance.value_objects.payment_method import PaymentMethod
+
+TENANT_A = "school-a"
+TENANT_B = "school-b"
 
 
-class InMemoryBillingAccountRepository(BillingAccountRepository):
+class _FakeContractRepo(FinancialContractRepository):
     def __init__(self) -> None:
-        self._store: dict[str, BillingAccount] = {}
+        self._rows: dict[str, FinancialContract] = {}
 
-    def next_id(self) -> str:
-        return str(uuid4())
+    def get_by_id(self, id: FinancialContractId):
+        row = self._rows.get(str(id))
+        if row is not None and row.tenant_id != self._scope:
+            return None
+        return row
 
-    def add(self, account: BillingAccount) -> None:
-        self._store[account.id] = account
+    def exists_by_id(self, id: FinancialContractId) -> bool:
+        return self.get_by_id(id) is not None
 
-    def get_by_id(self, account_id: str) -> BillingAccount | None:
-        return self._store.get(account_id)
+    def list_by_tenant(self, tenant_id: str):
+        return [
+            c for c in self._rows.values() if c.tenant_id == tenant_id
+        ]
 
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
-
-    def get_by_student(self, student_id: str) -> BillingAccount | None:
-        for a in self._store.values():
-            if a.student_id == student_id:
-                return a
+    def find_by_enrollment(self, tenant_id: str, enrollment_id: str):
+        for c in self._rows.values():
+            if c.tenant_id == tenant_id and c.enrollment_id == enrollment_id:
+                return c
         return None
 
-    def get(self, object_id: str) -> BillingAccount | None:
-        return self.get_by_id(object_id)
+    def add(self, contract: FinancialContract) -> None:
+        self._rows[str(contract.id)] = contract
 
-    def update(self, account: BillingAccount) -> None:
-        self._store[account.id] = account
+    def update(self, contract: FinancialContract) -> None:
+        self._rows[str(contract.id)] = contract
 
-    def remove(self, account: BillingAccount) -> None:
-        self._store.pop(account.id, None)
-
-    def exists(self, **filters: object) -> bool:
-        for a in self._store.values():
-            match = True
-            for col, val in filters.items():
-                if getattr(a, col, None) != val:
-                    match = False
-                    break
-            if match:
-                return True
-        return False
+    def set_scope(self, tenant_id: str | None) -> None:
+        self._scope = tenant_id or ""
 
 
-class InMemoryCashSessionRepository(CashSessionRepository):
+class _FakeInvoiceRepo(InvoiceRepository):
     def __init__(self) -> None:
-        self._store: dict[str, CashSession] = {}
+        self._rows: dict[str, Invoice] = {}
 
-    def next_id(self) -> str:
-        return str(uuid4())
+    def get_by_id(self, id: InvoiceId):
+        row = self._rows.get(str(id))
+        if row is not None and row.tenant_id != self._scope:
+            return None
+        return row
 
-    def add(self, session: CashSession) -> None:
-        self._store[session.id] = session
+    def exists_by_id(self, id: InvoiceId) -> bool:
+        return self.get_by_id(id) is not None
 
-    def get_by_id(self, session_id: str) -> CashSession | None:
-        return self._store.get(session_id)
+    def list_by_tenant(self, tenant_id: str):
+        return [i for i in self._rows.values() if i.tenant_id == tenant_id]
 
-    def exists_by_id(self, id: str) -> bool:
-        return id in self._store
+    def list_by_contract(self, tenant_id: str, contract_id: str):
+        return [
+            i
+            for i in self._rows.values()
+            if i.tenant_id == tenant_id and i.contract_id == contract_id
+        ]
 
-    def get_active_by_cashier(self, cashier_id: str) -> CashSession | None:
-        for s in self._store.values():
-            if s.cashier_id == cashier_id and s.status in ("OPEN", "RECEIVING_PAYMENTS"):
-                return s
-        return None
+    def add(self, invoice: Invoice) -> None:
+        self._rows[str(invoice.id)] = invoice
 
-    def get(self, object_id: str) -> CashSession | None:
-        return self.get_by_id(object_id)
+    def update(self, invoice: Invoice) -> None:
+        self._rows[str(invoice.id)] = invoice
 
-    def update(self, session: CashSession) -> None:
-        self._store[session.id] = session
-
-    def remove(self, session: CashSession) -> None:
-        self._store.pop(session.id, None)
-
-    def exists(self, **filters: object) -> bool:
-        for s in self._store.values():
-            match = True
-            for col, val in filters.items():
-                if getattr(s, col, None) != val:
-                    match = False
-                    break
-            if match:
-                return True
-        return False
+    def set_scope(self, tenant_id: str | None) -> None:
+        self._scope = tenant_id or ""
 
 
-class FakeUnitOfWork:
+class _FakePaymentRepo(PaymentRepository):
     def __init__(self) -> None:
-        self.committed = False
+        self._rows: dict[str, Payment] = {}
+
+    def get_by_id(self, id: PaymentId):
+        row = self._rows.get(str(id))
+        if row is not None and row.tenant_id != self._scope:
+            return None
+        return row
+
+    def exists_by_id(self, id: PaymentId) -> bool:
+        return self.get_by_id(id) is not None
+
+    def list_by_invoice(self, tenant_id: str, invoice_id: str):
+        return [
+            p
+            for p in self._rows.values()
+            if p.tenant_id == tenant_id and p.invoice_id == invoice_id
+        ]
+
+    def add(self, payment: Payment) -> None:
+        self._rows[str(payment.id)] = payment
+
+    def set_scope(self, tenant_id: str | None) -> None:
+        self._scope = tenant_id or ""
+
+
+class _FakeUoW:
+    committed = False
 
     def commit(self) -> None:
         self.committed = True
@@ -170,1143 +166,486 @@ class FakeUnitOfWork:
     def rollback(self) -> None:
         pass
 
-    def flush(self) -> None:
-        pass
 
-
-class FakeEventPublisher:
+class _FakePublisher:
     def __init__(self) -> None:
-        self.published_events: list = []
+        self.published: list = []
 
-    def publish(self, event: object) -> None:
-        self.published_events.append(event)
+    def publish(self, event) -> None:
+        self.published.append(event)
 
     def publish_many(self, events: list) -> None:
-        self.published_events.extend(events)
-
-    def subscribe(self, event_type: type, handler: object) -> None:
-        pass
+        self.published.extend(events)
 
 
-class TestCreateBillingAccountHandler:
-    def test_creates(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateBillingAccountHandler(repo, uow, publisher)
+class _FakeEnrollment:
+    def __init__(self, id_: str, school_id: str) -> None:
+        self.id = id_
+        self.school_id = school_id
 
-        result = handler.handle(CreateBillingAccountCommand(student_id="s1"))
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.student_id == "s1"
-        assert dto.status == "ACTIVE"
-        assert uow.committed
+class _FakeEnrollmentRepo:
+    def __init__(self, rows: dict[str, _FakeEnrollment]) -> None:
+        self._rows = rows
 
-    def test_creates_with_contact(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreateBillingAccountHandler(repo, uow, publisher)
+    def get_by_id(self, enrollment_id: str):
+        return self._rows.get(enrollment_id)
 
-        result = handler.handle(
-            CreateBillingAccountCommand(student_id="s1", billing_contact_id="bc1")
+
+def _handler_context(repos: dict):
+    return {
+        "contracts": repos["contracts"],
+        "invoices": repos["invoices"],
+        "payments": repos["payments"],
+        "uow": repos["uow"],
+        "publisher": repos["publisher"],
+        "validator": _FinanceReferenceValidator(repos["enrollments"]),
+    }
+
+
+def _make_ctx(enrollments: dict[str, _FakeEnrollment] | None = None) -> dict:
+    enrollments = enrollments or {
+        "enr-a": _FakeEnrollment("enr-a", TENANT_A),
+        "enr-b": _FakeEnrollment("enr-b", TENANT_B),
+    }
+    contracts = _FakeContractRepo()
+    invoices = _FakeInvoiceRepo()
+    payments = _FakePaymentRepo()
+    contracts.set_scope(TENANT_A)
+    invoices.set_scope(TENANT_A)
+    payments.set_scope(TENANT_A)
+    return _handler_context(
+        {
+            "contracts": contracts,
+            "invoices": invoices,
+            "payments": payments,
+            "uow": _FakeUoW(),
+            "publisher": _FakePublisher(),
+            "enrollments": _FakeEnrollmentRepo(enrollments),
+        }
+    )
+
+
+def _create_command(**kw) -> CreateContractCommand:
+    base = dict(
+        tenant_id=TENANT_A,
+        enrollment_id="enr-a",
+        currency="DZD",
+        base_amount=Decimal("1000.00"),
+        discount_amount=Decimal("100.00"),
+        registration_fee=Decimal("50.00"),
+        due_date=date(2026, 9, 1),
+    )
+    base.update(kw)
+    return CreateContractCommand(**base)
+
+
+@pytest.fixture
+def ctx() -> dict:
+    return _make_ctx()
+
+
+class TestCreateContract:
+    def test_happy_path_creates_contract_and_invoice(self, ctx) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        assert result.is_failure is False
+        contract = result.unwrap()
+        assert contract.enrollment_id == "enr-a"
+        assert contract.status.value == "ACTIVE"
+        assert len(contract.invoices) == 1
+        invoice = contract.invoices[0]
+        assert invoice.number == f"INV-{contract.id[:8].upper()}"
+        assert invoice.amount == Decimal("950.00")
+        assert invoice.balance == Decimal("950.00")
+        assert invoice.status.value == "PENDING"
+        assert ctx["uow"].committed is True
+        events = ctx["publisher"].published
+        event_names = {type(e).__name__ for e in events}
+        assert event_names == {"ContractCreated", "InvoiceIssued"}
+        assert all(
+            getattr(e, "tenant_id", None) == TENANT_A for e in events
         )
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.student_id == "s1"
-        assert dto.status == "ACTIVE"
+    def test_missing_enrollment_404(self, ctx) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command(enrollment_id="nope"))
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
+    def test_cross_tenant_enrollment_404(self, ctx) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command(enrollment_id="enr-b"))
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
-class TestCreatePaymentRequestHandler:
-    def test_creates(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        repo.add(account)
-        account.pull_events()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreatePaymentRequestHandler(repo, uow, publisher)
+    def test_duplicate_contract_per_enrollment_409(self, ctx) -> None:
+        handler = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        )
+        first = handler.handle(_create_command())
+        assert first.is_failure is False
+        second = handler.handle(_create_command())
+        assert second.is_failure is True
+        error = second.error_or_none()
+        assert error is not None and error.code == "CONFLICT"
 
-        result = handler.handle(
-            CreatePaymentRequestCommand(
-                billing_account_id=account.id,
-                enrollment_id="e1",
-                group_id="g1",
-                period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-                period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-                due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-                line_item_fee_types=["TUITION"],
-                line_item_descriptions=["Tuition Fee"],
-                line_item_amounts=[1000.0],
-                line_item_quantities=[1],
+    def test_negative_total_400(self, ctx) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(
+            _create_command(
+                base_amount=Decimal("100.00"),
+                discount_amount=Decimal("200.00"),
             )
         )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert len(dto.payment_requests) == 1
-        assert dto.payment_requests[0].status == "DRAFT"
-        assert uow.committed
-
-    def test_account_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CreatePaymentRequestHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CreatePaymentRequestCommand(
-                billing_account_id="not-found",
-                enrollment_id="e1",
-                group_id="g1",
-                period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-                period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-                due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-                line_item_fee_types=["TUITION"],
-                line_item_descriptions=["Tuition Fee"],
-                line_item_amounts=[1000.0],
-                line_item_quantities=[1],
-            )
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "VALIDATION"
 
 
-class TestSendPaymentRequestHandler:
-    def test_sends(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = SendPaymentRequestHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            SendPaymentRequestCommand(
-                billing_account_id=account.id, payment_request_id=pr_id
-            )
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        pr = next(p for p in dto.payment_requests if p.id == pr_id)
-        assert pr.status == "SENT"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = SendPaymentRequestHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            SendPaymentRequestCommand(
-                billing_account_id="not-found", payment_request_id="pr1"
-            )
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestRecordPaymentHandler:
-    def test_records_payment(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordPaymentHandler(repo, InMemoryCashSessionRepository(), uow, publisher)
-
-        result = handler.handle(
+class TestRecordPayment:
+    def test_partial_payment(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        ctx["publisher"].published.clear()
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
             RecordPaymentCommand(
-                billing_account_id=account.id,
-                amount=500.0,
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("400.00"),
                 method="CASH",
-                received_by="cashier",
             )
         )
+        assert result.is_failure is False
+        payment = result.unwrap()
+        assert payment.amount == Decimal("400.00")
+        assert payment.method.value == "CASH"
+        updated = ctx["invoices"].get_by_id(InvoiceId(str(invoice.id)))
+        assert updated is not None
+        assert updated.balance == Decimal("550.00")
+        assert updated.status.value == "PARTIALLY_PAID"
+        event_names = {type(e).__name__ for e in ctx["publisher"].published}
+        assert event_names == {"PaymentRecorded"}
 
-        assert result.is_success
-        payment_result = result.unwrap()
-        assert payment_result.payment_id is not None
-        assert payment_result.billing_account_id == account.id
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordPaymentHandler(repo, InMemoryCashSessionRepository(), uow, publisher)
-
-        result = handler.handle(
+    def test_full_payment_settles_invoice(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        ctx["publisher"].published.clear()
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
             RecordPaymentCommand(
-                billing_account_id="not-found",
-                amount=500.0,
-                method="CASH",
-                received_by="cashier",
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("950.00"),
+                method="BANK_TRANSFER",
+                reference="tx-1",
             )
         )
+        assert result.is_failure is False
+        updated = ctx["invoices"].get_by_id(InvoiceId(str(invoice.id)))
+        assert updated is not None
+        assert updated.status.value == "PAID"
+        assert updated.balance == Decimal("0.00")
+        event_names = {type(e).__name__ for e in ctx["publisher"].published}
+        assert event_names == {"PaymentRecorded", "InvoiceSettled"}
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_records_cash_movement(self):
-        ba_repo = InMemoryBillingAccountRepository()
-        cs_repo = InMemoryCashSessionRepository()
-        account = BillingAccount(id=ba_repo.next_id(), student_id="s1")
-        account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=ba_repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        ba_repo.add(account)
-        session = CashSession.open(cashier_id="c1")
-        session.pull_events()
-        cs_repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordPaymentHandler(ba_repo, cs_repo, uow, publisher)
-
-        result = handler.handle(
+    def test_overpayment_400(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
             RecordPaymentCommand(
-                billing_account_id=account.id,
-                amount=500.0,
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("9999.00"),
                 method="CASH",
-                cash_session_id=session.id,
-                received_by="cashier",
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "VALIDATION"
 
-        assert result.is_success
-        payment_result = result.unwrap()
-        assert payment_result.payment_id is not None
-        assert len(publisher.published_events) > 0
-        assert uow.committed
-
-        updated_session = cs_repo.get_by_id(session.id)
-        assert updated_session is not None
-        assert len(updated_session.movements) == 1
-
-
-class TestAllocatePaymentHandler:
-    def test_allocates(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        payment_id = account.record_payment(
-            amount=Money(amount=Decimal(500)),
-            method=PaymentMethod.CASH,
-            received_by="cashier",
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AllocatePaymentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AllocatePaymentCommand(
-                billing_account_id=account.id,
-                payment_id=payment_id,
-                payment_request_id=pr_id,
-                amount=500.0,
+    def test_unknown_method_400(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
+            RecordPaymentCommand(
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("10.00"),
+                method="DOGBEARS",
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "VALIDATION"
 
-        assert result.is_success
-        dto = result.unwrap()
-        pr = next(p for p in dto.payment_requests if p.id == pr_id)
-        assert len(pr.allocations) == 1
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AllocatePaymentHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AllocatePaymentCommand(
-                billing_account_id="not-found",
-                payment_id="p1",
-                payment_request_id="pr1",
-                amount=500.0,
+    def test_missing_invoice_404(self, ctx) -> None:
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
+            RecordPaymentCommand(
+                tenant_id=TENANT_A,
+                invoice_id="missing",
+                amount=Decimal("10.00"),
+                method="CASH",
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
 
-
-class TestApplyDiscountHandler:
-    def test_applies_discount(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ApplyDiscountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ApplyDiscountCommand(
-                billing_account_id=account.id,
-                payment_request_id=pr_id,
-                discount_type="PERCENTAGE",
-                discount_value=10.0,
-                reason="Loyalty discount",
-                authorized_by="admin",
+class TestCancelContract:
+    def test_cancel_without_payments(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        ctx["publisher"].published.clear()
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        result = CancelContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+            ctx["uow"], ctx["publisher"],
+        ).handle(
+            CancelContractCommand(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
             )
         )
+        assert result.is_failure is False
+        assert result.unwrap().status.value == "CANCELLED"
+        event_names = {type(e).__name__ for e in ctx["publisher"].published}
+        assert event_names == {"ContractCancelled"}
 
-        assert result.is_success
-        dto = result.unwrap()
-        pr = next(p for p in dto.payment_requests if p.id == pr_id)
-        assert len(pr.discounts) == 1
-        assert pr.discount_total > 0
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ApplyDiscountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ApplyDiscountCommand(
-                billing_account_id="not-found",
-                payment_request_id="pr1",
-                discount_type="PERCENTAGE",
-                discount_value=10.0,
-                reason="Loyalty discount",
-                authorized_by="admin",
+    def test_cancel_blocked_when_paid_409(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"],
+        ).handle(
+            RecordPaymentCommand(
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("100.00"),
+                method="CASH",
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestIssueRefundHandler:
-    def test_issues_refund(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        payment_id = account.record_payment(
-            amount=Money(amount=Decimal(1000)),
-            method=PaymentMethod.CASH,
-            received_by="cashier",
-        )
-        account.allocate_payment(
-            payment_id=payment_id,
-            payment_request_id=pr_id,
-            amount=Money(amount=Decimal(1000)),
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = IssueRefundHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            IssueRefundCommand(
-                billing_account_id=account.id,
-                payment_request_id=pr_id,
-                amount=500.0,
-                refund_type="CASH_RETURN",
-                reason="Overpayment refund",
-                authorized_by="admin",
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        result = CancelContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+            ctx["uow"], ctx["publisher"],
+        ).handle(
+            CancelContractCommand(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "CONFLICT"
+        # Contract must still be ACTIVE.
+        assert contract.status.value == "ACTIVE"
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert len(dto.refunds) == 1
-        assert uow.committed
+    def test_cancel_missing_contract_404(self, ctx) -> None:
+        result = CancelContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+            ctx["uow"], ctx["publisher"],
+        ).handle(
+            CancelContractCommand(tenant_id=TENANT_A, contract_id="missing")
+        )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = IssueRefundHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            IssueRefundCommand(
-                billing_account_id="not-found",
-                payment_request_id="pr1",
-                amount=500.0,
-                refund_type="CASH_RETURN",
-                reason="Overpayment refund",
-                authorized_by="admin",
+    def test_cancel_twice_409(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        handler = CancelContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+            ctx["uow"], ctx["publisher"],
+        )
+        first = handler.handle(
+            CancelContractCommand(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestTransferCreditHandler:
-    def test_transfers_credit(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(2000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.record_payment(
-            amount=Money(amount=Decimal(1000)),
-            method=PaymentMethod.CASH,
-            received_by="cashier",
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = TransferCreditHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            TransferCreditCommand(
-                billing_account_id=account.id,
-                target_billing_account_id="target-account",
-                amount=200.0,
-                authorized_by="admin",
+        assert first.is_failure is False
+        second = handler.handle(
+            CancelContractCommand(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
             )
         )
+        assert second.is_failure is True
+        error = second.error_or_none()
+        assert error is not None and error.code == "CONFLICT"
 
-        assert result.is_success
-        dto = result.unwrap()
-        assert len(dto.credit_transfers) == 1
-        assert uow.committed
 
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = TransferCreditHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            TransferCreditCommand(
-                billing_account_id="not-found",
-                target_billing_account_id="target-account",
-                amount=200.0,
-                authorized_by="admin",
+class TestQueries:
+    def test_get_contract_by_id(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        result = GetContractByIdHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(
+            GetContractByIdQuery(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
             )
         )
+        assert result.is_failure is False
+        assert result.unwrap().id == str(contract.id)
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestMarkPaymentRequestOverdueHandler:
-    def test_marks_overdue(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2025, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2025, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2025, 1, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.send_payment_request(pr_id)
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = MarkPaymentRequestOverdueHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            MarkPaymentRequestOverdueCommand(
-                billing_account_id=account.id, payment_request_id=pr_id
+    def test_get_contract_cross_tenant_404(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        result = GetContractByIdHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(
+            GetContractByIdQuery(
+                tenant_id=TENANT_B, contract_id=str(contract.id)
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        pr = next(p for p in dto.payment_requests if p.id == pr_id)
-        assert pr.status == "OVERDUE"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = MarkPaymentRequestOverdueHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            MarkPaymentRequestOverdueCommand(
-                billing_account_id="not-found", payment_request_id="pr1"
+    def test_get_contract_by_enrollment(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        result = GetContractByEnrollmentHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(
+            GetContractByEnrollmentQuery(
+                tenant_id=TENANT_A, enrollment_id="enr-a"
             )
         )
+        assert result.is_failure is False
 
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestCancelPaymentRequestHandler:
-    def test_cancels(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CancelPaymentRequestHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CancelPaymentRequestCommand(
-                billing_account_id=account.id, payment_request_id=pr_id
+    def test_get_contract_by_missing_enrollment_404(self, ctx) -> None:
+        result = GetContractByEnrollmentHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(
+            GetContractByEnrollmentQuery(
+                tenant_id=TENANT_A, enrollment_id="missing"
             )
         )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "NOT_FOUND"
 
-        assert result.is_success
-        dto = result.unwrap()
-        pr = next(p for p in dto.payment_requests if p.id == pr_id)
-        assert pr.status == "CANCELLED"
-        assert uow.committed
+    def test_list_contracts_tenant_scoped(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        result = ListContractsHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(ListContractsQuery(tenant_id=TENANT_A))
+        assert result.is_failure is False
+        assert len(result.unwrap()) == 1
+        result_b = ListContractsHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+        ).handle(ListContractsQuery(tenant_id=TENANT_B))
+        assert result_b.unwrap() == []
 
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CancelPaymentRequestHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CancelPaymentRequestCommand(
-                billing_account_id="not-found", payment_request_id="pr1"
+    def test_get_invoice_and_lists(self, ctx) -> None:
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], ctx["validator"],
+        ).handle(_create_command())
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        got = GetInvoiceByIdHandler(
+            ctx["invoices"], ctx["payments"],
+        ).handle(
+            GetInvoiceByIdQuery(
+                tenant_id=TENANT_A, invoice_id=str(invoice.id)
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestDeactivateBillingAccountHandler:
-    def test_deactivates(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = DeactivateBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            DeactivateBillingAccountCommand(billing_account_id=account.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "INACTIVE"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = DeactivateBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            DeactivateBillingAccountCommand(billing_account_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestReactivateBillingAccountHandler:
-    def test_reactivates(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.deactivate()
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReactivateBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ReactivateBillingAccountCommand(billing_account_id=account.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "ACTIVE"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReactivateBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ReactivateBillingAccountCommand(billing_account_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestCloseBillingAccountHandler:
-    def test_closes(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.deactivate()
-        account.pull_events()
-        repo.add(account)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CloseBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CloseBillingAccountCommand(billing_account_id=account.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "CLOSED"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CloseBillingAccountHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CloseBillingAccountCommand(billing_account_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestOpenCashSessionHandler:
-    def test_opens(self):
-        repo = InMemoryCashSessionRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = OpenCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            OpenCashSessionCommand(cashier_id="c1", opening_balance=100.0)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.cashier_id == "c1"
-        assert dto.status == "OPEN"
-        assert dto.opening_balance == 100.0
-        assert uow.committed
-
-    def test_prevents_duplicate_active(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = OpenCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            OpenCashSessionCommand(cashier_id="c1", opening_balance=200.0)
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "ACTIVE_SESSION_EXISTS"
-
-
-class TestRecordCashMovementHandler:
-    def test_records(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordCashMovementHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordCashMovementCommand(
-                cash_session_id=session.id,
-                movement_type="PAYMENT_RECEIVED",
-                amount=500.0,
-                payment_id="p1",
-                recorded_by="cashier",
+        assert got.is_failure is False
+        listed = ListInvoicesHandler(
+            ctx["invoices"], ctx["payments"],
+        ).handle(ListInvoicesQuery(tenant_id=TENANT_A))
+        assert len(listed.unwrap()) == 1
+        by_contract = ListInvoicesByContractHandler(
+            ctx["invoices"], ctx["payments"],
+        ).handle(
+            ListInvoicesByContractQuery(
+                tenant_id=TENANT_A, contract_id=invoice.contract_id
             )
         )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert len(dto.movements) == 1
-        assert dto.movements[0].type == "PAYMENT_RECEIVED"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = RecordCashMovementHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            RecordCashMovementCommand(
-                cash_session_id="not-found",
-                movement_type="PAYMENT_RECEIVED",
-                amount=500.0,
-                payment_id="p1",
+        assert len(by_contract.unwrap()) == 1
+        payments = ListPaymentsByInvoiceHandler(
+            ctx["payments"],
+        ).handle(
+            ListPaymentsByInvoiceQuery(
+                tenant_id=TENANT_A, invoice_id=str(invoice.id)
             )
         )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+        assert payments.unwrap() == []
 
 
-class TestCloseCashSessionHandler:
-    def test_closes(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.record_movement(
-            type=CashMovementType.PAYMENT_RECEIVED,
-            amount=Money(amount=Decimal(500)),
-            payment_id="p1",
+def test_tenant_parity_guard_in_queries_present(ctx) -> None:
+    # Every query handler applies the tenant parity guard (404 — never
+    # data from another tenant).
+    CreateContractHandler(
+        ctx["contracts"], ctx["invoices"], ctx["uow"],
+        ctx["publisher"], ctx["validator"],
+    ).handle(_create_command())
+    contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+    result = ListInvoicesByContractHandler(
+        ctx["invoices"], ctx["payments"],
+    ).handle(
+        ListInvoicesByContractQuery(
+            tenant_id=TENANT_B, contract_id=str(contract.id)
         )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CloseCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CloseCashSessionCommand(cash_session_id=session.id, closing_balance=500.0)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "CLOSED"
-        assert dto.closing_balance == 500.0
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CloseCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            CloseCashSessionCommand(cash_session_id="not-found", closing_balance=500.0)
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-    def test_closes_with_variance(self):
-        policy = CashSessionPolicy(variance_threshold=0.01)
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.record_movement(
-            type=CashMovementType.PAYMENT_RECEIVED,
-            amount=Money(amount=Decimal(500)),
-            payment_id="p1",
-        )
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = CloseCashSessionHandler(repo, uow, publisher, cash_session_policy=policy)
-
-        result = handler.handle(
-            CloseCashSessionCommand(cash_session_id=session.id, closing_balance=400.0)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "CLOSED"
-        assert dto.variance != 0.0
-        assert any(
-            type(e).__name__ == "CashVarianceExceeded"
-            for e in publisher.published_events
-        )
-
-
-class TestAuditCashSessionHandler:
-    def test_audits(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.record_movement(
-            type=CashMovementType.PAYMENT_RECEIVED,
-            amount=Money(amount=Decimal(500)),
-            payment_id="p1",
-        )
-        session.close(closing_balance=Money(amount=Decimal(500)))
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AuditCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AuditCashSessionCommand(cash_session_id=session.id, audited_by="auditor1")
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "AUDITED"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = AuditCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            AuditCashSessionCommand(cash_session_id="not-found", audited_by="auditor1")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestReconcileCashSessionHandler:
-    def test_reconciles(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.record_movement(
-            type=CashMovementType.PAYMENT_RECEIVED,
-            amount=Money(amount=Decimal(500)),
-            payment_id="p1",
-        )
-        session.close(closing_balance=Money(amount=Decimal(500)))
-        session.audit(audited_by="auditor1")
-        session.pull_events()
-        repo.add(session)
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReconcileCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ReconcileCashSessionCommand(
-                cash_session_id=session.id, reconciled_by="reconciler1"
-            )
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.status == "RECONCILED"
-        assert uow.committed
-
-    def test_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        uow = FakeUnitOfWork()
-        publisher = FakeEventPublisher()
-        handler = ReconcileCashSessionHandler(repo, uow, publisher)
-
-        result = handler.handle(
-            ReconcileCashSessionCommand(
-                cash_session_id="not-found", reconciled_by="reconciler1"
-            )
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestGetBillingAccountByIdHandler:
-    def test_returns_account(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.pull_events()
-        repo.add(account)
-        handler = GetBillingAccountByIdHandler(repo)
-
-        result = handler.handle(
-            GetBillingAccountByIdQuery(billing_account_id=account.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.id == account.id
-        assert dto.student_id == "s1"
-
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        handler = GetBillingAccountByIdHandler(repo)
-
-        result = handler.handle(
-            GetBillingAccountByIdQuery(billing_account_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestGetBillingAccountByStudentHandler:
-    def test_returns_account(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.pull_events()
-        repo.add(account)
-        handler = GetBillingAccountByStudentHandler(repo)
-
-        result = handler.handle(
-            GetBillingAccountByStudentQuery(student_id="s1")
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.student_id == "s1"
-
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        handler = GetBillingAccountByStudentHandler(repo)
-
-        result = handler.handle(
-            GetBillingAccountByStudentQuery(student_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestGetCashSessionByIdHandler:
-    def test_returns_session(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.pull_events()
-        repo.add(session)
-        handler = GetCashSessionByIdHandler(repo)
-
-        result = handler.handle(
-            GetCashSessionByIdQuery(cash_session_id=session.id)
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.id == session.id
-        assert dto.cashier_id == "c1"
-
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        handler = GetCashSessionByIdHandler(repo)
-
-        result = handler.handle(
-            GetCashSessionByIdQuery(cash_session_id="not-found")
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
-
-
-class TestGetActiveCashSessionByCashierHandler:
-    def test_returns_session(self):
-        repo = InMemoryCashSessionRepository()
-        session = CashSession.open(cashier_id="c1")
-        session.pull_events()
-        repo.add(session)
-        handler = GetActiveCashSessionByCashierHandler(repo)
-
-        result = handler.handle(
-            GetActiveCashSessionByCashierQuery(cashier_id="c1")
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto is not None
-        assert dto.cashier_id == "c1"
-
-    def test_returns_none_when_not_found(self):
-        repo = InMemoryCashSessionRepository()
-        handler = GetActiveCashSessionByCashierHandler(repo)
-
-        result = handler.handle(
-            GetActiveCashSessionByCashierQuery(cashier_id="not-found")
-        )
-
-        assert result.is_success
-        assert result._value is None
-
-
-class TestGetPaymentRequestHandler:
-    def test_returns_payment_request(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        pr_id = account.create_payment_request(
-            enrollment_id="e1",
-            group_id="g1",
-            period_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2026, 1, 31, tzinfo=timezone.utc),
-            due_date=datetime(2026, 2, 15, tzinfo=timezone.utc),
-            line_items=[
-                PaymentRequestLineItem(
-                    id=repo.next_id(),
-                    fee_type=FeeType("TUITION"),
-                    description="Tuition Fee",
-                    amount=Money(amount=Decimal(1000)),
-                    quantity=1,
-                )
-            ],
-        )
-        account.pull_events()
-        repo.add(account)
-        handler = GetPaymentRequestHandler(repo)
-
-        result = handler.handle(
-            GetPaymentRequestQuery(
-                billing_account_id=account.id, payment_request_id=pr_id
-            )
-        )
-
-        assert result.is_success
-        dto = result.unwrap()
-        assert dto.id == pr_id
-        assert dto.enrollment_id == "e1"
-
-    def test_returns_failure_when_not_found(self):
-        repo = InMemoryBillingAccountRepository()
-        account = BillingAccount(id=repo.next_id(), student_id="s1")
-        account.pull_events()
-        repo.add(account)
-        handler = GetPaymentRequestHandler(repo)
-
-        result = handler.handle(
-            GetPaymentRequestQuery(
-                billing_account_id=account.id, payment_request_id="not-found"
-            )
-        )
-
-        assert result.is_failure
-        assert result.error_or_none().code == "NOT_FOUND"
+    )
+    # Tenant-scoped list: empty for the other tenant (never raises, never
+    # leaks A's invoices to B).
+    assert result.unwrap() == []

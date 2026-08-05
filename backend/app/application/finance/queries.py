@@ -1,36 +1,69 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from app.application.query import Query
 
 
-class GetBillingAccountByIdQuery(Query):
-    def __init__(self, billing_account_id: str) -> None:
-        super().__init__()
-        self.billing_account_id = billing_account_id
+@dataclass(frozen=True)
+class ListContractsQuery(Query):
+    """Ratified query (ADR-035 §5) — GET /finance/contracts.
+
+    Tenant-scoped list ordered ``created_at`` desc."""
+
+    tenant_id: str
 
 
-class GetBillingAccountByStudentQuery(Query):
-    def __init__(self, student_id: str) -> None:
-        super().__init__()
-        self.student_id = student_id
+@dataclass(frozen=True)
+class GetContractByIdQuery(Query):
+    """Ratified query (ADR-035 §5) — GET /finance/contracts/{id}.
+
+    Tenant ownership probe happens at the API layer (403) and in the
+    handler (404 parity)."""
+
+    tenant_id: str
+    contract_id: str
 
 
-class GetCashSessionByIdQuery(Query):
-    def __init__(self, cash_session_id: str) -> None:
-        super().__init__()
-        self.cash_session_id = cash_session_id
+@dataclass(frozen=True)
+class GetContractByEnrollmentQuery(Query):
+    """Ratified query (ADR-035 §5) — GET /finance/enrollments/{id}/contract
+    (legacy router parity)."""
+
+    tenant_id: str
+    enrollment_id: str
 
 
-class GetActiveCashSessionByCashierQuery(Query):
-    def __init__(self, cashier_id: str) -> None:
-        super().__init__()
-        self.cashier_id = cashier_id
+@dataclass(frozen=True)
+class ListInvoicesQuery(Query):
+    """Ratified query (ADR-035 §5) — GET /finance/invoices.
+
+    Tenant-scoped list ordered ``created_at`` desc."""
+
+    tenant_id: str
 
 
-class GetPaymentRequestQuery(Query):
-    def __init__(
-        self, billing_account_id: str, payment_request_id: str
-    ) -> None:
-        super().__init__()
-        self.billing_account_id = billing_account_id
-        self.payment_request_id = payment_request_id
+@dataclass(frozen=True)
+class GetInvoiceByIdQuery(Query):
+    """Ratified query (ADR-035 §5) — GET /finance/invoices/{id}."""
+
+    tenant_id: str
+    invoice_id: str
+
+
+@dataclass(frozen=True)
+class ListInvoicesByContractQuery(Query):
+    """Ratified query (ADR-035 §5) —
+    GET /finance/contracts/{id}/invoices."""
+
+    tenant_id: str
+    contract_id: str
+
+
+@dataclass(frozen=True)
+class ListPaymentsByInvoiceQuery(Query):
+    """Ratified query (ADR-035 §5) —
+    GET /finance/invoices/{id}/payments."""
+
+    tenant_id: str
+    invoice_id: str
