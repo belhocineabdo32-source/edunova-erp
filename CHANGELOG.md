@@ -37,6 +37,17 @@ Report: `verification/BCMP-009_IMPLEMENTATION_REPORT.md`. **Next: BCMP-009R inde
 - `ADR_INDEX.md` — ADR-036 row correction note (84 → 85 paths empirical; ADR frozen)
 - `PROJECT_STATUS.yaml` / `HANDOFF.md` — BCMP-009 IMPLEMENTED row; next → BCMP-009R
 
+### BCMP-009 CERTIFIED (BCMP-009R — PASS)
+
+Independent certification review complete — **BCMP-009R PASS (0 findings; 4 INFO)**: INFO-1 dev-DB permission seed lag (School Admin still carries `subjects.delete` until the idempotent seed re-run at deployment); INFO-2 ADR-036 §14 OpenAPI estimate 84 vs runtime 85 (reconciliation in implementation report §10; ADR frozen, ADR_INDEX note appended); INFO-3 contract-row “+1” → realized +4 parametrized cases (BCMP-007 precedent); INFO-4 audit columns NULL (Group precedent). All 8 gates independently re-run at review: pytest **2,097/0** (= 2,020 + 77 exact), ruff app clean (tests = frozen 11-site baseline), mypy **559 files**, compileall + configure_mappers OK, OpenAPI **85 paths / 117 methods**, alembic single head `d7a1b2c3e4f5` current == head. Migration roundtrip (upgrade → backfill tenant_id == school_id → downgrade → re-upgrade) verified on throwaway PG; live PG smoke through the real app classes green (create/read/update/deactivate/reactivate/guard-CONFLICT 409/stale-ConflictError/tenant-isolation/cleanup); runtime smoke (openapi 200 / docs 200 / subjects 401); dev DB untouched. Reports: `verification/BCMP-009_DISCOVERY_REPORT.md` + `BCMP-009_IMPLEMENTATION_REPORT.md` + `verification/BCMP-009R_CERTIFICATION_REVIEW.md`. **BCMP-009 → CERTIFIED (stage-7 commit `f682095`).** Next: **BCMP-010 Phase 0 Discovery**.
+
+### Changed (Stage-7)
+
+- `verification/BCMP-009R_CERTIFICATION_REVIEW.md` — NEW (independent certification review — PASS)
+- `PROJECT_STATUS.yaml` — BCMP-009 CERTIFIED row (commit `f682095`); next → BCMP-010 Discovery + INFO-1 seed closure
+- `HANDOFF.md` — current state BCMP-009 CERTIFIED (stage-7 commit `f682095`); next → BCMP-010 Discovery
+- `CHANGELOG.md` — this certification entry
+
 ---
 
 ## [10.45.0] — 2026-08-05
