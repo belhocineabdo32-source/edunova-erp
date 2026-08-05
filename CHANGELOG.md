@@ -97,6 +97,19 @@ Implemented exactly per ADR-035 (FROZEN). **No rejected island concept survived*
 - `backend/tests/` — 5 new finance test files (92 tests); read_repository finance rows
 - `verification/BCMP-008_IMPLEMENTATION_REPORT.md` — NEW
 
+### BCMP-008 CERTIFIED (BCMP-008AR — PASS)
+
+Independent certification chain complete: **BCMP-008R** (PASS WITH FINDINGS: F-1 LOW docs-only — implementation report §2.1 falsely claimed the 7 island tables were "present in HEAD live PG"; INFO-1 dev-DB permission seeding lag, INFO-2 ADR 220-vs-225 island-test delta, INFO-3 review hygiene) → **BCMP-008A** corrective (F-1 closed, docs-only — report row corrected to "never existed in live PostgreSQL — ZERO in `information_schema` (Discovery M-4; ADR-035 §1)"; INFO-1/2/3 documented, no fixes; zero runtime/schema/migration/API/test changes) → **BCMP-008AR PASS** (F-1 closure re-verified against Discovery + ADR-035 + live `information_schema` — zero contradiction; INFOs documentation-only confirmed; scope audit docs-only; gates identical). Final gates: pytest **2,020/0** (= 2,204−225−46−9+92+4 exact), ruff app clean (tests = frozen 11-site baseline), mypy **540 files**, compileall + configure_mappers OK, OpenAPI **83 paths / 113 methods** (8 finance paths, 0 `/billing`), alembic single head `c9d4e5f6a7b8` current==head. Documentation internally consistent: **implementation report = Discovery = ADR-035 = live PG** (0 island tables ever existed). Reports: `verification/BCMP-008_DISCOVERY_REPORT.md` + `BCMP-008_IMPLEMENTATION_REPORT.md` + `BCMP-008R/008A/008AR`. **BCMP-008 → CERTIFIED.** Next: **BCMP-009 Phase 0 Discovery**.
+
+### Changed (Stage-7)
+
+- `verification/BCMP-008AR_CERTIFICATION_REVIEW.md` — NEW (focused review — PASS)
+- `verification/BCMP-008A_CORRECTIVE_REPORT.md` — NEW (corrective — F-1 closed)
+- `verification/BCMP-008R_CERTIFICATION_REVIEW.md` — NEW (independent review — PASS WITH FINDINGS)
+- `PROJECT_STATUS.yaml` — BCMP-008 CERTIFIED row; next → BCMP-009 Discovery
+- `HANDOFF.md` — current state BCMP-008 CERTIFIED; next → BCMP-009 Discovery
+- `CHANGELOG.md` — this certification entry
+
 ### BCMP Program Checkpoint 001 (BCMP-PC-001) — APPROVED
 
 Governance state capture after BCMP-001…BCMP-007 — NOT an ADR, NOT a sprint, NOT an implementation (zero code/schema/migration changes, no commits). Documents the certified program state: **7 certified BCs** (Teaching, Enrollment, Group, Program, Attendance, Admission, Assessment) + Identity = 8 certified contexts; **ADR-025…034 = 10 APPROVED** (BCMP-governing ADR-028…034); **Execution Standard validated on all 7 sprints** (Discovery → ADR → Implementation → Independent Review → Corrective → Focused Review → Stage-7 Commit; OGR-001 exercised at 002AR/004AR/005AR/006AR/007BR); certified patterns (tenant-by-construction, version/optimistic locking, delete guards, reference-only ownership, zero-translation mappers, commit-free repos, post-commit events, vocabulary freeze, single writer, additive migrations); cross-BC contracts (Enrollment↔Group, Attendance↔LearningSession, Admission↔Enrollment §8, Assessment↔Student/Group/Program/Level, Program↔Level — identity-only, no ownership duplication); migration + repository standards; **live quality metrics** (2,204 tests / 0 failed; mypy 591 files; OpenAPI 75 paths; alembic single head `b5f9d3e7c1a2`; ruff app clean, tests = frozen 11-site baseline); lessons learned (never implement before Discovery, never invent concepts, no ACL without evidence, ratify before coding, certification only on PASS); remaining roadmap (**next: BCMP-008 Phase 0 Discovery — Finance BC**). Doc: `docs/governance/BCMP_PROGRAM_CHECKPOINT_001.md`.
