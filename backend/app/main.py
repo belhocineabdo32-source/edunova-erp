@@ -11,6 +11,7 @@ from app.api.v1.classes import (
 from app.api.v1.enrollments import router as enrollments_router
 # BCMP-008 (Finance BC — ADR-035)
 from app.api.v1 import finance as finance_api
+from app.api.v1 import subjects as subjects_api
 from app.api.v1.groups import router as groups_router
 
 # New Identity API (ID-006)
@@ -73,6 +74,8 @@ app.include_router(assessment_api.router)
 app.include_router(lessons_router)  # BCMP-001 (Teaching BC)
 # BCMP-008 (Finance BC — ADR-035)
 app.include_router(finance_api.router)
+# BCMP-009 (Subjects BC — ADR-036)
+app.include_router(subjects_api.router)
 # New Identity API (ID-006)
 app.include_router(identity_auth_router, prefix="/api/v1")
 app.include_router(identity_users_router, prefix="/api/v1")

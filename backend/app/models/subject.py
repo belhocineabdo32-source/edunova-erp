@@ -116,6 +116,20 @@ class Subject(Base):
         nullable=False,
     )
 
+    # ADR-036 §8 — additive modernization columns: tenant_id mirrors
+    # school_id (ADR-027 zero translation); version = ConcurrencyToken
+    # (ADR-028 P4). BCMP-002…008 catalog precedent.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+
     # ---------------------------------
     # Audit
     # ---------------------------------
@@ -150,15 +164,17 @@ class Subject(Base):
         back_populates="subjects",
     )
 
+    # ADR-036 R-2: NO cascade directives — the ORM must never cascade-
+    # delete certified Enrollment/Group rows (legacy
+    # ``cascade="all, delete-orphan"`` removed; delete is rejected by
+    # ADR-036 R-1 and the PG FKs (NO ACTION) are the only delete barrier).
     groups = relationship(
         "Group",
         back_populates="subject",
-        cascade="all, delete-orphan",
     )
     enrollments = relationship(
         "Enrollment",
         back_populates="subject",
-        cascade="all, delete-orphan",
     )
 
     # ---------------------------------

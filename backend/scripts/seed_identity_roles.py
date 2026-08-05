@@ -60,6 +60,12 @@ BASELINE_ROLES = [
             "finance.invoice_create",
             "finance.payment_view",
             "finance.payment_record",
+            # BCMP-009 (Subjects BC — ADR-036; super_admin bypasses every
+            # policy — BR-AUTHZ-07 — these are informational; NO delete
+            # code — ADR-036 R-1: deactivation replaces delete)
+            "subjects.view",
+            "subjects.create",
+            "subjects.update",
         ],
     },
     {
@@ -102,7 +108,8 @@ BASELINE_ROLES = [
             "subjects.view",
             "subjects.create",
             "subjects.update",
-            "subjects.delete",
+            # BCMP-009 (Subjects BC — ADR-036; NO subjects.delete —
+            # ADR-036 R-1: deactivation replaces delete)
             "attendance.view",
             "attendance.create",
             "attendance.record",

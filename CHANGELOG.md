@@ -2,6 +2,59 @@
 
 ---
 
+## [10.46.0] — 2026-08-05
+
+### BCMP-009 — Subjects Domain Modernization (IMPLEMENTATION COMPLETE — READY FOR BCMP-009R)
+
+Implemented exactly per ADR-036 (FROZEN). **No rejected vocabulary survived** — verified by probes (`course`, `curriculum`, `subject-category`, `discipline`, `module`, `subject-type`, `subjects.delete`, `DELETE /subjects/{id}` all absent in the new surface; DELETE returns 405 — not routed).
+
+- **Legacy retirement:** unmounted `app/api/v1/subjects.py` replaced by the ratified router (now mounted in `app/main.py` after finance); `app/services/subject_service.py` **deleted** (0 importers verified by grep); legacy `app/schemas/subject.py` replaced (`extra="forbid"` — unratified fields 422). **Frozen readers retained** (ADR-036 R-4): `app/repositories/subject_repository.py` (live Group-BC ADR-030 invariant-3 reader — `groups.py` + `group/handlers.py`) and `app/exceptions/subjects.py` (`group_service.py` importer). `app/models/subject.py` kept as catalog on `Base.metadata` with additive columns and **`cascade="all, delete-orphan"` removed** (R-2).
+- **Additive migration** `d7a1b2c3e4f5` (`bcmp009_subject_modernization`, down `c9d4e5f6a7b8`, single head): `subjects.version` (server_default 1, ConcurrencyToken ADR-028 P4) + `subjects.tenant_id` (backfilled from `school_id` — ADR-027 mirror) + `ix_subjects_tenant_id`. **No new tables/enums/FKs/drops/unique changes.** Dev PG upgraded; `subjects` = 0 rows; constraints (2 uniques + school FK) verified intact.
+- **Domain:** `Subject` aggregate 1:1 with the live table — lifecycle = `is_active` boolean ONLY (created true; deactivate = soft-terminal delete replacement; activate restores); no status machine, no domain exceptions; **4-event frozen catalog** (SubjectCreated/Updated/Deactivated/Activated — tenant_id mandatory, post-commit, catalog-only, zero subscribers verified); 11 framework-independent files.
+- **Infrastructure:** `SqlAlchemySubjectRepository` — tenant-scoped (unscoped writes refuse), version-guarded UPDATE → ConflictError → 409 (stale update tested), commit-free, single-writer zero-translation mapper (school_id == tenant_id verified on live PG), **deactivate-guard** `count_references` (raw COUNT over non-terminal enrollments + any group — terminal enrollments do NOT block; cross-tenant references do not count).
+- **Application:** 2 commands + 2 queries + 4 handlers — code/name uniqueness → 409 (legacy `SubjectAlreadyExistsException` parity, dual-enforced by live PG uniques); deactivate-guard → 409; reactivate unrestrained; cross-tenant → 404; combined edit+deactivate event order [SubjectUpdated, SubjectDeactivated]; noop emits no events.
+- **API:** 4 endpoints `GET/POST /subjects` + `GET/PUT /subjects/{subject_id}` — **NO DELETE (405 tested)**; ownership probes → cross-tenant **403** (ID-008A); gated `subjects.view/create/update` (**no delete code**); school_id mirror; version never exposed. **OpenAPI 83 → 85 paths / 113 → 117 methods** — empirical reconciliation: `/subjects` + `/subjects/{id}` = +2 unique paths (ADR-036 §14 estimated 84; frozen ADR untouched, ADR_INDEX carries the appended note, report §10).
+- **Seed:** `scripts/seed_identity_roles.py` — `subjects.view/create/update` on super_admin + School Admin; `subjects.delete` removed (R-1). Dev DB seed run deferred → INFO (BCMP-008 precedent).
+- **Tests:** **2,097 passed / 0 failed** (= 2,020 + 77 exact: 8 domain + 17 application + 14 infrastructure + 23 API + 4 read_repository contract rows + 11 framework-independence walk). Ruff app clean (tests = frozen 11-site baseline); mypy 559 files; compileall + configure_mappers OK; alembic single head `d7a1b2c3e4f5` current==head; PG roundtrip (insert → version-guarded deactivate → cleanup, 0 residue) + live smoke (openapi/docs 200, subjects 401) green.
+
+Report: `verification/BCMP-009_IMPLEMENTATION_REPORT.md`. **Next: BCMP-009R independent certification review.**
+
+### Changed (BCMP-009)
+
+- `backend/alembic/versions/d7a1b2c3e4f5_bcmp009_subject_modernization.py` — NEW (additive; down `c9d4e5f6a7b8`)
+- `backend/app/domains/subject/` — NEW (11 files: aggregate + 4 events + ABC)
+- `backend/app/application/subject/` — NEW (commands/queries/handlers/dtos)
+- `backend/app/infrastructure/persistence/subject/` — NEW (core table + mapper + repository)
+- `backend/app/api/v1/subjects.py` — REPLACED (ratified 4-endpoint surface)
+- `backend/app/schemas/subject.py` — REPLACED (extra="forbid")
+- `backend/app/models/subject.py` — additive tenant_id/version; cascades removed (R-2)
+- `backend/app/main.py` — subjects router mounted
+- `backend/app/services/subject_service.py` — DELETED (0 importers)
+- `backend/scripts/seed_identity_roles.py` — subjects family 3 codes; delete removed
+- `backend/tests/domains/subject/` `tests/application/subject/` `tests/infrastructure/subject/` `tests/api/business/test_subjects_api.py` — NEW (62 tests)
+- `backend/tests/domains/shared/test_read_repository.py` — subject contract row (+4)
+- `verification/BCMP-009_IMPLEMENTATION_REPORT.md` — NEW
+- `ADR_INDEX.md` — ADR-036 row correction note (84 → 85 paths empirical; ADR frozen)
+- `PROJECT_STATUS.yaml` / `HANDOFF.md` — BCMP-009 IMPLEMENTED row; next → BCMP-009R
+
+---
+
+## [10.45.0] — 2026-08-05
+
+### ADR-036 — Subjects Domain Modernization APPROVED → FROZEN
+
+Governance-only ADR (zero code/schema/migrations/commits) ratifying the BCMP-009 Discovery verdict (**STOP GATE HIT / GO GATE MET**): **next Business Context = Subjects** — single evidence-backed context on the live `subjects` table (13 columns, 0 rows; UNIQUE(school_id, code)+UNIQUE(school_id, name); FK→schools; no version/tenant_id/enum). Resolves R-1…R-9: **delete rejected** (no DELETE endpoint, no `subjects.delete` permission — replacement = guarded deactivation, soft-terminal 409); R-2 ORM `cascade="all, delete-orphan"` removed (certified Enrollment/Group rows can never be cascade-deleted); R-3 deactivate-guard ConflictError 409 (referenced by any non-terminal Enrollment or any Group); R-4 **reference-only anchor contract** — Enrollment (BCMP-002) + Group (BCMP-003) remain consumers; frozen legacy `SubjectRepository` retained read-only for Group's ADR-030 invariant-3 validator (zero certified-code changes; Finance frozen-reader precedent); R-5 additive `tenant_id` (backfill = school_id mirror, ADR-027) + `version` + index — single alembic head preserved, no new tables/enums/drops; R-6 `is_active` stored legacy-parity attribute (no invented status machine); R-7 permission family extended to super_admin + School Admin; R-8 (dormant Enrollment `AcademicYear` entity) + R-9 (identity legacy tables) recorded out of scope. Catalog: **Subject 1:1 `subjects`** — single-writer, no invented entities, no duplicated ownership; **4 v1 events** (SubjectCreated/Updated/Deactivated/Activated — tenant_id mandatory, post-commit only, catalog-only); certified repo standards (scoped/commit-free/ConflictError/delete-guard/single-writer) + zero-translation mapper; authorization **`subjects.view/create/update`** (delete removed); **D1 — NO ACL** (zero-translation; is_active/uniqueness carry no semantic divergence); retirement plan (unmounted router + service + schemas ≈434 LOC retired; frozen readers + `models/subject.py` catalog retained with additive columns); baseline recorded: tests **2,020/0** → **2,020 − 0 + N + 1** (exact N measured at implementation), OpenAPI **83 → 84 paths**, ADRs 11 → **12 APPROVED** (025–036). Doc: `docs/architecture/adr/ADR-036-subject-domain-modernization.md`. **Subjects UNBLOCKED — next: BCMP-009 implementation per ADR-036.**
+
+### Changed (ADR-036)
+
+- `docs/architecture/adr/ADR-036-subject-domain-modernization.md` — NEW (governance-only ratification)
+- `ADR_INDEX.md` — ADR-036 row + summary (11 → 12 APPROVED)
+- `PROJECT_STATUS.yaml` — BCMP-009 Discovery row + ADR-036 row; next → BCMP-009 implementation
+- `HANDOFF.md` — current state + next
+- `CHANGELOG.md` — this entry
+
+---
+
 ## [10.44.0] — 2026-08-04
 
 ### BCMP-007 — Assessment Domain Modernization (IMPLEMENTATION COMPLETE — READY FOR BCMP-007R)

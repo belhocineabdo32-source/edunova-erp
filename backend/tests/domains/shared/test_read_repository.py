@@ -62,6 +62,11 @@ from app.domains.program.repositories.level_repository import LevelRepository
 from app.domains.program.repositories.program_repository import ProgramRepository
 from app.domains.scheduling.entities.schedule import Schedule
 from app.domains.scheduling.repositories.schedule_repository import ScheduleRepository
+from app.domains.subject.entities.subject import Subject
+from app.domains.subject.identifiers import SubjectId
+from app.domains.subject.repositories.subject_repository import (
+    SubjectRepository,
+)
 from app.domains.shared.identifier import EnrollmentId, ProgramId
 from app.domains.shared.read_repository import IReadRepository
 from app.domains.teaching.entities.lesson import Lesson
@@ -301,6 +306,10 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
+    # BCMP-009 (ADR-036 §9): production-anchored Subjects repository
+    # contract — 1:1 with the live ``subjects`` table (additive
+    # tenant_id/version).
+    ("subject", SubjectRepository, Subject, SubjectId),
     # BCMP-008 (ADR-035 §9): production-anchored Finance repository
     # contracts — island rows (billing_account/cash_session) retired with
     # the island (ADR-035 §13).
