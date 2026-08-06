@@ -2,6 +2,20 @@
 
 ---
 
+## [10.50.0] — 2026-08-06
+
+### BCMP-010 — Students Domain Modernization CERTIFIED (BCMP-010R PASS — 0 findings, 4 INFO)
+
+Independent certification review re-ran every gate: **2,187/0** (2,097 + 90 exact), ruff app/scripts clean, mypy app/ 578 files, OpenAPI 85 paths / 116 methods (no students DELETE — 405 routing-level confirmed), alembic single head `e4f8a1b2c9d6` current==head, migration roundtrip re-executed on throwaway `edunova_010r` (legacy row intact, backfill tenant_id=school_id, unique/index recreated, DB dropped), live PG smoke re-run through real app classes (**SMOKE PASS**: create/duplicate-409/update/get/list/deactivate/reactivate/3× guard 409 row-stays-ACTIVE/terminal-enrollment-allowed/stale-ConflictError/tenant-isolation/cleanup), runtime smoke green (200/200/401/405), dev DB untouched. **Stage-7 commit `dcc02e3`** (feat). Review: `verification/BCMP-010R_CERTIFICATION_REVIEW.md`. **Next: BCMP-011 Phase 0 Discovery (Academic Years BC).**
+
+### Changed (Stage-7 certification)
+
+- `verification/BCMP-010R_CERTIFICATION_REVIEW.md` — NEW independent certification review (PASS, 0 findings, 4 INFO)
+- `PROJECT_STATUS.yaml` (10.50.0; BCMP-010 CERTIFIED row; next → BCMP-011 Discovery)
+- `HANDOFF.md` (BCMP-010 CERTIFIED block atop Current State)
+
+---
+
 ## [10.49.0] — 2026-08-05
 
 ### BCMP-010 — Students Domain Modernization IMPLEMENTED (ready for BCMP-010R)
