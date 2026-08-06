@@ -67,6 +67,11 @@ from app.domains.subject.identifiers import SubjectId
 from app.domains.subject.repositories.subject_repository import (
     SubjectRepository,
 )
+from app.domains.student.entities.student import Student
+from app.domains.student.identifiers import StudentId
+from app.domains.student.repositories.student_repository import (
+    StudentRepository,
+)
 from app.domains.shared.identifier import EnrollmentId, ProgramId
 from app.domains.shared.read_repository import IReadRepository
 from app.domains.teaching.entities.lesson import Lesson
@@ -306,6 +311,10 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
+    # BCMP-010 (ADR-037 §9): production-anchored Students repository
+    # contract — 1:1 with the live ``students`` table (additive
+    # tenant_id/version; unique (school_id, student_code) — R-5/R-2).
+    ("student", StudentRepository, Student, StudentId),
     # BCMP-009 (ADR-036 §9): production-anchored Subjects repository
     # contract — 1:1 with the live ``subjects`` table (additive
     # tenant_id/version).

@@ -2,6 +2,58 @@
 
 ---
 
+## [10.49.0] — 2026-08-05
+
+### BCMP-010 — Students Domain Modernization IMPLEMENTED (ready for BCMP-010R)
+
+ADR-037 implemented exactly. Legacy Students runtime retired (`app/services/student_service.py` deleted — 113 LOC, 0 importers; router + schemas replaced in place; frozen `StudentRepository` + `app/models/student.py` retained read-only for the certified admission/assessment validators — zero certified-code changes). **Additive migration `e4f8a1b2c9d6`** (single head): `tenant_id` (backfill = school_id) + `version` + `ix_students_tenant_id` + **`uq_students_school_id_student_code`** (R-2 dual enforcement; batch-mode for the shared sqlite chain test); no tables/enums/FKs/drops; PG roundtrip verified on throwaway DB (upgrade → legacy row → downgrade intact → re-upgrade); dev PG upgraded, students 0 rows. **Student aggregate** (16 ratified cols 1:1; ACTIVE ↔ INACTIVE lifecycle only — no status machine; R-8 PG-verbatim enums; guarded deactivation replaces delete — R-1; 4 v1 events, tenant mandatory, post-commit, catalog-only). **Repo** (tenant-scoped / commit-free / version-guarded ConflictError / deactivate-guard 409 over non-terminal enrollments + ANY admission request + ANY assessment roster row — all 3 verified live / zero-translation mapper). **API** — 4 endpoints, **no DELETE (405)**; `students.view/create/update` (delete removed from seed); ownership probes 403; duplicate code 409; inactive→inactive 400; extra fields 422. **Gates: pytest 2,187/0** (2,097 + 90 exact), ruff clean, **mypy app/ 578 files**, OpenAPI **85 paths / 116 methods** (ADR-037 §14 estimate 87/121 reconciled — report §10; ADR frozen, ADR_INDEX note appended), alembic single head `e4f8a1b2c9d6` current==head, throwaway PG roundtrip + live PG smoke + runtime smoke green. Report: `verification/BCMP-010_IMPLEMENTATION_REPORT.md`. No commits (deferred until certification).
+
+### Changed (BCMP-010 implementation)
+
+- `backend/app/services/student_service.py` — DELETED (legacy runtime; 0 importers)
+- `backend/app/api/v1/students.py` — replaced: ratified 4-endpoint router (no DELETE)
+- `backend/app/schemas/student.py` — replaced: ratified schemas (extra=forbid; PG-verbatim enums)
+- `backend/alembic/versions/e4f8a1b2c9d6_bcmp010_student_modernization.py` — NEW additive migration (R-5/R-2)
+- `backend/app/domains/student/`, `backend/app/application/student/`, `backend/app/infrastructure/persistence/student/` — NEW ratified Students catalog
+- `backend/scripts/seed_identity_roles.py` — `students.delete` removed (R-6; 3-code family)
+- `backend/scripts/smoke_students_pg.py` — NEW live PG smoke runbook (SMOKE PASS)
+- Tests: `tests/domains/student/` (14) · `tests/application/student/` (33) · `tests/infrastructure/student/` (18) · `tests/api/business/test_students_api.py` (23) · contract row in `tests/domains/shared/test_read_repository.py` (+4) · `tests/api/business/test_business_authorization.py` (legacy /students/ → ratified surface)
+- `verification/BCMP-010_IMPLEMENTATION_REPORT.md` — NEW implementation report
+- `PROJECT_STATUS.yaml` (10.49.0; BCMP-010 IMPLEMENTED row; next → BCMP-010R), `HANDOFF.md` (implementation block), `ADR_INDEX.md` (OpenAPI reconciliation note)
+
+---
+
+## [10.48.0] — 2026-08-05
+
+### ADR-037 — Students Domain Modernization APPROVED → FROZEN
+
+Governance-only ADR (zero code/schema/migrations/commits) ratifying the BCMP-010 Discovery verdict (**STOP GATE HIT / GO GATE MET — next BC = Students**, per ADR-028 Option D approval gate). Canonical catalog = the live `students` table verbatim (15 cols / 0 rows; enums `gender` MALE/FEMALE + `studentstatus` ACTIVE/SUSPENDED/GRADUATED/TRANSFERRED; FK→schools; no version/tenant_id/DB-unique). Resolves R-1…R-10: **delete rejected (R-1)** → guarded deactivation (PUT status change to soft-terminal state; **409 guard** vs non-terminal enrollments/admission requests/assessment roster rows — 3 certified FK children BCMP-002/006/007); **R-2 dual enforcement** UNIQUE(school_id, student_code) DB + application 409 (service-only today → race 500); R-3 deactivate-guard ConflictError 409; R-4 **frozen `StudentRepository` retained** (Admission + Assessment validators — zero certified-code changes; reference-only anchor); R-5 additive `tenant_id` (backfill = school_id) + `version` + tenant index (single head); R-6 **3 permission codes** (`students.view/create/update` — delete removed; Teacher keeps view/update); R-7 identity-only reference contracts; R-8 enums ratified PG-verbatim (aggregate names = PG labels); R-9 guardian fields legacy-parity; R-10 `classes`/`academic_years`/`teachers` out of scope; **4 v1 events** (StudentCreated/Updated/Deactivated/Activated — tenant_id mandatory, post-commit, catalog-only); certified repo standards + zero-translation mapper + **D1 — NO ACL**; retirement (router/service/schemas; frozen reader kept); baseline **2,097 − 0 + N + 1**; OpenAPI **85 → 87 paths / 117 → 121 methods** (estimate — empirical at implementation); **ADRs 12 → 13 APPROVED (ADR-025…037)**. Doc: `docs/architecture/adr/ADR-037-students-domain-modernization.md`. **Students UNBLOCKED — next: BCMP-010 implementation per ADR-037.**
+
+### Changed (ADR-037)
+
+- `docs/architecture/adr/ADR-037-students-domain-modernization.md` — NEW (ADR-037 APPROVED → FROZEN)
+- `ADR_INDEX.md` — ADR-037 row (13 APPROVED)
+- `PROJECT_STATUS.yaml` — ADR-037 row; version 10.48.0; next → BCMP-010 implementation
+- `HANDOFF.md` — ADR-037 approval block; next → BCMP-010 implementation
+- `CHANGELOG.md` — this ADR entry
+
+---
+
+## [10.47.0] — 2026-08-05
+
+### BCMP Program Checkpoint 002 (BCMP-PC-002) — APPROVED
+
+Governance state capture after BCMP-001…BCMP-009 — NOT an ADR / sprint / implementation (zero code, no schema/migration changes, no commits). **READ-ONLY checkpoint**; every statement verified from live evidence (git history, live repo, approved ADRs, certified reports, live PostgreSQL, OpenAPI, Alembic, runtime, BCMP-PC-001). Baseline: **9 certified BCMP BCs** (Teaching, Enrollment, Group, Program, Attendance, Admission, Assessment, **Finance, Subjects**) + Identity = **10 certified contexts**; **ADR-025…036 = 12 APPROVED** (9 BCMP-governing, 028…036; ADR-035/036 FROZEN); Execution Standard validated on all 9 sprints (OGR-001 exercised at 002AR/004AR/005AR/006AR/007BR/008AR; clean PASS chains 003R/009R); Stage-7 chain live-verified (007 `9f1da97`+`862daf0` → 008 `2f55015`+`85cc9cb` → 009 `f682095`+`d80d560`; HEAD `d80d560`); **no new architectural pattern outside approved ADRs** — 13/13 certified patterns re-executed by BCMP-008/009 (tenant-by-construction, version tokens, optimistic locking, delete/guards 409, reference-only anchors, same-tenant probes, zero-translation D1 NO ACL, commit-free repos, post-commit events, vocabulary freeze, single writer, additive migrations); cross-BC contracts re-verified by live grep (finance = Enrollment anchor; subjects = Enrollment+Group anchors via frozen legacy `SubjectRepository`; GroupPriceSet/refunds deferred); migration standards live-verified (single head `d7a1b2c3e4f5` current == head; additive `c9d4e5f6a7b8`+`d7a1b2c3e4f5`; **PG 34 tables/11 enums unchanged since PC-001**; version + tenant_id columns; roundtrip on throwaway PG at 009R); vocabulary freeze live-probed (billing/refund/payment_request/cash_session, course/curriculum/subject-category/discipline/module/subject-type, skill machinery — all absent; `unit_number` = ratified Teaching column); **live metrics: pytest 2,097/0 (293 warnings), ruff app clean (tests = frozen 11-site baseline), mypy 559 files, compileall + configure_mappers OK, OpenAPI 85 paths/117 methods (0 `/billing`), alembic single head `d7a1b2c3e4f5`**; deferred: refunds v1.1 (ADR-035 C9), GroupPriceSet (ADR-030 R-7), TECH-002 current-user stack, Option-D surfaces, INFO-1 seed closure (deployment). Doc: `docs/governance/BCMP_PROGRAM_CHECKPOINT_002.md`. **Program ready for BCMP-010 Phase 0 Discovery.**
+
+### Changed (BCMP-PC-002)
+
+- `docs/governance/BCMP_PROGRAM_CHECKPOINT_002.md` — NEW (checkpoint 002 — APPROVED)
+- `PROJECT_STATUS.yaml` — BCMP-PC-002 APPROVED row; version 10.47.0; phase comment 10 certified contexts
+- `HANDOFF.md` — current state = BCMP-PC-002 APPROVED; next → BCMP-010 Discovery
+- `CHANGELOG.md` — this checkpoint entry
+
+---
+
 ## [10.46.0] — 2026-08-05
 
 ### BCMP-009 — Subjects Domain Modernization (IMPLEMENTATION COMPLETE — READY FOR BCMP-009R)

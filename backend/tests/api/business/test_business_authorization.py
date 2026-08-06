@@ -39,6 +39,33 @@ def test_engine(tmp_path_factory):
         cursor.close()
 
     Base.metadata.create_all(engine)
+    # BCMP-010 (ADR-037 §8): the legacy ORM ``students`` table is
+    # created WITHOUT the additive modernization columns (frozen ORM
+    # model); apply the migration shape (R-5/R-2) exactly as the live
+    # migration e4f8a1b2c9d6 does.
+    with engine.begin() as conn:
+        conn.execute(
+            text("ALTER TABLE students ADD COLUMN tenant_id VARCHAR(36)")
+        )
+        conn.execute(
+            text("ALTER TABLE students ADD COLUMN version INTEGER DEFAULT 1")
+        )
+        conn.execute(
+            text("UPDATE students SET tenant_id = school_id "
+                 "WHERE tenant_id IS NULL")
+        )
+        conn.execute(
+            text("UPDATE students SET version = 1 WHERE version IS NULL")
+        )
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX uq_students_school_id_student_code "
+                "ON students (school_id, student_code)"
+            )
+        )
+        conn.execute(
+            text("CREATE INDEX ix_students_tenant_id ON students (tenant_id)")
+        )
     yield engine
     engine.dispose()
     if db_path.exists():
@@ -177,11 +204,11 @@ class TestBusinessAuthorization:
         tenant_token = _switch(client, token, SCHOOL_A)
 
         response = client.get(
-            "/students/",
+            "/students",
             headers={"Authorization": f"Bearer {tenant_token}"},
         )
         assert response.status_code == 200
-        assert response.json()["items"] == []
+        assert response.json() == []
 
     def test_business_request_forbidden_without_permission(self, client, test_engine):
         """Tenant member without students.view is rejected with 403."""
@@ -197,7 +224,7 @@ class TestBusinessAuthorization:
         tenant_token = _switch(client, token, SCHOOL_A)
 
         response = client.get(
-            "/students/",
+            "/students",
             headers={"Authorization": f"Bearer {tenant_token}"},
         )
         assert response.status_code == 403
@@ -216,7 +243,7 @@ class TestBusinessAuthorization:
         token = _login(client, "nomember@example.com", "password1")
 
         response = client.get(
-            "/students/",
+            "/students",
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 403
@@ -309,7 +336,7 @@ class TestBusinessAuthorizationCoverage:
     permission (403) and allow them with it (200). ID-008A F3."""
 
     LIST_ENDPOINTS = [
-        "/students/",
+        "/students",
         "/teachers/",
         "/academic-years/",
         "/programs/",

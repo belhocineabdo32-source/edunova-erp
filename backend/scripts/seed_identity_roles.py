@@ -29,10 +29,11 @@ BASELINE_ROLES = [
         "permissions": [
             # Data-driven super-admin bypass (BR-AUTHZ-07) makes these
             # informational; the super_admin role bypasses every policy.
+            # BCMP-010 (Students BC — ADR-037; NO delete code — R-1:
+            # deactivation replaces delete)
             "students.view",
             "students.create",
             "students.update",
-            "students.delete",
             "teachers.view",
             "teachers.create",
             "teachers.update",
@@ -73,10 +74,11 @@ BASELINE_ROLES = [
         "description": "School administrator — full business module access",
         "is_system": False,
         "permissions": [
+            # BCMP-010 (Students BC — ADR-037; NO delete code — R-1:
+            # deactivation replaces it)
             "students.view",
             "students.create",
             "students.update",
-            "students.delete",
             "teachers.view",
             "teachers.create",
             "teachers.update",
