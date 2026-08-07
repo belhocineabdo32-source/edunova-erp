@@ -66,6 +66,32 @@ def test_engine(tmp_path_factory):
         conn.execute(
             text("CREATE INDEX ix_students_tenant_id ON students (tenant_id)")
         )
+    # BCMP-011 (ADR-038 §8): the legacy ORM ``academic_years`` table is
+    # created WITHOUT the additive modernization columns (frozen ORM
+    # model); apply the migration shape (R-5) exactly as the live
+    # migration f6b1a2c3d4e5 does. The unique uq_school_academic_year
+    # pre-exists in the legacy model (R-2).
+    with engine.begin() as conn:
+        conn.execute(
+            text("ALTER TABLE academic_years "
+                 "ADD COLUMN tenant_id VARCHAR(36)")
+        )
+        conn.execute(
+            text("ALTER TABLE academic_years "
+                 "ADD COLUMN version INTEGER DEFAULT 1")
+        )
+        conn.execute(
+            text("UPDATE academic_years SET tenant_id = school_id "
+                 "WHERE tenant_id IS NULL")
+        )
+        conn.execute(
+            text("UPDATE academic_years SET version = 1 "
+                 "WHERE version IS NULL")
+        )
+        conn.execute(
+            text("CREATE INDEX ix_academic_years_tenant_id "
+                 "ON academic_years (tenant_id)")
+        )
     yield engine
     engine.dispose()
     if db_path.exists():

@@ -92,8 +92,13 @@ class AcademicYear(Base):
         "School",
         back_populates="academic_years",
     )
+    # ADR-038 R-2: NO cascade directives — the ORM must never cascade-
+    # delete Classes (the legacy ``cascade="all, delete-orphan"`` is
+    # removed; the DB FK is NO ACTION in Postgres). Delete remains
+    # rejected at every boundary (no DELETE route; the close-guard 409
+    # while any tenant-scoped Class row references the year — R-3) so
+    # this relationship is read-navigation only.
     classes = relationship(
         "Class",
         back_populates="academic_year",
-        cascade="all, delete-orphan",
     )
