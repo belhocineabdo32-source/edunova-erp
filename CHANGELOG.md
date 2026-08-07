@@ -1,6 +1,11 @@
 # Changelog — EduNova ERP
 
 ---
+## [10.60.0] — 2026-08-07
+
+### Changed
+
+- **Stage-7 two-commit chain landed (BCMP-011 + BCMP-012)** — `feat(bcmp-011)` `762c272` (Academic Years modernization per ADR-038), `feat(bcmp-012)` `3935e33` (Classes modernization per ADR-039), `docs(bcmp-012)` hash-record (this commit). Registers (PROJECT_STATUS/HANDOFF/CHANGELOG/ADR_INDEX) committed in the BCMP-012 chain as the cumulative uncommitted register state spanned both certified cycles; ADR_INDEX correction note for ADR-038 §11 batch-mode caption appended (native op.add_column; shared sqlite chain test parity verified — BCMP-011R NFC-1 stage-7 item); implementation-report INFO-4 duplicate removed per BCMP-012R INFO-01.
 ## [10.59.0] — 2026-08-07
 
 ### BCMP-012R — Classes Certification PASS WITH NOTES (0 findings, 5 INFO)
