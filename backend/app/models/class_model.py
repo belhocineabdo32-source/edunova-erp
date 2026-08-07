@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import (
     Mapped,
@@ -80,6 +81,26 @@ class Class(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
+    )
+
+    # BCMP-012 additive columns (ADR-039 §8): tenant_id mirrors school_id
+    # (ADR-027 zero translation), version = ConcurrencyToken (ADR-028 P4).
+    # Added to the retained model so the certified Academic Year
+    # close-guard probe (ADR-038 R-3 — read-only COUNT over
+    # ``school_id``) keeps reading the modernized table — no behavior
+    # change; the only Class-boundary model diff this cycle.
+    tenant_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="",
+        server_default=text("''"),
+    )
+
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
     )
 
     created_at: Mapped[datetime] = mapped_column(

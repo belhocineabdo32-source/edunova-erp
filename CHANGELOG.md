@@ -1,6 +1,152 @@
 # Changelog — EduNova ERP
 
 ---
+## [10.59.0] — 2026-08-07
+
+### BCMP-012R — Classes Certification PASS WITH NOTES (0 findings, 5 INFO)
+
+Independent certification review (READ ONLY, zero code/schema/migration/report edits; ADR-039 §14, 12-item checklist). Every gate re-executed — implementation claims never trusted. **pytest 2,382/0** (2,296 + 86 exact: 14 domain + 17 application + 14 infra + 26 API + 4 read_repository contract row + 11 framework-independence walk); ruff app/scripts clean (new classes tests clean — tests/ 12 pre-existing baseline errors in HEAD legacy files only); mypy app/ **611 files** (596 + 20 new − 5 deleted); compileall + configure_mappers OK; **OpenAPI 85 paths / 114 methods — the ADR-039 §9 estimate matched EXACTLY** (no reconciliation note): DELETE absent from the spec, ClassResponse 10 props verbatim legacy (no version/tenant_id/created_at/updated_at), extra=forbid wired (`additionalProperties: false`); alembic **single head `a98ef970128f`** current==head; **migration roundtrip re-executed** on throwaway `edunova_012r` (created → pre-upgrade 14-col legacy row + `uq_class_code_per_school` + 3 FKs intact → upgrade backfill `tenant_id=school_id`/`version=1`/`ix_classes_tenant_id` → downgrade 14 cols row intact index dropped → re-upgrade re-backfill index recreated → DB dropped); **live PG smoke re-run** via real app classes (`scripts.smoke_classes_pg` — SMOKE PASS: create/parity-404×2/dup-409/update/re-point-404/get-list/deactivate+reactivate/inactive→inactive-400/delete-guard-0/stale-ConflictError/tenant-isolation); runtime smoke re-verified (openapi.json 200, docs 200, unauthed 401×3, **DELETE /classes/{id} → 405**, PUT unauthed 401); regression: certified vertical re-runs (academic_year + student + subject) **231 passed**, shared sqlite migration chain green, frozen F3 auth rows for classes content-identical to HEAD (`/classes/` + `classes.view`), read_repository class contract row live (97 collected / 24 contracts); dev PG: current==head, classes 0 rows before+after, exactly 3 classes permission codes, no `classes.delete`; certified BCs zero-diff (program_repository untouched; class_model diff = +tenant_id/+version only); 5 legacy files deleted with 0 importers (189/11/47/21/12 LOC identified live). **5 INFO (no findings)**: INFO-01 implementation report duplicates the INFO-4 graphify-lock block (stage-7 docs dedupe); INFO-02 ADR-039 §6 prose value-object names vs identity-only string anchors (§9/§13 + Constitution cross-BC boundary — no divergence); INFO-03 ADR-039 untracked file (ADR-036/037/038 precedent) — content-verified frozen; INFO-04 tests/ 12 pre-existing ruff baseline errors, none in 012 files; INFO-05 dev-DB permission hygiene (stale classes.delete + academic_years.delete rows) — INFO-1 closure, exactly 3 codes live. Certification report: `verification/BCMP-012R_CERTIFICATION_REVIEW.md`. **Verdict: ✓ BCMP-012R PASS WITH NOTES — 0 findings, 5 INFO; stage-7 pending** (`feat(bcmp-012)` + `docs(bcmp-012)` incl. ADR-039 file registration + INFO-01 dedupe).
+
+## [10.58.0] — 2026-08-07
+
+### BCMP-012 — Classes Domain Modernization IMPLEMENTED
+
+Per ADR-039 (frozen 2026-08-06) — full ratified vertical, no redesign. **Legacy runtime retired**: `class_service.py` deleted (189 LOC, 0 importers) + `class_repository.py` (11) + legacy `academic_year_repository.py` (47) + `exceptions/classes.py` (21) + `exceptions/academic_years.py` (12) — all 0 importers (ADR-038 R-4 planned retirement realized); `program_repository.py` untouched frozen; `class_model.py` +tenant_id/+version additive ONLY (Academic Year close-guard ORM anchor). **Additive migration `a98ef970128f`** (single head ← `f6b1a2c3d4e5`): `tenant_id` (backfill=school_id) + `version` (server_default 1) + `ix_classes_tenant_id`; NO unique added (`uq_class_code_per_school` pre-exists — R-01); no tables/enums/FKs/drops; throwaway-PG roundtrip PASS (upgrade → 14-col legacy row → backfill assert → downgrade intact → re-upgrade re-backfill; DB dropped); dev PG current==head, classes 0 rows. **Class aggregate**: `is_active` boolean ONLY (R-7 — no status machine; R-8 enum N/A); soft-terminal deactivation replaces delete (R-1 — structural guard, registry empty E-2/E-10 → 0; future consumer requires ratified ADR); reactivate unguarded; inactive→inactive 400; program/year identity anchors (R-9) with same-tenant parity probes 404 (R-02/R-03 + re-point re-probe R-08); 4 v1 events post-commit (ClassCreated/Updated/Deactivated/Activated — tenant_id mandatory, catalog-only). **API**: 4 endpoints `/classes` — NO DELETE → 405; ownership probes 403/404; duplicate code 409 dual-enforced; `extra="forbid"` 422; school_id mirror; no version; F3 trailing-slash rows unchanged. **Seed**: exactly `classes.view/create/update` (delete removed; dev seed re-run + stale dev rows cleaned — INFO-1 resolved). **Gates**: pytest **2,382/0** (2,296 + 86 exact: 14 domain + 17 application + 14 infra + 26 API + 4 read_repository contract + 11 framework-independence walk); ruff app/scripts clean; mypy app/ **611 files** (596 + 20 − 5); compileall/configure_mappers OK; **OpenAPI 85 paths / 114 methods — ADR-039 §9 estimate matched EXACTLY** (no reconciliation note); alembic single head `a98ef970128f`; live PG smoke SMOKE PASS; runtime smoke green (openapi/docs 200, unauthed 401, DELETE 405). Report: `verification/BCMP-012_IMPLEMENTATION_REPORT.md`. **Next: BCMP-012R — independent certification review (ADR-039 §14, 12 items, READ ONLY).**
+
+### Changed
+
+- `backend/alembic/versions/a98ef970128f_bcmp012_classes_modernization.py` — NEW (additive migration)
+- `backend/app/domains/classes/` — NEW (11 files: aggregate/identifiers/4 events/repository ABC)
+- `backend/app/application/classes/` — NEW (5 files: commands/queries/dtos/handlers)
+- `backend/app/infrastructure/persistence/classes/` — NEW (4 files: tables/mapper/repository)
+- `backend/app/api/v1/classes.py` — REPLACED in place (4 endpoints, no DELETE → 405)
+- `backend/app/schemas/class_schema.py` — REPLACED in place (extra="forbid")
+- `backend/app/models/class_model.py` — +tenant_id/+version additive only
+- `backend/app/exceptions/__init__.py` — scrubbed (classes/academic_years re-exports removed)
+- `backend/scripts/seed_identity_roles.py` — classes.delete removed (3-code family)
+- `backend/scripts/smoke_classes_pg.py` — NEW (live PG smoke runbook)
+- Deleted: `backend/app/services/class_service.py`, `backend/app/repositories/class_repository.py`, `backend/app/repositories/academic_year_repository.py`, `backend/app/exceptions/classes.py`, `backend/app/exceptions/academic_years.py`
+- Tests — NEW: domains/classes (14), application/classes (17), infrastructure/classes (14), api/business/test_classes_api.py (26), read_repository contract row (+4), framework-independence walk (+11)
+- `verification/BCMP-012_IMPLEMENTATION_REPORT.md` — NEW
+- `PROJECT_STATUS.yaml` (10.58.0; BCMP-012 IMPLEMENTED row; next → BCMP-012R)
+- `HANDOFF.md` (implementation block atop Current State)
+- `CHANGELOG.md` ([10.58.0])
+
+
+## [10.57.0] — 2026-08-06
+
+### ADR-039 — Classes Domain Modernization Strategy APPROVED → FROZEN
+
+Governance-only ADR per BCMP-012 Discovery under the BCMP Constitution v1.0 (Phase 1; **zero code/schema/migrations/tests/commits**). Ratifies the last option-D surface — **Classes BC** — on the live `classes` table verbatim (14 cols / 0 rows; `uq_class_code_per_school` pre-exists; FK anchors school/program/academic_year NOT NULL; no tenant/version/status-enum). R-1 **DELETE rejected → 405 unrouted + soft deactivate** (is_active=false the ONLY terminal; classes.delete removed; structural guard — 0 consumers today); R-2 **cascade policy** — zero cascades on the class model, parent-model cascades untouched/unreachable, DB FK NO ACTION (ADR-038 R-2 precedent); R-3 **single Class aggregate 1:1** (no Group merge — D-1 C rejected); R-4 **legacy retirement** — class_service (189 LOC)/class_repository/exceptions.classes deleted + frozen academic_year_repository & plural exceptions RETIRED (ADR-038 R-4 realization), program_repository stays frozen (certified Admission/Group read-probes — evidence correction to boundary §6), class_model retained additively (+tenant_id/+version) as the Academic Year close-guard ORM anchor (zero certified-code changes); R-5 additive migration tenant_id (backfill=school_id) + version DEFAULT 1 + ix_classes_tenant_id, NO unique to add, single head onto `f6b1a2c3d4e5`, roundtrip; R-6 **3 codes** classes.view/create/update; R-7 lifecycle ACTIVE↔INACTIVE boolean only (no status machine); R-8 PG-enum N/A; R-9 boundary = classes only (Program/AcademicYear identity anchors; Groups/Enrollment/Learning Sessions/Teachers unaffected; year close-guard kept read-only); R-10 standard gates + BCMP-012R §14 checklist; 4 v1 events (Created/Updated/Deactivated/Activated — tenant_id mandatory, post-commit, catalog-only); D1 NO ACL (zero-translation mapper); OQ-1…OQ-10 resolved in §1. Baseline **2,296 − 0 + N**; OpenAPI **85/115 → 85/114 estimate**; ADRs 14 → **15 APPROVED (025–039)**; doc `docs/architecture/adr/ADR-039-classes-domain-modernization.md`. **Classes UNBLOCKED — next: BCMP-012 implementation per ADR-039.**
+
+### Changed (ADR-039 governance)
+
+- `docs/architecture/adr/ADR-039-classes-domain-modernization.md` — NEW (14 sections + Decision Matrix R-1…R-10 × 8 criteria + BCMP-012R checklist + baseline)
+- `ADR_INDEX.md` (Updated: 2026-08-06 (ADR-039); ADR-039 row after ADR-038)
+- `PROJECT_STATUS.yaml` (10.57.0; ADR-039 row; next → BCMP-012 implementation per ADR-039)
+- `HANDOFF.md` (ADR-039 approval block atop Current State)
+
+## [10.56.0] — 2026-08-06
+
+### BCMP-012 Phase 0 — Classes Discovery COMPLETE (READ ONLY)
+
+Per BCMP Constitution v1.0 (FROZEN). Five deliverables in `verification/`:
+`CLASSES_BUSINESS_DISCOVERY.md` (business meaning/lifecycle/ownership/actors/terminology/processes/rules/policies), `BOUNDARY_DISCOVERY.md` (Classes owns its row + vocabulary; identity-only anchors school/program/academic_year; **pure leaf** — 0 FK children, 0 `class_id` columns schema-wide, modern BCs verified class-free; only modern touch = ADR-038 R-3 close-guard COUNT (read-only); **last untouched R-1 divergence: legacy hard-delete + `classes.delete` still live**; frozen readers program_repository + academic_year_repository live only for class_service and retire on modernization), `DISCOVERY_TRACEABILITY.md` (E-1..E-12 all live: 14 cols/0 rows, `uq_class_code_per_school` pre-exists, no tenant/version/status, only migration = initial `ff5db1e83255`, class files zero-diff since `c5cf391`, zero dedicated tests), `DISCOVERY_DECISION_MATRIX.md` (D-1 **Option A one-BC** vs B frozen-legacy vs C merge-into-Groups; D-2 delete rejected → guarded is_active soft-terminal/405/no seed code; FK anchors identity-only; NONE unique to add; capacity = nominal bound no invented enforcement), `DISCOVERY_OPEN_QUESTIONS.md` (OQ-1..OQ-10 for ADR phase: future consumers, Class-vs-Group semantics, missing level, capacity meaning, operator roles, year-end vs close-guard, display_order, rooms/shifts scope, why 0 rows). Zero code/schema/migrations/tests/commits.
+
+### Changed
+
+- `verification/CLASSES_BUSINESS_DISCOVERY.md` — NEW (BCMP-012 Phase 0)
+- `verification/BOUNDARY_DISCOVERY.md` — NEW
+- `verification/DISCOVERY_TRACEABILITY.md` — NEW
+- `verification/DISCOVERY_DECISION_MATRIX.md` — NEW
+- `verification/DISCOVERY_OPEN_QUESTIONS.md` — NEW
+- `PROJECT_STATUS.yaml` (10.56.0; BCMP-012 Discovery row; next → ADR-039)
+- `HANDOFF.md` (Discovery block atop Current State)
+- `CHANGELOG.md` ([10.56.0])
+
+## [10.55.0] — 2026-08-06
+
+
+### ARCHITECTURE HISTORY — OFFICIAL v1.0 (ARB, append-only)
+
+`docs/architecture/ARCHITECTURE_HISTORY.md` — the official historical record of the platform's architecture evolution (complements per-decision ADRs). Six phases, evidence-backed from repo records: **Phase 0 Foundation (2026-07-26)** — DDD/Clean Architecture/Modular Monolith chosen; Program = Golden Reference (47 tests). **Phase 1 Core Domain (07-26…29)** — Shared Kernel; CORE-001A → Core Domain CERTIFIED v1.0.1; ADR-021 freeze; ADR-023 repository-first; ADR-024 StronglyTypedId. **Phase 2 Finance (07-29 → 08-04/05)** — legacy Finance CERTIFIED v1.0 (FIN-007, 12 audits) with island surface (BillingAccount/PaymentRequest/Ledger/CashSession/Discount/Refund/CreditTransfer); ADR-035/BCMP-008 re-anchored Finance = Accounts Receivable on the 3 live tables (financial_contracts/invoices/payments); ledger/cash-session/refund machinery REJECTED (C9 + ADR-022-N4 refunds DEFERRED v1.1); Finance CERTIFIED 2026-08-05. **Phase 3 Identity Platform (07-31→08-01)** — ADR-025 Shared Kernel v1.1 freeze; ADR-026 Identity BC; universal Person (person_id), Guardian model, RBAC + Authorization Engine, ADR-027 Tenant = School. **Phase 4 BCMP (08-02…06)** — ADR-028 strategy; Exec Standard; PC-001/PC-002; BCMP-001…011 → 12 certified contexts; BCMP-009/010/011 consecutive zero-finding certifications; BCMP Constitution v1.0 FROZEN. **Phase 5 Platform Stabilization — RESERVED.** Chronological milestones; engineering evolution (ADR → decision matrix → repository-first → independent certification → corrective/focused chains → stage-7 two-commit → constitution); statistics (14 APPROVED ADRs 025–038; shared kernel v1.1; BCMP v1.0; 2,296/0 tests; mypy 596; OpenAPI 85 paths/115 methods; alembic single head f6b1a2c3d4e5; PG 34 tables/11 enums; CORE_FROZEN); lessons learned (5 append-only); future milestones reserved (BCMP-012 Classes, seed closure, ADR_INDEX note, v1.1 deferred). Append-only; corrections appended, never edited.
+
+### Changed
+
+- `docs/architecture/ARCHITECTURE_HISTORY.md` — NEW (v1.0 OFFICIAL, append-only)
+- `PROJECT_STATUS.yaml` (10.55.0; ARCHITECTURE HISTORY row; next → BCMP-012 per Constitution)
+- `HANDOFF.md` (Architecture History block atop Current State)
+- `CHANGELOG.md` ([10.55.0])
+
+## [10.54.0] — 2026-08-06
+
+
+### BCMP Constitution v1.0 — PROCESS FROZEN (ARB)
+
+Governance-only freeze of the modernization process itself, validated by three consecutive certified cycles with zero findings (BCMP-009/010/011). `docs/governance/BCMP_CONSTITUTION.md` is the official reference for HOW modernization is performed (no individual BC): 12 chapters — Purpose; Scope + exemptions (non-boundary bugfixes/read-only additions/data ops/seed practice) + one-BC-per-cycle boundary rule; 7-phase lifecycle (Discovery READ ONLY → ADR frozen → Implementation → Independent Certification READ ONLY → Stage-7 two-commit → Freeze); mandatory gates with entry/exit/evidence per phase; architecture rules (no ownership drift, no cross-BC imports, no redesign, no ADR modification, reuse certified patterns, commit-free repo, rules in Domain, storage is contract); migration rules (additive-first, backfill, rollback, single head, throwaway-PG roundtrip, live PG smoke, server defaults, sqlite chain protected, no unique without evidence); testing rules (8 layers, recorded counts, quarantine gates mypy/ruff/compileall/configure_mappers); certification rules (READ ONLY, no fixes, PASS/FAIL only, evidence IDs); governance rules (APPEND never replace, zero commits until stage-7, verification reports); templates (7 official models cited); success metrics (zero drift/zero regressions/single head/backward compat/compliance); change policy (frozen; Decision Matrix + ADR + ARB approval; next-cycle only). Supersedes BCMP_EXECUTION_STANDARD.md on conflict.
+
+**VERDICT: ✓ BCMP PROCESS v1.0 FROZEN.**
+
+### Changed
+
+- `docs/governance/BCMP_CONSTITUTION.md` — NEW (v1.0 FROZEN)
+- `PROJECT_STATUS.yaml` (10.54.0; PROCESS FROZEN row; next → BCMP-012 under Constitution)
+- `HANDOFF.md` (Constitution block atop Current State)
+- `CHANGELOG.md` ([10.54.0])
+
+## [10.53.0] — 2026-08-06
+
+
+### BCMP-011 CERTIFIED (BCMP-011R — PASS, 0 findings, 3 INFO)
+
+Independent certification review (READ ONLY — HEAD stayed 03d2c2f; zero code/commits). All gates re-run on the live repo + dev PG + throwaway `edunova_011r` (created, exercised, dropped): pytest 2,296/0 (2,187 + 109 exact: 18+25+21+30+4+11); ruff app/scripts clean; mypy app/ 596 files; compileall + configure_mappers OK; OpenAPI 85 paths / 115 methods — ADR-038 §9 estimate matched EXACTLY (enum tokens PG-verbatim; no version; school_id mirror; no DELETE → 405 unauthenticated-confirmed); alembic single head f6b1a2c3d4e5 current==head; migration roundtrip re-executed (upgrade → 9-col legacy row → downgrade intact → re-upgrade backfill tenant_id=sch-leg/version 1/index+unique recreated; DB dropped); live PG smoke SMOKE PASS (create/dup-409/overlap-409/update/get/list/close/reactivate/guard-409 row-stays-ACTIVE/switch-auto-close/stale-ConflictError/isolation/cleanup); runtime smoke green; dev DB untouched (0 rows before+after; 34 tables/11 enums; enrollments identity-only). Certified BCs + frozen reader + plural exceptions zero-diff; model diff = R-2 cascade only; F3 auth unchanged (28 passed). INFO-1 (ADR-038 §11 batch-mode caption vs native add_column — functional parity, chain test 1/1, ADR_INDEX note at stage-7 — 010R INFO-4 precedent) / INFO-2 (reviewer-seeded rows tenant_id='' until backfill — unreachable) / INFO-3 (dev-DB seed lag — deploy re-run). Report: `verification/BCMP-011R_CERTIFICATION_REVIEW.md`. **Next: BCMP-012 Phase 0 (Classes BC).**
+
+### Changed
+
+- `verification/BCMP-011R_CERTIFICATION_REVIEW.md` — NEW (independent review, 34 checks / 0 failed / 3 INFO)
+- `PROJECT_STATUS.yaml` (10.53.0; BCMP-011 CERTIFIED row; next → BCMP-012 Discovery)
+- `HANDOFF.md` (CERTIFIED block atop Current State)
+- `CHANGELOG.md` ([10.53.0])
+
+## [10.52.0] — 2026-08-06
+
+
+### BCMP-011 — Academic Years Domain Modernization IMPLEMENTED (per ADR-038)
+
+Six phases exactly to the ratified catalog (ADR-037 reference pattern), zero commits (deferred to certification). Legacy runtime retired (`academic_year_service.py` deleted — 205 LOC, 0 importers; singular `exceptions/academic.py` deleted — 0 importers; router + schemas replaced in place; frozen reader + plural exceptions retained for `class_service`; model R-2 cascade removed). Additive migration `f6b1a2c3d4e5` (single head ← `e4f8a1b2c9d6`; `tenant_id` backfill=school_id + `version` server_default 1 + `ix_academic_years_tenant_id`; no unique added — pre-exists; roundtrip on throwaway `edunova_011` PASS, DB dropped; dev PG at head). AcademicYear aggregate (PG-verbatim PLANNED/ACTIVE/CLOSED/ARCHIVED; ACTIVE↔INACTIVE lifecycle only; dual-flag single rule R-7; 4 events v1); close-guard 409 over any tenant-scoped Class row (R-3); tenant-scoped/version-guarded/commit-free repo + zero-translation mapper; 2 commands + 2 queries; 4-endpoint API (no DELETE → 405; ownership probes 403; 409 dup name/overlap; 400 invalid dates/inactive→inactive); seed 3-code family. **Gates: pytest 2,296/0 (2,187 + 109 exact: 18+25+21+30+4+11); ruff clean; mypy app/ 596 files; compileall + configure_mappers OK; OpenAPI 85 paths / 115 methods — ADR-038 estimate matched EXACTLY; alembic single head `f6b1a2c3d4e5` current==head; PG roundtrip + live PG smoke SMOKE PASS + runtime smoke (200/200/401/405) green.** Report: `verification/BCMP-011_IMPLEMENTATION_REPORT.md`. **Next: BCMP-011R independent certification review (ADR-038 §14, 12-item checklist).**
+
+### Changed
+
+- `verification/BCMP-011_IMPLEMENTATION_REPORT.md` — NEW (16 sections)
+- `backend/alembic/versions/f6b1a2c3d4e5_bcmp011_academic_year_modernization.py` — NEW (additive migration)
+- `backend/app/domains/academic_year/` — NEW (11 files: aggregate, identifiers, 4 events, repository ABC)
+- `backend/app/application/academic_year/` — NEW (5 files: commands/queries/dtos/handlers)
+- `backend/app/infrastructure/persistence/academic_year/` — NEW (4 files: tables/mapper/repository)
+- `backend/app/api/v1/academic_years.py` — REPLACED in place (4 endpoints, no DELETE)
+- `backend/app/schemas/academic_year.py` — REPLACED in place (extra=forbid, PG-verbatim enums, pagination retired)
+- `backend/app/models/academic_year.py` — R-2 cascade removed (frozen otherwise)
+- `backend/app/services/academic_year_service.py` — DELETED (205 LOC)
+- `backend/app/exceptions/academic.py` — DELETED (0 importers)
+- `backend/scripts/seed_identity_roles.py` — `academic_years.delete` removed (3-code family)
+- `backend/scripts/smoke_academic_years_pg.py` — NEW (live PG smoke runbook)
+- `backend/tests/` — +109 (domain 18 / application 25 / infra 21 / API 30 / contract 4 / framework walk 11); F3 auth + shared chain fixtures additive columns
+- `PROJECT_STATUS.yaml` (10.52.0; BCMP-011 IMPLEMENTED row; next → BCMP-011R)
+
+## [10.51.0] — 2026-08-06
+
+### ADR-038 — Academic Years Domain Modernization APPROVED → FROZEN
+
+Governance-only ADR per BCMP-011 Discovery (STOP GATE HIT / GO GATE MET — Academic Years BC; ADR-028 Option D approval gate; ADR-037 = reference pattern). Ratified catalog: live `academic_years` verbatim (9 cols / 0 rows; `uq_school_academic_year` unique ALREADY present). R-1 delete rejected → guarded deactivation/close (409 while any class references; no route → 405); R-2 `AcademicYear.classes` cascade removed; R-3 single aggregate (is_current legacy-parity; no status machine); R-4 frozen legacy reader retained for legacy `class_service` (zero certified-code changes — Enrollment BC identity-only); R-5 additive `tenant_id` (backfill=school_id) + `version` + tenant index (single head; no unique to add); R-6 3 codes `academic_years.view/create/update`; R-7 dual-flag → single domain rule (is_current=True ⇒ ACTIVE; switch auto-closes previous); R-8 enums PG-verbatim; R-9 boundary = academic_years only; R-10 explicit BCMP-011R checklist (12 items). Baseline 2,187 + N; OpenAPI 85/116 → 85/115 estimate. ADRs 13 → 14 APPROVED (025–038). Doc: `docs/architecture/adr/ADR-038-academic-years-domain-modernization.md`. **No code/schema/migrations/commits.**
+
+### Changed (ADR-038 governance)
+
+- `docs/architecture/adr/ADR-038-academic-years-domain-modernization.md` — NEW (14 sections + Decision Matrix A/B/C × 8 criteria)
+- `verification/BCMP-011_DISCOVERY_REPORT.md` — NEW Discovery (STOP GATE HIT / GO GATE MET — Academic Years)
+- `ADR_INDEX.md` (Updated: 2026-08-06 (ADR-038); ADR-038 row after ADR-037)
+- `PROJECT_STATUS.yaml` (10.51.0; ADR-038 row; next → BCMP-011 implementation per ADR-038)
+- `HANDOFF.md` (ADR-038 approval block atop Current State)
+
+---
 
 ## [10.50.0] — 2026-08-06
 

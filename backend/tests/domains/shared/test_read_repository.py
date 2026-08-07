@@ -72,6 +72,14 @@ from app.domains.student.identifiers import StudentId
 from app.domains.student.repositories.student_repository import (
     StudentRepository,
 )
+from app.domains.academic_year.entities.academic_year import AcademicYear
+from app.domains.academic_year.identifiers import AcademicYearId
+from app.domains.academic_year.repositories import AcademicYearRepository
+from app.domains.classes.entities.classes import Class
+from app.domains.classes.identifiers import ClassId
+from app.domains.classes.repositories.class_repository import (
+    ClassRepository,
+)
 from app.domains.shared.identifier import EnrollmentId, ProgramId
 from app.domains.shared.read_repository import IReadRepository
 from app.domains.teaching.entities.lesson import Lesson
@@ -311,6 +319,21 @@ class TestSubclassCompat:
 
 
 REPOSITORY_CONTRACTS = [
+    # BCMP-012 (ADR-039 §8): production-anchored Classes repository
+    # contract — 1:1 with the live ``classes`` table (additive
+    # tenant_id/version; pre-existing unique
+    # ``uq_class_code_per_school`` — R-01/R-5).
+    ("class", ClassRepository, Class, ClassId),
+    # BCMP-011 (ADR-038 §9): production-anchored Academic Years
+    # repository contract — 1:1 with the live ``academic_years`` table
+    # (additive tenant_id/version; pre-existing unique
+    # (school_id, name) — R-5/R-2).
+    (
+        "academic_year",
+        AcademicYearRepository,
+        AcademicYear,
+        AcademicYearId,
+    ),
     # BCMP-010 (ADR-037 §9): production-anchored Students repository
     # contract — 1:1 with the live ``students`` table (additive
     # tenant_id/version; unique (school_id, student_code) — R-5/R-2).

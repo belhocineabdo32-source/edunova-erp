@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-05 (ADR-037)
+**Updated:** 2026-08-06 (ADR-039)
 **Scope:** EduNova Core Domain
 
 ---
@@ -26,6 +26,8 @@
 | ADR-035 | Finance Domain Modernization Strategy | APPROVED | 2026-08-04 |
 | ADR-036 | Subjects Domain Modernization Strategy | APPROVED | 2026-08-05 |
 | ADR-037 | Students Domain Modernization Strategy | APPROVED | 2026-08-05 | *Correction note (2026-08-05, BCMP-010 implementation): the ADR's OpenAPI estimate was 85 → 87 paths / 117 → 121 methods; live post-implementation arithmetic is 85 paths / 116 methods — the legacy students surface (2 paths / 5 methods incl. DELETE) was replaced in place (2 paths / 4 methods), not net-added; ADR-037 text frozen untouched — see `verification/BCMP-010_IMPLEMENTATION_REPORT.md` §10.* |
+| ADR-038 | Academic Years Domain Modernization Strategy | APPROVED | 2026-08-06 |
+| ADR-039 | Classes Domain Modernization Strategy | APPROVED | 2026-08-06 |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
