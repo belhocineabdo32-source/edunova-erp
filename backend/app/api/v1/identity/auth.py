@@ -68,6 +68,8 @@ async def login(
         email=result.email,
         roles=result.roles,
         permissions=result.permissions,
+        tenant_id=result.tenant_id,
+        snapshot_version=result.snapshot_version,
     )
 
 
@@ -106,6 +108,8 @@ async def refresh(
         email=result.email,
         roles=result.roles,
         permissions=result.permissions,
+        tenant_id=result.tenant_id,
+        snapshot_version=result.snapshot_version,
     )
 
 

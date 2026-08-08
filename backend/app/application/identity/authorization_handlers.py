@@ -16,6 +16,7 @@ from app.application.identity.authorization_queries import (
     GetUserPermissionsQuery,
     ListUserTenantsQuery,
 )
+from app.application.identity.services.permission_snapshot import snapshot_version
 from app.application.identity.services.token_service import (
     ITokenIssuer,
     JwtConfig,
@@ -239,6 +240,9 @@ class SwitchTenantHandler(
             )
 
         role_ids = self._role_resolver.resolve_role_ids(user_id, command.tenant_id)
+        role_names = self._role_resolver.resolve_role_names(
+            user_id, command.tenant_id
+        )
         permissions = self._provider.effective_permissions(
             user_id, command.tenant_id
         )
@@ -247,9 +251,17 @@ class SwitchTenantHandler(
             sub=str(user_id),
             sid=command.sid,
             jti=str(uuid4()),
-            roles=sorted(str(role_id) for role_id in role_ids),
+            # TECH-003: claims carry the snapshot (role NAMES + permissions) so
+            # token-only policy evaluation works; the DTO below keeps role ids
+            # for API parity.
+            roles=sorted(str(name) for name in role_names),
             permissions=sorted(str(code) for code in permissions),
             tenant_id=command.tenant_id,
+            snapshot_version=snapshot_version(
+                command.tenant_id,
+                frozenset(str(name) for name in role_names),
+                frozenset(str(code) for code in permissions),
+            ),
             token_type="access",
             iat=now,
             exp=self._config.access_token_expiry(now),

@@ -28,6 +28,8 @@ class LoginResponse(BaseModel):
     email: str = Field(..., description="User email")
     roles: list[str] = Field(default_factory=list, description="Role identifiers")
     permissions: list[str] = Field(default_factory=list, description="Permission codes")
+    tenant_id: str | None = Field(None, description="Active tenant selected at login (ADR-027 §9.1 default membership; None for global/system users)")
+    snapshot_version: str | None = Field(None, description="Content-addressed id of the carried permission snapshot")
 
 
 class RefreshRequest(BaseModel):
@@ -48,6 +50,8 @@ class RefreshResponse(BaseModel):
     email: str = Field(..., description="User email")
     roles: list[str] = Field(default_factory=list, description="Role identifiers")
     permissions: list[str] = Field(default_factory=list, description="Permission codes")
+    tenant_id: str | None = Field(None, description="Active tenant carried through refresh")
+    snapshot_version: str | None = Field(None, description="Content-addressed version of the permission snapshot")
 
 
 class LogoutResponse(BaseModel):

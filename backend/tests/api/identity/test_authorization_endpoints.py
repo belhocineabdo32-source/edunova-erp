@@ -179,6 +179,39 @@ def seed_user(test_engine):
     return user
 
 
+@pytest.fixture
+def seed_orphan_user(test_engine):
+    """ACTIVE user with NO tenant/role membership.
+
+    Used to exercise the no-active-tenant path: ADR-027 §9.1 selects the
+    default tenant from memberships — a principal without any tenant-scoped
+    assignment keeps ``tenant_id`` None at login.
+    """
+    from app.domains.identity.entities.user import User
+    from app.domains.identity.value_objects.email import Email
+    from app.domains.shared.audit_info import AuditInfo
+    from app.infrastructure.identity import Argon2Hasher
+    from app.infrastructure.persistence.identity.user_repository import (
+        SqlAlchemyUserRepository,
+    )
+
+    session = Session(test_engine)
+    now = datetime.now(timezone.utc)
+    audit = AuditInfo(created_at=now)
+    hasher = Argon2Hasher()
+
+    user = User.create(
+        email=Email(value="orphan@example.com"),
+        password_hash=hasher.hash(PASSWORD),
+        audit_info=audit,
+    )
+    user.activate(now)
+    SqlAlchemyUserRepository(session).add(user)
+    session.commit()
+    session.close()
+    return user
+
+
 def login(client: TestClient, email: str = "authz@example.com") -> str:
     response = client.post(
         "/api/v1/auth/login",
@@ -324,15 +357,47 @@ class TestAuthorizationDecorators:
         token = switch(client, login(client), SCHOOL_A)
         assert client.get("/test/authorization/tenant", headers=auth(token)).status_code == 200
 
-    def test_tenant_decorator_denies_when_no_active_tenant(self, client, seed_user):
-        # A freshly logged-in token carries tenant_id=None -> RequireTenant denies.
-        token = login(client)
+    def test_tenant_decorator_denies_when_no_active_tenant(self, client, seed_user, seed_orphan_user):
+        # No tenant-scoped membership -> tenant_id stays None even after the
+        # login snapshot (ADR-027 §9.1) -> RequireTenant denies.
+        token = login(client, "orphan@example.com")
         response = client.get("/test/authorization/tenant", headers=auth(token))
         assert response.status_code == 403
 
-    def test_current_tenant_resolver_denies_without_active_tenant(self, client, seed_user):
-        token = login(client)
+    def test_current_tenant_resolver_denies_without_active_tenant(self, client, seed_user, seed_orphan_user):
+        token = login(client, "orphan@example.com")
         assert client.get("/test/authorization/current-tenant", headers=auth(token)).status_code == 403
+
+    def test_fresh_token_carries_default_tenant_snapshot(self, client, seed_user):
+        """TECH-003: fresh login resolves the default active tenant (ADR-027
+        §9.1) from the sole membership — no switch required."""
+        token = login(client)
+        response = client.get(
+            "/test/authorization/current-tenant", headers=auth(token)
+        )
+        assert response.status_code == 200
+        assert response.json()["tenant_id"] == SCHOOL_A
+
+    def test_fresh_login_token_has_permissions_without_switch(self, client, seed_user):
+        """TECH-003: the login token carries the permission snapshot and the
+        permission decorator evaluates from claims (zero Identity lookups)."""
+        token = login(client)
+        assert client.get(
+            "/test/authorization/permission", headers=auth(token)
+        ).status_code == 200
+
+    def test_login_response_exposes_tenant_snapshot(self, client, seed_user):
+        """TECH-003: login response exposes the active tenant + snapshot id."""
+        response = client.post(
+            "/api/v1/auth/login",
+            json={"email": "authz@example.com", "password": PASSWORD},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["tenant_id"] == SCHOOL_A
+        assert data["permissions"] == [READ]
+        assert data["roles"]
+        assert data["snapshot_version"]
 
     def test_current_tenant_resolver_returns_active_tenant(self, client, seed_user):
         token = switch(client, login(client), SCHOOL_A)

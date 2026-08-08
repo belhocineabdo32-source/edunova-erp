@@ -34,6 +34,8 @@ class LoginResult:
     email: str = ""
     roles: list[str] = field(default_factory=list)
     permissions: list[str] = field(default_factory=list)
+    tenant_id: str | None = None
+    snapshot_version: str | None = None
 
 
 class IAuthenticationService(ABC):

@@ -16,6 +16,10 @@ from app.application.identity.services.password_service import (
     IPasswordHasher,
     IPasswordVerifier,
 )
+from app.application.identity.services.permission_snapshot import (
+    PermissionSnapshot,
+    PermissionSnapshotService,
+)
 from app.application.identity.services.token_service import (
     ITokenIssuer,
     ITokenValidator,
@@ -31,6 +35,10 @@ from app.domains.identity.repositories.identity_repositories import (
     IRoleAssignmentRepository,
     ISessionRepository,
     IUserRepository,
+)
+from app.domains.identity.authorization import (
+    EffectivePermissionProvider,
+    RoleResolver,
 )
 from app.domains.identity.value_objects.email import Email
 from app.domains.shared.audit_info import AuditInfo
@@ -76,6 +84,8 @@ class AuthenticationService(IAuthenticationService):
         session_lifetime: SessionLifetimePolicy | None = None,
         current_user: ICurrentUser = _ANONYMOUS_USER,
         role_assignment_repository: IRoleAssignmentRepository | None = None,
+        permission_provider: EffectivePermissionProvider | None = None,
+        role_resolver: RoleResolver | None = None,
     ) -> None:
         self._user_repository = user_repository
         self._session_repository = session_repository
@@ -90,12 +100,21 @@ class AuthenticationService(IAuthenticationService):
         self._session_lifetime = session_lifetime or SessionLifetimePolicy()
         self._current_user = current_user
         self._role_assignment_repository = role_assignment_repository
+        self._permission_provider = permission_provider
+        self._role_resolver = role_resolver
+        self._snapshot_service: PermissionSnapshotService | None = None
 
     # --- Login ---
 
     def login(self, request: LoginRequest) -> LoginResult:
         now = _now()
         user = self._authenticate(request, now)
+
+        # TECH-003: resolve the default active tenant (ADR-027 §9.1) and build
+        # the per-(user, tenant) permission snapshot at login. The snapshot is
+        # carried in the issued tokens — authorization never re-derives
+        # membership from Identity on the request path (ADR-027 §10).
+        snapshot = self._build_login_snapshot(user)
 
         # Create a refresh session. The refresh token is a signed JWT; only its
         # SHA-256 digest is persisted (revocable, replay-detectable, and never
@@ -110,6 +129,7 @@ class AuthenticationService(IAuthenticationService):
             exp=refresh_expiry,
             iss=self._config.issuer,
             aud=self._config.audience,
+            tenant_id=snapshot.tenant_id if snapshot else None,
         )
         refresh_token = self._token_issuer.issue_refresh_token(
             refresh_payload, jti=str(refresh_token_id)
@@ -129,12 +149,12 @@ class AuthenticationService(IAuthenticationService):
         )
         self._session_repository.add(session)
 
-        access_token = self._issue_access_token(user, session, now)
+        access_token = self._issue_access_token(user, session, now, snapshot)
 
         # Commit + publish SessionCreated.
         self._dispatcher.dispatch(self._uow, self._publisher, session)
 
-        return self._to_login_result(user, access_token, refresh_token)
+        return self._to_login_result(user, access_token, refresh_token, snapshot)
 
     def _authenticate(self, request: LoginRequest, now: datetime) -> User:
         """Verify credentials and validate the user is usable.
@@ -172,15 +192,33 @@ class AuthenticationService(IAuthenticationService):
             )
         return user
 
-    def _issue_access_token(self, user: User, session: IdentitySession, now: datetime) -> str:
+    def _issue_access_token(
+        self,
+        user: User,
+        session: IdentitySession,
+        now: datetime,
+        snapshot: PermissionSnapshot | None = None,
+    ) -> str:
+        if snapshot is not None:
+            roles: list[str] = sorted(snapshot.role_names)
+            permissions: list[str] = sorted(snapshot.permissions)
+            tenant_id = snapshot.tenant_id
+        else:
+            # Fallback when no resolver stack is wired (service-level tests):
+            # role ids, no tenant, no snapshot.
+            roles = self._active_role_ids(user)
+            permissions = []
+            tenant_id = None
         payload = TokenPayload(
             sub=str(user.id),
             sid=str(session.id),
             jti=str(uuid4()),
-            roles=self._active_role_ids(user),
+            roles=roles,
+            permissions=permissions,
             username=str(user.username) if user.username else None,
             person_id=str(user.person_id) if user.person_id else None,
-            tenant_id=None,
+            tenant_id=tenant_id,
+            snapshot_version=snapshot.version if snapshot else None,
             token_type="access",
             iat=now,
             exp=self._config.access_token_expiry(now),
@@ -189,6 +227,32 @@ class AuthenticationService(IAuthenticationService):
         )
         return self._token_issuer.issue_access_token(payload)
 
+    def _build_login_snapshot(
+        self, user: User
+    ) -> PermissionSnapshot | None:
+        """Snapshot for the user's default active tenant at login/refresh."""
+        service = self._snapshots()
+        if service is None:
+            return None
+        default_tenant = service.default_tenant_id(user.id)
+        return service.build(user.id, default_tenant)
+
+    def _snapshots(self) -> PermissionSnapshotService | None:
+        if self._snapshot_service is not None:
+            return self._snapshot_service
+        if (
+            self._role_assignment_repository is None
+            or self._permission_provider is None
+            or self._role_resolver is None
+        ):
+            return None
+        self._snapshot_service = PermissionSnapshotService(
+            assignment_repository=self._role_assignment_repository,
+            permission_provider=self._permission_provider,
+            role_resolver=self._role_resolver,
+        )
+        return self._snapshot_service
+
     def _active_role_ids(self, user: User) -> list[str]:
         if self._role_assignment_repository is None:
             return []
@@ -196,8 +260,20 @@ class AuthenticationService(IAuthenticationService):
         return sorted({str(a.role_id) for a in assignments})
 
     def _to_login_result(
-        self, user: User, access_token: str, refresh_token: str
+        self,
+        user: User,
+        access_token: str,
+        refresh_token: str,
+        snapshot: PermissionSnapshot | None = None,
     ) -> LoginResult:
+        if snapshot is not None:
+            roles: list[str] = sorted(snapshot.role_ids)
+            permissions: list[str] = sorted(snapshot.permissions)
+            tenant_id = snapshot.tenant_id
+        else:
+            roles = self._active_role_ids(user)
+            permissions = []
+            tenant_id = None
         return LoginResult(
             access_token=access_token,
             refresh_token=refresh_token,
@@ -206,7 +282,10 @@ class AuthenticationService(IAuthenticationService):
             user_id=str(user.id),
             username=str(user.username) if user.username else None,
             email=str(user.email),
-            roles=self._active_role_ids(user),
+            roles=roles,
+            permissions=permissions,
+            tenant_id=tenant_id,
+            snapshot_version=snapshot.version if snapshot else None,
         )
 
     # --- Logout ---
@@ -258,6 +337,20 @@ class AuthenticationService(IAuthenticationService):
                 "refresh", f"user is not active ({user.status})"
             )
 
+        # TECH-003: re-snapshot on refresh. Prefer the tenant carried on the
+        # refresh token (issued at login) while membership still holds;
+        # otherwise fall back to the default active tenant (ADR-027 §9.1).
+        snapshot = None
+        service = self._snapshots()
+        if service is not None:
+            carried_tenant: str | None = payload.tenant_id
+            if carried_tenant is not None and service.has_active_membership(
+                user.id, carried_tenant
+            ):
+                snapshot = service.build(user.id, carried_tenant)
+            else:
+                snapshot = self._build_login_snapshot(user)
+
         # Rotate: revoke the old session, issue a fresh refresh token, and open
         # a new session row — all within the locked aggregate API (revoke +
         # create; no aggregate modification).
@@ -271,6 +364,7 @@ class AuthenticationService(IAuthenticationService):
             exp=refresh_expiry,
             iss=self._config.issuer,
             aud=self._config.audience,
+            tenant_id=snapshot.tenant_id if snapshot else None,
         )
         new_refresh_token = self._token_issuer.issue_refresh_token(
             new_refresh_payload, jti=str(new_refresh_token_id)
@@ -293,9 +387,9 @@ class AuthenticationService(IAuthenticationService):
         self._session_repository.update(session)
         self._session_repository.add(new_session)
 
-        access_token = self._issue_access_token(user, new_session, now)
+        access_token = self._issue_access_token(user, new_session, now, snapshot)
 
         # Commit + publish SessionRevoked + SessionCreated.
         self._dispatcher.dispatch(self._uow, self._publisher, session, new_session)
 
-        return self._to_login_result(user, access_token, new_refresh_token)
+        return self._to_login_result(user, access_token, new_refresh_token, snapshot)

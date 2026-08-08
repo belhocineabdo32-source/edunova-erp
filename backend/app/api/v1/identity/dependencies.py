@@ -29,6 +29,7 @@ from app.application.unit_of_work import UnitOfWork
 from app.core.config import settings
 from app.db.session import get_db as get_db_session
 from app.domains.identity.authorization import (
+    AuthorizationService,
     EffectivePermissionProvider,
     RequireAnyPermission,
     RequirePermission,
@@ -50,7 +51,7 @@ from app.infrastructure.current_user import InfrastructureCurrentUser
 from app.infrastructure.identity import (
     Argon2Hasher,
     AuthenticationService,
-    AuthorizationService,
+    ClaimAuthorizationService,
     ClaimTenantResolver,
     PyJwtTokenIssuer,
     PyJwtTokenValidator,
@@ -218,44 +219,6 @@ def get_current_user_admin(
 # ==========================
 
 
-def get_authentication_service(
-    user_repo: IUserRepository = Depends(get_user_repository),
-    session_repo: ISessionRepository = Depends(get_session_repository),
-    role_assignment_repo: IRoleAssignmentRepository = Depends(get_role_assignment_repository),
-    password_hasher: Argon2Hasher = Depends(get_password_hasher),
-    password_verifier: Argon2Hasher = Depends(get_password_verifier),
-    token_issuer: ITokenIssuer = Depends(get_token_issuer),
-    token_validator: ITokenValidator = Depends(get_token_validator),
-    config: JwtConfig = Depends(get_jwt_config),
-    uow: UnitOfWork = Depends(get_unit_of_work),
-    publisher: EventPublisher = Depends(get_event_publisher),
-    dispatcher: DomainEventDispatcher = Depends(get_domain_event_dispatcher),
-    session_lifetime: SessionLifetimePolicy = Depends(get_session_lifetime_policy),
-    current_user: ICurrentUser = Depends(get_current_user_dependency),
-) -> IAuthenticationService:
-    """Wire the AuthenticationService with all dependencies."""
-    return AuthenticationService(
-        user_repository=user_repo,
-        session_repository=session_repo,
-        role_assignment_repository=role_assignment_repo,
-        password_hasher=password_hasher,
-        password_verifier=password_verifier,
-        token_issuer=token_issuer,
-        token_validator=token_validator,
-        config=config,
-        uow=uow,
-        publisher=publisher,
-        dispatcher=dispatcher,
-        session_lifetime=session_lifetime,
-        current_user=current_user,
-    )
-
-
-# ==========================
-# Authorization Dependencies (ID-007)
-# ==========================
-
-
 def get_permission_provider(
     role_assignment_repo: IRoleAssignmentRepository = Depends(
         get_role_assignment_repository
@@ -274,16 +237,67 @@ def get_role_resolver(
     return RepositoryRoleResolver(role_assignment_repo, role_repo)
 
 
+def get_authentication_service(
+    user_repo: IUserRepository = Depends(get_user_repository),
+    session_repo: ISessionRepository = Depends(get_session_repository),
+    role_assignment_repo: IRoleAssignmentRepository = Depends(get_role_assignment_repository),
+    permission_provider: EffectivePermissionProvider = Depends(get_permission_provider),
+    role_resolver: RoleResolver = Depends(get_role_resolver),
+    password_hasher: Argon2Hasher = Depends(get_password_hasher),
+    password_verifier: Argon2Hasher = Depends(get_password_verifier),
+    token_issuer: ITokenIssuer = Depends(get_token_issuer),
+    token_validator: ITokenValidator = Depends(get_token_validator),
+    config: JwtConfig = Depends(get_jwt_config),
+    uow: UnitOfWork = Depends(get_unit_of_work),
+    publisher: EventPublisher = Depends(get_event_publisher),
+    dispatcher: DomainEventDispatcher = Depends(get_domain_event_dispatcher),
+    session_lifetime: SessionLifetimePolicy = Depends(get_session_lifetime_policy),
+    current_user: ICurrentUser = Depends(get_current_user_dependency),
+) -> IAuthenticationService:
+    """Wire the AuthenticationService with all dependencies.
+
+    TECH-003: the permission provider + role resolver enable the login-time
+    permission/tenant snapshot (claims in every issued token).
+    """
+    return AuthenticationService(
+        user_repository=user_repo,
+        session_repository=session_repo,
+        role_assignment_repository=role_assignment_repo,
+        permission_provider=permission_provider,
+        role_resolver=role_resolver,
+        password_hasher=password_hasher,
+        password_verifier=password_verifier,
+        token_issuer=token_issuer,
+        token_validator=token_validator,
+        config=config,
+        uow=uow,
+        publisher=publisher,
+        dispatcher=dispatcher,
+        session_lifetime=session_lifetime,
+        current_user=current_user,
+    )
+
+
+# ==========================
+# Authorization Dependencies (ID-007)
+# ==========================
+
+
 def get_tenant_resolver() -> TenantResolver:
     return ClaimTenantResolver()
 
 
 def get_authorization_service(
-    provider: EffectivePermissionProvider = Depends(get_permission_provider),
-    role_resolver: RoleResolver = Depends(get_role_resolver),
     tenant_resolver: TenantResolver = Depends(get_tenant_resolver),
-) -> AuthorizationService:
-    return AuthorizationService(provider, role_resolver, tenant_resolver)
+) -> ClaimAuthorizationService:
+    """Request-path authorization engine (TECH-003 P3).
+
+    Claim/snapshot-backed: evaluates ``require_*`` policies from the token
+    snapshot (permissions, role names, tenant) with zero Identity lookups
+    (ADR-027 §10). The repo-backed engine remains available for explicit
+    identity queries (CheckPermission/GetUserPermissions handlers).
+    """
+    return ClaimAuthorizationService(tenant_resolver=tenant_resolver)
 
 
 def get_get_user_permissions_handler(

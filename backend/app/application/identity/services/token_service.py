@@ -57,6 +57,10 @@ class TokenPayload:
     username: str | None = None
     tenant_id: str | None = None
     person_id: str | None = None
+    # TECH-003: content-addressed id of the carried (tenant, roles, permissions)
+    # snapshot. ``roles`` carries role NAMES (the snapshot's authorization
+    # view per ADR-027) so token-only policy evaluation works without queries.
+    snapshot_version: str | None = None
     token_type: str = "access"
     iat: datetime | None = None
     exp: datetime | None = None

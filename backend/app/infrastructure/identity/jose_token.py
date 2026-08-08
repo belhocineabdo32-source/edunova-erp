@@ -73,6 +73,8 @@ class PyJwtTokenIssuer(ITokenIssuer):
             claims["username"] = payload.username
         if payload.tenant_id is not None:
             claims["tenant_id"] = payload.tenant_id
+        if payload.snapshot_version is not None:
+            claims["snapshot_version"] = payload.snapshot_version
         if payload.person_id is not None:
             claims["person_id"] = payload.person_id
         if payload.iss or self._config.issuer:
@@ -138,6 +140,7 @@ class PyJwtTokenValidator(ITokenValidator):
             username=_as_str(claims.get("username")),
             tenant_id=_as_str(claims.get("tenant_id")),
             person_id=_as_str(claims.get("person_id")),
+            snapshot_version=_as_str(claims.get("snapshot_version")),
             token_type=typ,
             iat=_from_epoch(claims.get("iat")),
             exp=_from_epoch(claims.get("exp")),

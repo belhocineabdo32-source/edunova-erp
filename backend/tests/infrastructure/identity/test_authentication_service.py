@@ -3,10 +3,18 @@ from __future__ import annotations
 import pytest
 
 from app.application.identity.services import LoginRequest
+from app.domains.identity.entities.role import Role
+from app.domains.identity.entities.role_assignment import RoleAssignment
+from app.domains.identity.value_objects.permission_code import PermissionCode
+from app.domains.shared.audit_info import AuditInfo
 from app.domains.shared.exceptions import UnauthorizedOperation
 from tests.infrastructure.identity.test_auth_service_fixtures import (
+    make_config,
+    make_role_assignment_repo,
+    make_role_repo,
     make_service,
     make_session_repo,
+    make_token_validator,
     make_user_repo,
     seed_user_with_password,
 )
@@ -380,3 +388,4 @@ class TestAuthenticationServiceSecurityProperties:
         service.login(LoginRequest(email="test@example.com", password="correct horse battery staple"))
         session = session_repo.list_by_user(user.id)[0]
         assert session.auth_method == "password"
+

@@ -64,6 +64,16 @@ class InfrastructureCurrentUser(ICurrentUser):
         return frozenset(RoleId(role) for role in self._roles)
 
     @property
+    def role_names(self) -> frozenset[str]:
+        """Raw role-name claims (TECH-003 snapshot view, ADR-027 §4).
+
+        The access token carries role NAMES (plus the permission snapshot) so
+        token-only policy evaluation needs no Identity lookups; ``roles``
+        keeps the typed-RoleId view for legacy comparisons.
+        """
+        return self._roles
+
+    @property
     def permissions(self) -> frozenset[str]:
         return self._permissions
 

@@ -5,6 +5,11 @@ from app.application.identity.services.authentication_service import (
     LoginRequest,
     LoginResult,
 )
+from app.application.identity.services.permission_snapshot import (
+    PermissionSnapshot,
+    PermissionSnapshotService,
+    snapshot_version,
+)
 from app.application.identity.services.password_service import (
     IPasswordHasher,
     IPasswordVerifier,
@@ -26,6 +31,9 @@ __all__ = [
     "JwtConfig",
     "LoginRequest",
     "LoginResult",
+    "PermissionSnapshot",
+    "PermissionSnapshotService",
     "TokenPair",
     "TokenPayload",
+    "snapshot_version",
 ]

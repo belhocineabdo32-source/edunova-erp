@@ -8,8 +8,10 @@ from app.application.identity.services import JwtConfig
 from app.application.unit_of_work import UnitOfWork
 from app.domains.identity.entities.session import Session as IdentitySession
 from app.domains.identity.entities.user import User
+from app.domains.identity.entities.role import Role
 from app.domains.identity.repositories.identity_repositories import (
     IRoleAssignmentRepository,
+    IRoleRepository,
     ISessionRepository,
     IUserRepository,
 )
@@ -153,6 +155,58 @@ class InMemoryUnitOfWork(UnitOfWork):
         return self._committed
 
 
+class InMemoryRoleRepository(IRoleRepository):
+    def __init__(self) -> None:
+        self._by_id: dict[str, Role] = {}
+        self._by_name: dict[str, Role] = {}
+
+    def next_id(self):
+        import uuid
+
+        from app.domains.shared.identifier import RoleId
+        return RoleId(str(uuid.uuid4()))
+
+    def add(self, role) -> None:
+        self._by_id[str(role.id)] = role
+        self._by_name[role.name] = role
+
+    def update(self, role) -> None:
+        self.add(role)
+
+    def remove(self, role) -> None:
+        self._by_id.pop(str(role.id), None)
+        self._by_name.pop(role.name, None)
+
+    def get(self, role_id: str):
+        return self._by_id.get(role_id)
+
+    def get_by_id(self, role_id):
+        return self._by_id.get(str(role_id))
+
+    def exists_by_id(self, id) -> bool:
+        return str(id) in self._by_id
+
+    def get_by_name(self, name: str):
+        return self._by_name.get(name)
+
+    def exists_by_name(self, name: str) -> bool:
+        return name in self._by_name
+
+    def list_all(self) -> list[Role]:
+        return list(self._by_id.values())
+
+    def list_by_permission(self, code) -> list[Role]:
+        return [r for r in self._by_id.values() if any(p == code for p in r.permissions)]
+
+    def list_by_ids(self, role_ids) -> list[Role]:
+        return [r for rid in role_ids if (r := self._by_id.get(str(rid))) is not None]
+
+    def exists(self, **filters: object) -> bool:
+        if "name" in filters:
+            return str(filters["name"]) in self._by_name
+        return False
+
+
 class InMemoryRoleAssignmentRepository(IRoleAssignmentRepository):
     def __init__(self) -> None:
         self._data: dict[str, list] = {}
@@ -213,6 +267,10 @@ def make_session_repo() -> InMemorySessionRepository:
     return InMemorySessionRepository()
 
 
+def make_role_repo() -> InMemoryRoleRepository:
+    return InMemoryRoleRepository()
+
+
 def make_role_assignment_repo() -> InMemoryRoleAssignmentRepository:
     return InMemoryRoleAssignmentRepository()
 
@@ -256,7 +314,23 @@ def make_service(
     user_repo: IUserRepository,
     session_repo: ISessionRepository,
     role_assignment_repo: IRoleAssignmentRepository | None = None,
+    role_repo: InMemoryRoleRepository | None = None,
 ) -> AuthenticationService:
+    """Build the service; when role repos are supplied the snapshot stack is
+    wired (login/refresh issue permission/tenant snapshots)."""
+    provider = resolver = None
+    if role_assignment_repo is not None and role_repo is not None:
+        from app.infrastructure.identity.permission_provider import (
+            RepositoryEffectivePermissionProvider,
+        )
+        from app.infrastructure.identity.role_resolver import (
+            RepositoryRoleResolver,
+        )
+
+        provider = RepositoryEffectivePermissionProvider(
+            role_assignment_repo, role_repo
+        )
+        resolver = RepositoryRoleResolver(role_assignment_repo, role_repo)
     return AuthenticationService(
         user_repository=user_repo,
         session_repository=session_repo,
@@ -271,6 +345,8 @@ def make_service(
         session_lifetime=SessionLifetimePolicy(),
         current_user=AnonymousIdentity(),
         role_assignment_repository=role_assignment_repo,
+        permission_provider=provider,
+        role_resolver=resolver,
     )
 
 
