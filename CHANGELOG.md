@@ -2,6 +2,20 @@
 
 ---
 
+## [10.63.0] — 2026-08-08
+
+### TECH-004 Stage-7 complete - Teachers Legacy Runtime Retirement
+
+Two-commit release of the certified TECH-004 platform retirement (charter: `verification/TECH-004_PHASE1_AUDIT.md` verdict GO -> implementation -> independent `verification/TECH-004R_CERTIFICATION_REVIEW.md` - 57/57 checks, 0 failures, 3 non-blocking INFO): `feat(tech-004)` `0779311` (implementation only - the last live legacy service runtime retired: teachers router re-pointed in place onto the existing ORM anchors via a file-scoped `_TeacherAnchor` (duplicate gates, `users.school_id` tenant scope - cross-tenant 403, DTO mapping, R-02 delete semantics); Identity keeps owning provisioning (Create -&gt; Activate -&gt; AssignRole 'Teacher' w/ claim tenant; exactly ONE identity principal + ONE legacy anchor + ONE teacher per POST - count-verified, no second Identity principal); `LEGACY_AUTH_DISABLED_HASH` relocated to `app/models/user.py`, `create_admin` re-pointed; 3 files retired with 0 production importers (`teacher_service.py`, `teacher_repository.py`, `tests/factories/user_factory.py`); API contract verbatim (routes/methods/permissions/DTOs/status codes, OpenAPI 85 paths / 114 methods unchanged), tenant isolation verified both directions (403 GET/PUT/DELETE across tenants), duplicate gates 409, R-02 DELETE = business + anchor rows removed while the Identity principal intentionally survives (documented INFO); zero schema/migration/ADR/API changes - alembic single head `a98ef970128f`, no migration; gates re-run: pytest 2,408/0 (2,403 + 5 new anchor-contract tests), ruff app/scripts clean (tests/ 21 pre-existing baseline - INFO), mypy 609 files clean, compileall + configure_mappers OK, runtime smoke PASS, independent live-PG smoke 37/37 on throwaway `edunova_t004r` (alembic head + seed + real API; dropped), certified-vertical regression green (identity + authorization + students/academic-years/classes/attendance/enrollments/subjects reference suites) then this docs commit records the hash in the registers. Certification: 0 failures, 3 INFO (none introduced by TECH-004).
+
+---
+
+## [10.62.1] — 2026-08-07
+
+### Roadmap Reset (governance-only)
+
+BCMP Option-D surface = EXHAUSTED (BCMP-009/010/011/012 CERTIFIED); First Modernization Wave = COMPLETE; TECH-003 Identity Capability Integration = COMPLETE (certified 0 findings / 3 INFO; stage-7 complete: feat(tech-003) 8eec58b, docs(tech-003) 3333aa5). Stale BCMP-013 next-references retired. **Next milestone: TECH-004 — Teachers Legacy Runtime Retirement** (retire the last live legacy runtime — app/api/v1/teachers.py → app/services/teacher_service.py legacy dual-path; modern identity provisioning stays per ID-008). BCMP-013 Scheduling is NOT authorized at this time; a new roadmap / BC discovery decision follows TECH-004 per Constitution §12. No implementation claimed, no ADR-040, zero code/schema/migration/ADR/Constitution changes, zero commits.
+
 ## [10.62.0] — 2026-08-07
 
 ### TECH-003 Stage-7 complete
