@@ -16,6 +16,15 @@ from sqlalchemy.orm import (
 from app.db.session import Base
 
 
+# Legacy credential marker (ID-008 / TECH-004): the Identity platform owns
+# credentials (identity_credentials). The legacy `users` row is retained only
+# as the business FK anchor for the Teacher profile and dev provisioning
+# (create_admin), so its NOT NULL `password_hash` column carries this
+# non-verifiable sentinel instead of a usable hash. Nothing authenticates
+# against the legacy table anymore (legacy auth stack retired by TECH-002).
+LEGACY_AUTH_DISABLED_HASH = "!legacy-auth-disabled"
+
+
 class User(Base):
     __tablename__ = "users"
 

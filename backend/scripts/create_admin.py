@@ -31,8 +31,7 @@ from app.infrastructure.persistence.identity.user_repository import (
     SqlAlchemyUserRepository,
 )
 from app.models.school import School
-from app.models.user import User as LegacyUser
-from app.services.teacher_service import LEGACY_AUTH_DISABLED_HASH
+from app.models.user import LEGACY_AUTH_DISABLED_HASH, User as LegacyUser
 
 ADMIN_EMAIL = "admin@edunova.com"
 ADMIN_PASSWORD = "Admin123!"
