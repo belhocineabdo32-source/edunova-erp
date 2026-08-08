@@ -1,6 +1,18 @@
 # Changelog — EduNova ERP
 
 ---
+
+## [10.62.0] — 2026-08-07
+
+### TECH-003 Stage-7 complete
+
+Two-commit release of the certified TECH-003 Identity Capability Integration: `feat(tech-003)` `8eec58b` (implementation only — PermissionSnapshot/PermissionSnapshotService/ClaimAuthorizationService, ICurrentUser tenant integration, router tenant migration audit, school_repository retirement, 21 new tests, PG smoke tooling, implementation + certification reports; 22 files, +1,489/−58) then this docs commit recording the hash in the registers. Certification state: 0 findings, 3 INFO; pytest 2,403/0; ruff app/scripts clean; mypy app/ 611 files; compileall + configure_mappers OK; alembic single head a98ef970128f (no migration introduced); runtime + live-PG smoke PASS; zero BC redesign, zero ADR/Constitution changes.
+
+## [10.61.0] — 2026-08-07
+
+### TECH-003 — Identity Capability Integration CERTIFIED (0 findings, 3 INFO)
+
+Platform sprint (NOT a BCMP cycle; zero BC redesign, zero ADR/Constitution changes, zero commits until certification). **Permission + Tenant Snapshot in issued tokens (ADR-027 §9.1/§9.2 implemented):** login, refresh and tenant switch now generate a per-(user, active tenant) snapshot — tenant_id (default active tenant, deterministic sole/primary membership), role NAMES (claims), effective permission codes, and a content-addressed snapshot_version — carried in the JWTs (TokenPayload.snapshot_version; additive). Fresh login no longer issues tenant_id=None; response DTOs unchanged (roles stay role ids for parity; LoginResponse/RefreshResponse gain tenant_id + snapshot_version, additive). **Claim/snapshot-backed authorization (unified permission resolution):** new `ClaimAuthorizationService` evaluates every `require_*` policy purely from principal claims — zero Identity membership queries on the request path (ADR-027 §10); the per-request repository resolver is retired from the request path (repo-backed engine retained only for explicit CheckPermission/GetUserPermissions queries). **Router migration / ownership audit:** all 10 business routers source tenant exclusively from `ICurrentUser.tenant_id`; zero client-supplied tenant surfaces; no ownership drift; teacher provisioning untouched. **Legacy retirement (0 importers verified):** `app/repositories/school_repository.py` deleted; `users`/`schools` ORM retained as the ratified Teacher FK anchor + dev provisioning (deletion would be a Teacher-BC redesign — out of scope). **Gates (re-run): pytest 2,403/0 (2,382 + 21: 11 permission-snapshot + 7 authentication-snapshot + 3 authorization-decorator); ruff app/scripts clean; mypy app/ 611 files; compileall + configure_mappers OK; OpenAPI 85 paths; alembic single head — no migration this sprint (34 tables/11 enums untouched); runtime smoke green (openapi/docs 200, unauthed 401, DELETE 405); live-PG smoke (`scripts/t003_pg_smoke.py`, scratch `edunova_t003` rebuilt head + seeded + dropped) — PG SMOKE PASS: fresh login → JWT tenant+roles(names)+permissions+version, /classes 200 from claims, /students 403 from claims, unauthenticated 401; unit fallback preserves legacy behavior when no resolver stack is wired. Reports: `verification/TECH-003_IMPLEMENTATION_REPORT.md` + `verification/TECH-003_CERTIFICATION_REPORT.md`. **Verdict: ✓ TECH-003 COMPLETE** (0 findings, 3 INFO: tests/ ruff baseline untouched; claim roles now NAMES — re-login after upgrade; refresh falls back to default tenant when a carried membership is revoked).
 ## [10.60.0] — 2026-08-07
 
 ### Changed
