@@ -2,6 +2,13 @@
 
 ---
 
+## [10.64.0] — 2026-08-08
+
+### TECH-005 Stage-7 complete — Legacy Orphan Retirement Sweep
+
+Two-commit release of the certified TECH-005 dead-code retirement sprint (charter: `verification/TECH-005_PHASE1_AUDIT.md` GO on 6 orphan candidates -> `verification/TECH-005_IMPLEMENTATION_REPORT.md` -> independent `verification/TECH-005R_CERTIFICATION_REVIEW.md` — 24/24 checks, 0 FAIL, 7 non-blocking INFO). `feat(tech-005)` **7c15095** (implementation-only): **6 artifacts retired** with 0 production/test/fixture/script importers (repo-wide re-grep at implementation and certification): `app/services/attendance_service.py`, `base_service.py`, `group_service.py`, `level_service.py`, `program_service.py` + `app/repositories/attendance_repository.py` (-539 LOC total). Frozen compatibility readers (`base/enrollment/group/level/program/student/subject_repository.py`) retained byte-for-byte — outside this scope; each imports `base_repository` only, so no edge into retired modules. Untouched: schemas & migrations (single alembic head `a98ef970128f`, current==head, 14 migrations unchanged), API surface measured live **85 paths / 114 methods**, Identity, tenant isolation, certified BCs, frozen readers. **Certification (independently re-executed): pytest full 2,408/0; certified verticals 576/0; ruff app/scripts clean (tests/ 21 pre-existing baseline); mypy 603 files; compileall + configure_mappers; OpenAPI live 85/114; alembic head/current == `a98ef970128f`; runtime smoke green.** Stage-7 records hash in all three registers; working tree clean (graphify-out/ untracked only). Next: **post-TECH-005 roadmap / next-cycle decision** — fresh decision process required (Constitution §12); **BCMP-013 Scheduling remains NOT AUTHORIZED** and must not start.
+
+---
 ## [10.63.0] — 2026-08-08
 
 ### TECH-004 Stage-7 complete - Teachers Legacy Runtime Retirement
