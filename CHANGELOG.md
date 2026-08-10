@@ -2,6 +2,13 @@
 
 ---
 
+## [10.65.0] — 2026-08-10
+
+### Release Hardening Stage-7 complete — Deployment Closure
+
+Two-commit release of the certified deployment-closure sprint (charter: `verification/RELEASE_HARDENING_PHASE1_AUDIT.md` -> `verification/RELEASE_HARDENING_PHASE2_IMPLEMENTATION.md` -> independent `verification/RELEASE_HARDENING_CERTIFICATION_REVIEW.md` — **18/18 PASS, 0 FAIL, 3 non-blocking INFO**). `feat(release)` **95c1a63** (implementation-only): **RBAC seed convergence/pruning** — `backend/scripts/seed_identity_roles.py` made convergent (`main(db)` + per-baseline-role `_reconcile_permissions`, composite PK already live → no migration; canonical matrix = super_admin 27 / School Admin 55 / Teacher 8 = **90 codes**, `teachers.delete` preserved, obsolete `students.delete` x2 + `subjects.delete` x1 pruned on re-run; re-runs byte-identical on throwaway PG); **deployment runbook** `docs/operations/DEPLOYMENT_RUNBOOK.md` (real sequence, no invented infra); **environment documentation** `docs/operations/ENVIRONMENT.md` + `backend/.env.example` (safe placeholders only); **CI full-suite gate** - `.github/workflows/ci.yml` runs the authoritative `pytest tests/ -q --tb=short` on a PostgreSQL 17 service with throwaway env (DATABASE_URL/TEST_DATABASE_URL/SECRET_KEY), **no continue-on-error**; pre-existing lint/ format gate redness baselined in `backend/lint-baseline.md` (out of scope, not remediated); `graphify-out/` added to `.gitignore`. Gates re-run on the committed tree: pytest full **2,416/0** (2,408 + 8 new seed-convergence tests), ruff app/scripts clean, mypy **603 files**, compileall + configure_mappers OK, OpenAPI **85 paths / 114 methods** measured live, alembic single head `a98ef970128f` current==head - **zero migrations**, runtime smoke green (`/health` 200, `/students` unauth 401). Zero architecture/ authorization/tenant-schema change; dev DB untouched (93 rows). Next: **POST-RELEASE ROADMAP DECISION** (Constitution section-12 - fresh Decision Matrix + ADR + ARB approval; **BCMP-013 Scheduling NOT authorized and must not start; Finance v1.1 NOT auto-started**).
+
+---
 ## [10.64.0] — 2026-08-08
 
 ### TECH-005 Stage-7 complete — Legacy Orphan Retirement Sweep
