@@ -1,17 +1,34 @@
-﻿"""Seed baseline Identity roles (ID-008 Phase 4).
+"""Seed baseline Identity roles (ID-008 Phase 4).
 
 Replaces the legacy RBAC seeds (seed_roles / seed_permissions /
 seed_role_permissions): roles and permissions now live in the Identity
-platform (identity_roles, identity_role_permissions). Idempotent — safe to
-re-run.
+platform (identity_roles, identity_role_permissions).
+
+CONVERGENT — the seed is the canonical source of truth for the baseline
+roles' permission sets (RELEASE HARDENING PHASE 2):
+
+- permissions missing from the canonical matrix are ADDED;
+- permissions present on a baseline role but absent from its canonical
+  matrix are PRUNED (obsolete rows such as the legacy students.delete /
+  subjects.delete assignments are removed);
+- roles NOT in BASELINE_ROLES (and their permissions) are never touched;
+- the DB unique strategy is the composite primary key
+  (role_id, permission_code) — the seed never needs to deduplicate
+  (see migration b7e5c2a94d31);
+- idempotent: re-running against canonical state changes nothing.
 
 Baseline:
-- super_admin — system role, full platform access
-- School Admin — full business module access
-- Teacher — student + attendance access (required by teacher provisioning)
+- super_admin — system role, full platform access (27 canonical codes;
+  informational rows only — BR-AUTHZ-07 bypass)
+- School Admin — full business module access (55 canonical codes)
+- Teacher — student + attendance access (8 canonical codes)
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.domains.identity.entities.role import Role
@@ -158,8 +175,39 @@ BASELINE_ROLES = [
 ]
 
 
-def main() -> None:
-    db = SessionLocal()
+def _canonical_codes(spec: dict[str, Any]) -> list[PermissionCode]:
+    """Build the canonical permission list for one baseline role spec."""
+    return [PermissionCode(value=code) for code in spec["permissions"]]
+
+
+def _reconcile_permissions(
+    role: Role, spec: dict[str, Any], codes: Sequence[PermissionCode]
+) -> None:
+    """Converge ``role`` to its canonical permission set.
+
+    Only the role's permission rows are reconciled — the role's own
+    attributes (name, scope, description, is_system, assignments) are
+    never touched. Pruning is limited to codes absent from the canonical
+    matrix, so legitimate permissions (e.g. teachers.delete) are preserved.
+    """
+    for code in list(role.permissions):
+        if code not in codes:
+            role.remove_permission(code)
+            print(f"  ✂ Pruned obsolete permission '{code}' from '{spec['name']}'")
+    for code in codes:
+        if not role.has_permission(code):
+            role.add_permission(code)
+            print(f"  ➕ Added missing permission '{code}' to '{spec['name']}'")
+
+
+def main(db: Session | None = None) -> None:
+    """Seed the canonical Identity RBAC baseline (convergent).
+
+    ``db`` is injectable for tests; defaults to the application
+    SessionLocal when run as a CLI operator step.
+    """
+    owns_session = db is None
+    db = db or SessionLocal()
     try:
         repo = SqlAlchemyRoleRepository(db)
 
@@ -178,18 +226,15 @@ def main() -> None:
                 db.flush()
                 print(f"✅ Created role '{spec['name']}'")
 
-            for code in spec["permissions"]:
-                permission = PermissionCode(value=code)
-                if not role.has_permission(permission):
-                    role.add_permission(permission)
-
+            _reconcile_permissions(role, spec, _canonical_codes(spec))
             repo.update(role)
             print(f"✓ Role '{spec['name']}' ready")
 
         db.commit()
         print("Done.")
     finally:
-        db.close()
+        if owns_session:
+            db.close()
 
 
 if __name__ == "__main__":

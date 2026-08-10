@@ -13,6 +13,32 @@ jobs:
       run:
         working-directory: backend
 
+    # Required by app.core.config.Settings (DATABASE_URL / TEST_DATABASE_URL /
+    # SECRET_KEY) at import time. Values are throwaway CI placeholders — the
+    # PostgreSQL service container below is created and destroyed per run.
+    # RELEASE HARDENING PHASE 2 (P5): the authoritative test gate runs the
+    # FULL suite (tests/) against this service database — no
+    # continue-on-error.
+    env:
+      DATABASE_URL: postgresql+psycopg://edunova:edunova-ci@localhost:5432/edunova
+      TEST_DATABASE_URL: postgresql+psycopg://edunova:edunova-ci@localhost:5432/edunova_test
+      SECRET_KEY: ci-only-placeholder-secret-key-not-used-in-production
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: edunova
+          POSTGRES_PASSWORD: edunova-ci
+          POSTGRES_DB: edunova
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U edunova -d edunova"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +54,13 @@ jobs:
           pip install -r requirements.txt
           pip install ruff mypy pytest pytest-cov
 
+      # The test session connects to TEST_DATABASE_URL; the database itself
+      # must exist before pytest starts (the root conftest only creates
+      # tables). psycopg is already installed by requirements.txt.
+      - name: Create test database
+        run: |
+          python -c "import psycopg; c = psycopg.connect('postgresql://edunova:edunova-ci@localhost:5432/edunova', autocommit=True); c.execute('CREATE DATABASE edunova_test'); c.close()"
+
       - name: Formatting check
         run: ruff format app/ --check
 
@@ -37,12 +70,12 @@ jobs:
       - name: Type checking
         run: mypy app/
 
-      - name: Unit tests
-        run: pytest tests/domains/ tests/application/ -q --tb=short
-
-      - name: Integration tests
-        run: pytest tests/integration/ -q --tb=short
-        continue-on-error: true  # DB connection required
+      # Authoritative gate (RELEASE HARDENING PHASE 2 P5): the canonical
+      # branch must not report success while the full test suite fails.
+      # Covers domains, application, api, infrastructure, services,
+      # repositories and database-backed fixtures — no continue-on-error.
+      - name: Full test suite
+        run: pytest tests/ -q --tb=short
 
       - name: Architecture validation
         run: |

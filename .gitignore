@@ -28,9 +28,14 @@ env/
 # Environment
 .env
 .env.*
+# but keep the safe template trackable (RELEASE HARDENING PHASE 2 P4)
+!.env.example
 
 # Database
 *.sqlite3
+
+# Knowledge graph build output (RELEASE HARDENING PHASE 2 P6 — graphify)
+graphify-out/
 
 # OS
 .DS_Store
