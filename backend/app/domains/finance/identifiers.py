@@ -30,3 +30,11 @@ class PaymentId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "PaymentId")
         super().__init__(value)
+
+
+class RefundId(Identifier[str]):
+    """Strongly typed refund identifier (ADR-040 §7)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "RefundId")
+        super().__init__(value)

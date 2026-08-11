@@ -3,21 +3,27 @@ from __future__ import annotations
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
+    CreateRefundCommand,
     RecordPaymentCommand,
 )
 from app.application.finance.dtos import (
     ContractDTO,
+    CreateRefundResult,
     InvoiceDTO,
     PaymentDTO,
+    RefundDTO,
 )
 from app.application.finance.queries import (
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
+    GetRefundByIdQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
     ListPaymentsByInvoiceQuery,
+    ListRefundsByContractQuery,
+    ListRefundsByInvoiceQuery,
 )
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
@@ -26,6 +32,7 @@ from app.application.unit_of_work import UnitOfWork
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.payment import Payment
+from app.domains.finance.entities.refund import Refund
 from app.domains.finance.exceptions import (
     InvalidFinanceResultError,
     InvalidFinanceStateError,
@@ -33,11 +40,13 @@ from app.domains.finance.exceptions import (
 from app.domains.finance.identifiers import (
     FinancialContractId,
     InvoiceId,
+    RefundId,
 )
 from app.domains.finance.repositories import (
     FinancialContractRepository,
     InvoiceRepository,
     PaymentRepository,
+    RefundRepository,
 )
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.domains.shared.result import Failure, Result
@@ -71,6 +80,22 @@ def _payment_dto(payment: Payment) -> PaymentDTO:
         method=payment.method,
         reference=payment.reference,
         paid_at=payment.paid_at,
+    )
+
+
+def _refund_dto(refund: Refund) -> RefundDTO:
+    return RefundDTO(
+        id=str(refund.id),
+        tenant_id=refund.tenant_id,
+        contract_id=refund.contract_id,
+        invoice_id=refund.invoice_id,
+        payment_id=refund.payment_id,
+        amount=refund.amount,
+        reason=refund.reason,
+        status=refund.status,
+        return_method=refund.return_method,
+        external_reference=refund.external_reference,
+        created_at=refund.created_at,
     )
 
 
@@ -242,21 +267,26 @@ class CancelContractHandler(
 ):
     """Ratified command (ADR-035 §5) — ACTIVE -> CANCELLED (TERMINAL).
 
-    Delete guard (ADR-035 §9): a contract with recorded payments on any
-    of its invoices cannot be cancelled (raw COUNT probe ->
-    ConflictError -> 409)."""
+    Delete guard, ADR-040 §10 (BCMP-014 amendment): a contract with
+    recorded payments can be cancelled ONLY when ratified refund
+    records cover all payments on each invoice (per-invoice:
+    SUM(refunds) >= SUM(payments) — RT-1/RT-6). The certified 409
+    behavior is conditionalized, never removed: uncovered paid
+    invoices still yield CONFLICT 409 exactly as before."""
 
     def __init__(
         self,
         contracts: FinancialContractRepository,
         invoices: InvoiceRepository,
         payments: PaymentRepository,
+        refunds: RefundRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
     ) -> None:
         self._contracts = contracts
         self._invoices = invoices
         self._payments = payments
+        self._refunds = refunds
         self._uow = uow
         self._event_publisher = event_publisher
 
@@ -277,14 +307,22 @@ class CancelContractHandler(
             payments = self._payments.list_by_invoice(
                 command.tenant_id, str(invoice.id)
             )
-            if payments:
+            if not payments:
+                continue
+            refunds = self._refunds.list_by_invoice(
+                command.tenant_id, str(invoice.id)
+            )
+            paid_total = sum(p.amount for p in payments)
+            refunded_total = sum(r.amount for r in refunds)
+            if refunded_total < paid_total:
                 return Result.failure(
                     Failure(
                         code="CONFLICT",
                         message=(
                             f"Contract {command.contract_id} has "
-                            f"recorded payments on invoice {invoice.id} "
-                            "and cannot be cancelled"
+                            f"uncovered recorded payments on invoice "
+                            f"{invoice.id} (paid {paid_total}, refunded "
+                            f"{refunded_total}) and cannot be cancelled"
                         ),
                     )
                 )
@@ -574,3 +612,190 @@ class ListPaymentsByInvoiceHandler(
             query.tenant_id, query.invoice_id
         )
         return Result.success([_payment_dto(p) for p in payments])
+
+
+class CreateRefundHandler(
+    CommandHandler[CreateRefundCommand, Result[CreateRefundResult, Failure]]
+):
+    """Ratified command (ADR-040 §11) — records the refund fact.
+
+    Enforces (in order):
+    - A-7 idempotency-key replay -> returns the existing record
+      (replayed=True; no new event, no new row);
+    - tenant parity 404 for the referenced invoice and its contract;
+    - ADR-040 §10 scope: refunds only on ACTIVE contracts (post-cancel
+      refunds NOT SUPPORTED -> CONFLICT 409, lifecycle convention);
+    - RT-1 refundable = SUM(payments) - SUM(prior refunds) per invoice;
+      zero-payment invoice -> refundable 0 -> NOT SUPPORTED (VALIDATION
+      400, ADR-040 §9); amount > refundable -> VALIDATION 400 (A-2,
+      legacy ``PaymentAmountException`` parity);
+    - domain guards: amount > 0 (A-1), reason required (RT-3/A-9).
+
+    Load -> Execute -> Save -> Dispatch (certified pattern): the refund
+    is inserted and RefundRecorded is published post-commit."""
+
+    def __init__(
+        self,
+        contracts: FinancialContractRepository,
+        invoices: InvoiceRepository,
+        payments: PaymentRepository,
+        refunds: RefundRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+    ) -> None:
+        self._contracts = contracts
+        self._invoices = invoices
+        self._payments = payments
+        self._refunds = refunds
+        self._uow = uow
+        self._event_publisher = event_publisher
+
+    def handle(
+        self, command: CreateRefundCommand
+    ) -> Result[CreateRefundResult, Failure]:
+        existing = self._refunds.find_by_idempotency_key(
+            command.tenant_id, command.idempotency_key
+        )
+        if existing is not None:
+            return Result.success(
+                CreateRefundResult(dto=_refund_dto(existing), replayed=True)
+            )
+        invoice = self._invoices.get_by_id(
+            InvoiceId(command.invoice_id)
+        )
+        if invoice is None or invoice.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("Invoice", command.invoice_id)
+            )
+        contract = self._contracts.get_by_id(
+            FinancialContractId(invoice.contract_id)
+        )
+        if contract is None or contract.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found(
+                    "FinancialContract", invoice.contract_id
+                )
+            )
+        if contract.status.value != "ACTIVE":
+            # ADR-040 §10 — refunds are the money-out side of the
+            # cancellation path: only ACTIVE contracts admit refunds;
+            # post-cancel refund creation is NOT SUPPORTED in v1.1
+            # (lifecycle violation -> 409, certified convention).
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Refunds are only supported for ACTIVE contracts "
+                        f"(contract {contract.id} is {contract.status.value})"
+                    ),
+                )
+            )
+        payments = self._payments.list_by_invoice(
+            command.tenant_id, str(invoice.id)
+        )
+        prior_refunds = self._refunds.list_by_invoice(
+            command.tenant_id, str(invoice.id)
+        )
+        paid_total = sum(p.amount for p in payments)
+        refunded_total = sum(r.amount for r in prior_refunds)
+        refundable = paid_total - refunded_total
+        if refundable <= 0:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Invoice {invoice.id} has no refundable balance "
+                        f"(paid {paid_total}, already refunded "
+                        f"{refunded_total})"
+                    ),
+                )
+            )
+        if command.amount > refundable:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Refund amount {command.amount} exceeds the "
+                        f"refundable amount {refundable}"
+                    ),
+                )
+            )
+        try:
+            refund = Refund.create(
+                tenant_id=command.tenant_id,
+                contract_id=str(contract.id),
+                invoice_id=str(invoice.id),
+                amount=command.amount,
+                reason=command.reason,
+                idempotency_key=command.idempotency_key,
+                return_method=command.return_method,
+                external_reference=command.external_reference,
+            )
+        except InvalidFinanceResultError as e:
+            return Result.failure(_handle_domain_error(e))
+        self._refunds.add(refund)
+        self._uow.commit()
+        self._event_publisher.publish_many(refund.pull_events())
+        return Result.success(
+            CreateRefundResult(dto=_refund_dto(refund), replayed=False)
+        )
+
+
+class GetRefundByIdHandler(
+    QueryHandler[GetRefundByIdQuery, Result[RefundDTO, Failure]]
+):
+    """Ratified query (ADR-040 §13) — GET /finance/refunds/{id}.
+
+    Tenant parity: cross-tenant -> 404 (handler; the API layer probes
+    ownership first -> 403, ID-008A)."""
+
+    def __init__(self, refunds: RefundRepository) -> None:
+        self._refunds = refunds
+
+    def handle(
+        self, query: GetRefundByIdQuery
+    ) -> Result[RefundDTO, Failure]:
+        refund = self._refunds.get_by_id(RefundId(query.refund_id))
+        if refund is None or refund.tenant_id != query.tenant_id:
+            return Result.failure(_not_found("Refund", query.refund_id))
+        return Result.success(_refund_dto(refund))
+
+
+class ListRefundsByInvoiceHandler(
+    QueryHandler[
+        ListRefundsByInvoiceQuery, Result[list[RefundDTO], Failure]
+    ]
+):
+    """Ratified query (ADR-040 §13) —
+    GET /finance/invoices/{id}/refunds."""
+
+    def __init__(self, refunds: RefundRepository) -> None:
+        self._refunds = refunds
+
+    def handle(
+        self, query: ListRefundsByInvoiceQuery
+    ) -> Result[list[RefundDTO], Failure]:
+        refunds = self._refunds.list_by_invoice(
+            query.tenant_id, query.invoice_id
+        )
+        return Result.success([_refund_dto(r) for r in refunds])
+
+
+class ListRefundsByContractHandler(
+    QueryHandler[
+        ListRefundsByContractQuery, Result[list[RefundDTO], Failure]
+    ]
+):
+    """Ratified query (ADR-040 §13) —
+    GET /finance/contracts/{id}/refunds."""
+
+    def __init__(self, refunds: RefundRepository) -> None:
+        self._refunds = refunds
+
+    def handle(
+        self, query: ListRefundsByContractQuery
+    ) -> Result[list[RefundDTO], Failure]:
+        refunds = self._refunds.list_by_contract(
+            query.tenant_id, query.contract_id
+        )
+        return Result.success([_refund_dto(r) for r in refunds])

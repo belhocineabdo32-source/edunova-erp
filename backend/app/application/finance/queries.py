@@ -67,3 +67,32 @@ class ListPaymentsByInvoiceQuery(Query):
 
     tenant_id: str
     invoice_id: str
+
+
+@dataclass(frozen=True)
+class GetRefundByIdQuery(Query):
+    """Ratified query (ADR-040 §13) — GET /finance/refunds/{id}.
+
+    Tenant ownership probe happens at the API layer (403) and in the
+    handler (404 parity)."""
+
+    tenant_id: str
+    refund_id: str
+
+
+@dataclass(frozen=True)
+class ListRefundsByInvoiceQuery(Query):
+    """Ratified query (ADR-040 §13) —
+    GET /finance/invoices/{id}/refunds."""
+
+    tenant_id: str
+    invoice_id: str
+
+
+@dataclass(frozen=True)
+class ListRefundsByContractQuery(Query):
+    """Ratified query (ADR-040 §13) —
+    GET /finance/contracts/{id}/refunds."""
+
+    tenant_id: str
+    contract_id: str

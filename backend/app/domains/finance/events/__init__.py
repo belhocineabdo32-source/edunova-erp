@@ -6,6 +6,7 @@ from app.domains.finance.events.contract_created import ContractCreated
 from app.domains.finance.events.invoice_issued import InvoiceIssued
 from app.domains.finance.events.invoice_settled import InvoiceSettled
 from app.domains.finance.events.payment_recorded import PaymentRecorded
+from app.domains.finance.events.refund_recorded import RefundRecorded
 
 __all__ = [
     "ContractActivated",
@@ -14,4 +15,5 @@ __all__ = [
     "InvoiceIssued",
     "InvoiceSettled",
     "PaymentRecorded",
+    "RefundRecorded",
 ]

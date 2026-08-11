@@ -9,5 +9,11 @@ from app.domains.finance.repositories.invoice_repository import (
 from app.domains.finance.repositories.payment_repository import (
     PaymentRepository,
 )
+from app.domains.finance.repositories.refund_repository import RefundRepository
 
-__all__ = ["FinancialContractRepository", "InvoiceRepository", "PaymentRepository"]
+__all__ = [
+    "FinancialContractRepository",
+    "InvoiceRepository",
+    "PaymentRepository",
+    "RefundRepository",
+]

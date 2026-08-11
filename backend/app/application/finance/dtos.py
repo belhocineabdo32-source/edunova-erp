@@ -58,3 +58,30 @@ class PaymentDTO:
     method: PaymentMethod
     reference: str | None = None
     paid_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class RefundDTO:
+    """Ratified read model (ADR-040 §13 — no version exposed at the API
+    boundary, ADR-028 P4; tenant_id carried, ADR-027)."""
+
+    id: str
+    tenant_id: str
+    contract_id: str
+    invoice_id: str
+    amount: Decimal
+    reason: str
+    status: str
+    payment_id: str | None = None
+    return_method: str | None = None
+    external_reference: str | None = None
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class CreateRefundResult:
+    """CreateRefund outcome — carries the ``replayed`` flag so the API
+    can answer 200 (idempotency-key replay, ADR-040 §13) vs 201."""
+
+    dto: RefundDTO
+    replayed: bool

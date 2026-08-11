@@ -4,11 +4,15 @@ Covers: the ratified command surface (CreateContract / CancelContract /
 RecordPayment), the enrollment reference validator (ADR-035 §6 — same-
 tenant parity 404), the one-contract-per-enrollment invariant (409 —
 legacy ContractAlreadyExistsException parity), the delete guard on
-cancel (recorded payments -> 409), the payment-balance invariant
-(overpayment -> 400 — legacy PaymentAmountException parity), post-commit
-event publication (ContractCreated/InvoiceIssued/PaymentRecorded/
-InvoiceSettled/ContractCancelled), tenant parity guards (cross-tenant
-reads/writes -> 404), and the ratified queries.
+cancel (recorded payments -> 409; BCMP-014/ADR-040 §10 amendment — the
+guard is conditionalized: refund records covering all payments allow
+cancel, and the CancelContractHandler now receives the refunds
+repository), the payment-balance invariant (overpayment -> 400 —
+legacy PaymentAmountException parity), post-commit event publication
+(ContractCreated/InvoiceIssued/PaymentRecorded/InvoiceSettled/
+ContractCancelled), tenant parity guards (cross-tenant reads/writes ->
+404), and the ratified queries. The BCMP-014 refund surface lives in
+test_refund_application.py.
 """
 
 from __future__ import annotations
@@ -48,15 +52,18 @@ from app.application.finance.queries import (
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.payment import Payment
+from app.domains.finance.entities.refund import Refund
 from app.domains.finance.identifiers import (
     FinancialContractId,
     InvoiceId,
     PaymentId,
+    RefundId,
 )
 from app.domains.finance.repositories import (
     FinancialContractRepository,
     InvoiceRepository,
     PaymentRepository,
+    RefundRepository,
 )
 
 TENANT_A = "school-a"
@@ -157,6 +164,49 @@ class _FakePaymentRepo(PaymentRepository):
         self._scope = tenant_id or ""
 
 
+class _FakeRefundRepo(RefundRepository):
+    def __init__(self) -> None:
+        self._rows: dict[str, Refund] = {}
+
+    def get_by_id(self, id: RefundId):
+        row = self._rows.get(str(id))
+        if row is not None and row.tenant_id != self._scope:
+            return None
+        return row
+
+    def exists_by_id(self, id: RefundId) -> bool:
+        return self.get_by_id(id) is not None
+
+    def list_by_invoice(self, tenant_id: str, invoice_id: str):
+        return [
+            r
+            for r in self._rows.values()
+            if r.tenant_id == tenant_id and r.invoice_id == invoice_id
+        ]
+
+    def list_by_contract(self, tenant_id: str, contract_id: str):
+        return [
+            r
+            for r in self._rows.values()
+            if r.tenant_id == tenant_id and r.contract_id == contract_id
+        ]
+
+    def find_by_idempotency_key(self, tenant_id: str, idempotency_key: str):
+        for r in self._rows.values():
+            if (
+                r.tenant_id == tenant_id
+                and r.idempotency_key == idempotency_key
+            ):
+                return r
+        return None
+
+    def add(self, refund: Refund) -> None:
+        self._rows[str(refund.id)] = refund
+
+    def set_scope(self, tenant_id: str | None) -> None:
+        self._scope = tenant_id or ""
+
+
 class _FakeUoW:
     committed = False
 
@@ -197,6 +247,7 @@ def _handler_context(repos: dict):
         "contracts": repos["contracts"],
         "invoices": repos["invoices"],
         "payments": repos["payments"],
+        "refunds": repos["refunds"],
         "uow": repos["uow"],
         "publisher": repos["publisher"],
         "validator": _FinanceReferenceValidator(repos["enrollments"]),
@@ -211,14 +262,17 @@ def _make_ctx(enrollments: dict[str, _FakeEnrollment] | None = None) -> dict:
     contracts = _FakeContractRepo()
     invoices = _FakeInvoiceRepo()
     payments = _FakePaymentRepo()
+    refunds = _FakeRefundRepo()
     contracts.set_scope(TENANT_A)
     invoices.set_scope(TENANT_A)
     payments.set_scope(TENANT_A)
+    refunds.set_scope(TENANT_A)
     return _handler_context(
         {
             "contracts": contracts,
             "invoices": invoices,
             "payments": payments,
+            "refunds": refunds,
             "uow": _FakeUoW(),
             "publisher": _FakePublisher(),
             "enrollments": _FakeEnrollmentRepo(enrollments),
@@ -440,7 +494,7 @@ class TestCancelContract:
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
-            ctx["uow"], ctx["publisher"],
+            ctx["refunds"], ctx["uow"], ctx["publisher"],
         ).handle(
             CancelContractCommand(
                 tenant_id=TENANT_A, contract_id=str(contract.id)
@@ -471,7 +525,7 @@ class TestCancelContract:
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
-            ctx["uow"], ctx["publisher"],
+            ctx["refunds"], ctx["uow"], ctx["publisher"],
         ).handle(
             CancelContractCommand(
                 tenant_id=TENANT_A, contract_id=str(contract.id)
@@ -486,7 +540,7 @@ class TestCancelContract:
     def test_cancel_missing_contract_404(self, ctx) -> None:
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
-            ctx["uow"], ctx["publisher"],
+            ctx["refunds"], ctx["uow"], ctx["publisher"],
         ).handle(
             CancelContractCommand(tenant_id=TENANT_A, contract_id="missing")
         )
@@ -502,7 +556,7 @@ class TestCancelContract:
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         handler = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
-            ctx["uow"], ctx["publisher"],
+            ctx["refunds"], ctx["uow"], ctx["publisher"],
         )
         first = handler.handle(
             CancelContractCommand(

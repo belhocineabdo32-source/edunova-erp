@@ -138,3 +138,53 @@ class Payment(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     invoice = relationship("Invoice", back_populates="payments")
+
+
+class Refund(Base):
+    """BCMP-014 (ADR-040 §15) — refunds ORM anchor for the shared
+    sqlite/test schema (create_all parity with the alembic PG migration
+    b14c2d3e4f5a). Additive: the 3 certified legacy models above are
+    untouched. No school_id column — refunds is a new table without a
+    legacy counterpart (ADR-040 §7)."""
+
+    __tablename__ = "refunds"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_refund_idempotency_per_tenant",
+        ),
+    )
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True
+    )
+    contract_id: Mapped[str] = mapped_column(
+        ForeignKey("financial_contracts.id"), nullable=False
+    )
+    invoice_id: Mapped[str] = mapped_column(
+        ForeignKey("invoices.id"), nullable=False
+    )
+    payment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("payments.id"), nullable=True
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="RECORDED", nullable=False
+    )
+    return_method: Mapped[str | None] = mapped_column(
+        String(20), nullable=True
+    )
+    external_reference: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(
+        String(64), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(UTC), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

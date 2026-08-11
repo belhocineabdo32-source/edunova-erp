@@ -5,15 +5,17 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# BCMP-008 Finance schemas (ADR-035 §4/§5).
+# BCMP-008 Finance schemas (ADR-035 §4/§5) + BCMP-014 refunds (ADR-040 §13).
 #
 # * ``tenant_id`` is written by the server from the ambient ICurrentUser
 #   (ADR-027) — never accepted from the client.
 # * The ``version`` ConcurrencyToken is never exposed at the API boundary
 #   (ADR-028 P4; attendance/admission/assessment precedent).
 # * Ratified shapes only: no billing accounts, no cash sessions, no
-#   ledger, no refunds, no payment requests, no credit transfers
-#   (ADR-035 §3/§11 — rejected vocabulary, zero production evidence).
+#   ledger, no payment requests, no credit transfers (ADR-035 §3/§11 —
+#   rejected vocabulary, zero production evidence); REFUNDS are ratified
+#   by ADR-040/BCMP-014 as the money-out AR fact (refund create/
+#   response below — recording only, RT-4).
 # * Amounts are Numeric(12,2) parity (legacy production types).
 
 
@@ -57,6 +59,42 @@ class PaymentResponse(BaseModel):
     method: str
     reference: str | None = None
     paid_at: datetime | None = None
+
+
+class RefundCreate(BaseModel):
+    """BCMP-014 ratified create payload (ADR-040 §13) — records the
+    refund fact. ``invoice_id`` anchors the refund; the contract is
+    derived from the invoice (single anchor, no drift). ``reason`` is
+    required free text (RT-3 — audit-integrity under A-9; no taxonomy,
+    no enum). ``idempotency_key`` is the A-7 dedup surface (replay
+    returns the existing record — 200). ``return_method`` /
+    ``external_reference`` are RT-4 data-only recordings — EduNova
+    never executes money movement. No client ``tenant_id`` (ADR-027)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_id: str
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    reason: str = Field(max_length=500)
+    idempotency_key: str = Field(max_length=64)
+    return_method: str | None = Field(default=None, max_length=20)
+    external_reference: str | None = Field(default=None, max_length=100)
+
+
+class RefundResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    contract_id: str
+    invoice_id: str
+    payment_id: str | None = None
+    amount: Decimal
+    reason: str
+    status: str
+    return_method: str | None = None
+    external_reference: str | None = None
+    created_at: datetime | None = None
 
 
 class InvoiceResponse(BaseModel):

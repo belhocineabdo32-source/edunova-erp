@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.payment import Payment
+from app.domains.finance.entities.refund import Refund
 from app.domains.finance.identifiers import (
     FinancialContractId,
     InvoiceId,
     PaymentId,
+    RefundId,
 )
 from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
@@ -116,4 +118,48 @@ def payment_to_row(payment: Payment, *, tenant_id: str) -> dict:
         "paid_at": payment.paid_at or datetime.now(UTC),
         "tenant_id": tenant_id,
         "version": payment.version,
+    }
+
+
+def row_to_refund(row) -> Refund:
+    """Zero-translation mapper (ADR-040 §15) — the ratified columns map
+    1:1; ``status`` is the RECORDED token verbatim; amounts Numeric(12,2)
+    parity. Restores version/base-version (certified mapper precedent).
+    There is no legacy ``school_id`` to mirror (new table)."""
+    refund = Refund(
+        id=RefundId(row["id"]),
+        tenant_id=row["tenant_id"],
+        contract_id=row["contract_id"],
+        invoice_id=row["invoice_id"],
+        payment_id=row["payment_id"],
+        amount=row["amount"],
+        reason=row["reason"],
+        status=row["status"],
+        return_method=row["return_method"],
+        external_reference=row["external_reference"],
+        idempotency_key=row["idempotency_key"],
+        created_at=row["created_at"],
+    )
+    refund._version = row["version"]
+    refund._base_version = row["version"]
+    return refund
+
+
+def refund_to_row(refund: Refund, *, tenant_id: str) -> dict:
+    """Aggregate -> storage row (ADR-040 §15). No school_id mirror:
+    refunds is a new table without a legacy counterpart (ADR-040 §7)."""
+    return {
+        "id": str(refund.id),
+        "tenant_id": tenant_id,
+        "contract_id": refund.contract_id,
+        "invoice_id": refund.invoice_id,
+        "payment_id": refund.payment_id,
+        "amount": refund.amount,
+        "reason": refund.reason,
+        "status": refund.status,
+        "return_method": refund.return_method,
+        "external_reference": refund.external_reference,
+        "idempotency_key": refund.idempotency_key,
+        "created_at": refund.created_at or datetime.now(UTC),
+        "version": refund.version,
     }

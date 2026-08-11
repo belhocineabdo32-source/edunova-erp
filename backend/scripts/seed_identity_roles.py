@@ -78,6 +78,10 @@ BASELINE_ROLES = [
             "finance.invoice_create",
             "finance.payment_view",
             "finance.payment_record",
+            # BCMP-014 (Finance v1.1 refunds — ADR-040 §14; super_admin
+            # bypasses every policy — BR-AUTHZ-07 — informational)
+            "finance.refund_view",
+            "finance.refund_create",
             # BCMP-009 (Subjects BC — ADR-036; super_admin bypasses every
             # policy — BR-AUTHZ-07 — these are informational; NO delete
             # code — ADR-036 R-1: deactivation replaces delete)
@@ -150,6 +154,9 @@ BASELINE_ROLES = [
             "finance.invoice_create",
             "finance.payment_view",
             "finance.payment_record",
+            # BCMP-014 (Finance v1.1 refunds — ADR-040 §14)
+            "finance.refund_view",
+            "finance.refund_create",
             # BCMP-001 (Teaching BC — lessons API)
             "teaching.view",
             "teaching.create",

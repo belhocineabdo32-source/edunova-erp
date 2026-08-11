@@ -16,12 +16,23 @@ additive columns, zero data rewrite). Adds 10 ratified endpoints:
   GET  /finance/contracts/{id}/invoices          (finance.invoice_view)
   POST /finance/invoices/{id}/payments           (finance.payment_record)
   GET  /finance/invoices/{id}/payments           (finance.payment_view)
+  POST /finance/refunds                          (finance.refund_create)
+  GET  /finance/refunds/{id}                     (finance.refund_view + ownership probe)
+  GET  /finance/invoices/{id}/refunds            (finance.refund_view + ownership probe)
+  GET  /finance/contracts/{id}/refunds           (finance.refund_view + ownership probe)
+
+BCMP-014 refund surface (ADR-040 §13): POST /finance/refunds records
+the money-out fact (idempotency-key replay -> 200 same record); NO
+DELETE refund route and no update surface — refunds are immutable
+facts; invoice status stays UNCHANGED (RT-5); recording-only (RT-4 —
+no money execution).
 
 Patterns (BCMP-005/006/007 precedent):
   * every endpoint permission-gated (``finance.contract_view/create/
     cancel`` + ``finance.invoice_view/create`` + ``finance.payment_view/
-    record`` — ADR-035 §10; NO delete permissions — CANCELLED/PAID are
-    terminal)
+    record`` + ``finance.refund_view/create`` (BCMP-014) — ADR-035 §10 /
+    ADR-040 §14; NO delete permissions — CANCELLED/PAID/refunds are
+    terminal/immutable)
   * tenant-scoped repositories (ADR-028 §9 / ADR-027) + ownership probes:
     cross-tenant finance access is 403 (ID-008A), never 404, never data
   * error mapping: NOT_FOUND->404 (contract/invoice/enrollment parity),
@@ -42,6 +53,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.v1.identity.dependencies import (
@@ -52,23 +64,29 @@ from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
+    CreateRefundCommand,
     RecordPaymentCommand,
 )
 from app.application.finance.dtos import (
     ContractDTO,
     InvoiceDTO,
     PaymentDTO,
+    RefundDTO,
 )
 from app.application.finance.handlers import (
     CancelContractHandler,
     CreateContractHandler,
+    CreateRefundHandler,
     GetContractByEnrollmentHandler,
     GetContractByIdHandler,
     GetInvoiceByIdHandler,
+    GetRefundByIdHandler,
     ListContractsHandler,
     ListInvoicesByContractHandler,
     ListInvoicesHandler,
     ListPaymentsByInvoiceHandler,
+    ListRefundsByContractHandler,
+    ListRefundsByInvoiceHandler,
     RecordPaymentHandler,
     _FinanceReferenceValidator,
 )
@@ -76,13 +94,20 @@ from app.application.finance.queries import (
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
+    GetRefundByIdQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
     ListPaymentsByInvoiceQuery,
+    ListRefundsByContractQuery,
+    ListRefundsByInvoiceQuery,
 )
 from app.db.session import get_db
-from app.domains.finance.identifiers import FinancialContractId, InvoiceId
+from app.domains.finance.identifiers import (
+    FinancialContractId,
+    InvoiceId,
+    RefundId,
+)
 from app.domains.shared.current_user import ICurrentUser
 from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.result import Failure, Result
@@ -96,6 +121,9 @@ from app.infrastructure.persistence.finance.invoice_repository import (
 from app.infrastructure.persistence.finance.payment_repository import (
     SqlAlchemyPaymentRepository,
 )
+from app.infrastructure.persistence.finance.refund_repository import (
+    SqlAlchemyRefundRepository,
+)
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
 from app.schemas.finance import (
@@ -104,6 +132,8 @@ from app.schemas.finance import (
     InvoiceResponse,
     PaymentCreate,
     PaymentResponse,
+    RefundCreate,
+    RefundResponse,
 )
 
 router = APIRouter(tags=["Finance"])
@@ -123,6 +153,25 @@ def _to_payment_response(dto: PaymentDTO) -> PaymentResponse:
         method=dto.method.value,
         reference=dto.reference,
         paid_at=dto.paid_at,
+    )
+
+
+def _to_refund_response(dto: RefundDTO) -> RefundResponse:
+    """Schema boundary — ``school_id`` mirrors ``tenant_id`` (ADR-027
+    zero translation); status is the RECORDED token verbatim; no
+    version exposed (ADR-028 P4)."""
+    return RefundResponse(
+        id=dto.id,
+        school_id=dto.tenant_id,
+        contract_id=dto.contract_id,
+        invoice_id=dto.invoice_id,
+        payment_id=dto.payment_id,
+        amount=dto.amount,
+        reason=dto.reason,
+        status=dto.status,
+        return_method=dto.return_method,
+        external_reference=dto.external_reference,
+        created_at=dto.created_at,
     )
 
 
@@ -169,6 +218,10 @@ def _invoice_repo(db: Session, tenant_id: str):
 
 def _payment_repo(db: Session, tenant_id: str):
     return SqlAlchemyPaymentRepository(db, tenant_id=tenant_id)
+
+
+def _refund_repo(db: Session, tenant_id: str):
+    return SqlAlchemyRefundRepository(db, tenant_id=tenant_id)
 
 
 def _current_user_id(current_user: ICurrentUser) -> str | None:
@@ -241,6 +294,20 @@ def _probe_invoice_owned(
         )
     if invoice.tenant_id != tenant_id:
         raise ForbiddenHTTP("You do not have access to this invoice")
+
+
+def _probe_refund_owned(
+    db: Session, refund_id: str, tenant_id: str
+) -> None:
+    """ID-008A ownership probe (refund path, ADR-040 §13/§19)."""
+    refund = SqlAlchemyRefundRepository(db).get_by_id(RefundId(refund_id))
+    if refund is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="Refund not found",
+        )
+    if refund.tenant_id != tenant_id:
+        raise ForbiddenHTTP("You do not have access to this refund")
 
 
 def _default_validator(db: Session) -> _FinanceReferenceValidator:
@@ -349,11 +416,14 @@ def cancel_contract(
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    """ACTIVE -> CANCELLED — TERMINAL (ADR-035 §5). Delete guard: a
-    contract with recorded payments cannot be cancelled (409)."""
+    """ACTIVE -> CANCELLED — TERMINAL (ADR-035 §5). Delete guard
+    (ADR-040 §10): a contract with recorded payments can be cancelled
+    ONLY when refund records cover all payments per invoice; uncovered
+    paid invoices keep the certified 409."""
     repo_contracts = _contract_repo(db, tenant_id)
     repo_invoices = _invoice_repo(db, tenant_id)
     repo_payments = _payment_repo(db, tenant_id)
+    repo_refunds = _refund_repo(db, tenant_id)
     uow = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
     return _to_contract_response(
@@ -362,6 +432,7 @@ def cancel_contract(
                 repo_contracts,
                 repo_invoices,
                 repo_payments,
+                repo_refunds,
                 uow,
                 publisher,
             ),
@@ -514,3 +585,126 @@ def list_invoice_payments(
         ),
     )
     return [_to_payment_response(d) for d in dtos]
+
+
+# ---------------------------------------------------------------------------
+# BCMP-014 refund endpoints (4; ADR-040 §13 — additive surface)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/finance/refunds",
+    response_model=RefundResponse,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def create_refund(
+    data: RefundCreate,
+    current_user: ICurrentUser = Depends(require_permission("finance.refund_create")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """Records the refund fact (ADR-040 §13) — invoice-scoped, amount
+    <= refundable (RT-1), reason required (RT-3), recording only
+    (RT-4). Idempotency-key replay returns the existing record with
+    200; a fresh refund answers 201. Refunds are immutable — no
+    update/delete surface exists."""
+    repo_contracts = _contract_repo(db, tenant_id)
+    repo_invoices = _invoice_repo(db, tenant_id)
+    repo_payments = _payment_repo(db, tenant_id)
+    repo_refunds = _refund_repo(db, tenant_id)
+    uow = SessionUnitOfWork(db)
+    publisher = InMemoryEventPublisher()
+    result = _run_command(
+        CreateRefundHandler(
+            repo_contracts,
+            repo_invoices,
+            repo_payments,
+            repo_refunds,
+            uow,
+            publisher,
+        ),
+        CreateRefundCommand(
+            tenant_id=tenant_id,
+            invoice_id=data.invoice_id,
+            amount=data.amount,
+            reason=data.reason,
+            idempotency_key=data.idempotency_key,
+            return_method=data.return_method,
+            external_reference=data.external_reference,
+        ),
+    )
+    response = _to_refund_response(result.dto)
+    if result.replayed:
+        # ADR-040 §13 — idempotency-key replay: 200 with the existing
+        # record (no duplicate row, no duplicate event).
+        return JSONResponse(
+            status_code=http_status.HTTP_200_OK,
+            content=response.model_dump(mode="json"),
+        )
+    return response
+
+
+@router.get(
+    "/finance/refunds/{refund_id}",
+    response_model=RefundResponse,
+)
+def get_refund(
+    refund_id: str,
+    current_user: ICurrentUser = Depends(require_permission("finance.refund_view")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    _probe_refund_owned(db, refund_id, tenant_id)
+    dto = _run_query(
+        GetRefundByIdHandler(
+            _refund_repo(db, tenant_id),
+        ),
+        GetRefundByIdQuery(
+            tenant_id=tenant_id, refund_id=refund_id
+        ),
+    )
+    return _to_refund_response(dto)
+
+
+@router.get(
+    "/finance/invoices/{invoice_id}/refunds",
+    response_model=list[RefundResponse],
+)
+def list_invoice_refunds(
+    invoice_id: str,
+    current_user: ICurrentUser = Depends(require_permission("finance.refund_view")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    _probe_invoice_owned(db, invoice_id, tenant_id)
+    dtos = _run_query(
+        ListRefundsByInvoiceHandler(
+            _refund_repo(db, tenant_id),
+        ),
+        ListRefundsByInvoiceQuery(
+            tenant_id=tenant_id, invoice_id=invoice_id
+        ),
+    )
+    return [_to_refund_response(d) for d in dtos]
+
+
+@router.get(
+    "/finance/contracts/{contract_id}/refunds",
+    response_model=list[RefundResponse],
+)
+def list_contract_refunds(
+    contract_id: str,
+    current_user: ICurrentUser = Depends(require_permission("finance.refund_view")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    _probe_contract_owned(db, contract_id, tenant_id)
+    dtos = _run_query(
+        ListRefundsByContractHandler(
+            _refund_repo(db, tenant_id),
+        ),
+        ListRefundsByContractQuery(
+            tenant_id=tenant_id, contract_id=contract_id
+        ),
+    )
+    return [_to_refund_response(d) for d in dtos]

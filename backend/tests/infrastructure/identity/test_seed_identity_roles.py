@@ -1,8 +1,8 @@
-"""RBAC seed convergence tests (RELEASE HARDENING PHASE 2).
+"""RBAC seed convergence tests (RELEASE HARDENING PHASE 2; BCMP-014).
 
 Paper the canonical seed (`backend/scripts/seed_identity_roles.py`):
 
-- run 1 provisions exactly the canonical matrix (3 roles / 90 rows);
+- run 1 provisions exactly the canonical matrix (3 roles / 94 rows);
 - run 2 leaves the state byte-identical (idempotency);
 - obsolete permissions injected into the dev DB (`students.delete`,
   `subjects.delete` — absent from the canonical matrix for every role)
@@ -12,6 +12,10 @@ Paper the canonical seed (`backend/scripts/seed_identity_roles.py`):
 - duplicate (role_id, permission_code) assignments are impossible (the
   composite primary key from migration b7e5c2a94d31 enforces it);
 - roles NOT in the baseline (and their permissions) are never touched.
+
+BCMP-014 (ADR-040 §14): ``finance.refund_view`` + ``finance.refund_create``
+were added to super_admin and School Admin (Teacher unchanged) — the
+canonical matrix moved from 90 to 92 assignments.
 """
 
 from __future__ import annotations
@@ -29,8 +33,8 @@ from app.infrastructure.persistence.identity.tables import (
 )
 from scripts.seed_identity_roles import BASELINE_ROLES, main
 
-TOTAL_CANONICAL = 90
-CANONICAL_BY_ROLE = {"super_admin": 27, "School Admin": 55, "Teacher": 8}
+TOTAL_CANONICAL = 94
+CANONICAL_BY_ROLE = {"super_admin": 29, "School Admin": 57, "Teacher": 8}
 
 
 def _permission_rows(session: Session) -> list[tuple[str, str]]:
@@ -78,7 +82,7 @@ def _inject(session: Session, role_name: str, code: str) -> None:
 
 
 class TestSeedIdentityRolesConvergence:
-    def test_canonical_baseline_itself_is_90_assignments(self):
+    def test_canonical_baseline_itself_is_94_assignments(self):
         total = sum(len(spec["permissions"]) for spec in BASELINE_ROLES)
         assert total == TOTAL_CANONICAL
         for spec in BASELINE_ROLES:
@@ -89,14 +93,14 @@ class TestSeedIdentityRolesConvergence:
             codes = [str(code) for code in spec["permissions"]]
             assert len(set(codes)) == len(codes)
 
-    def test_first_seed_creates_exactly_90_assignments(self, session):
+    def test_first_seed_creates_exactly_94_assignments(self, session):
         main(session)
 
         rows = _permission_rows(session)
         assert len(rows) == TOTAL_CANONICAL
         assert len(_roles_by_name(session)) == 3
-        assert len(_permissions_of(session, "super_admin")) == 27
-        assert len(_permissions_of(session, "School Admin")) == 55
+        assert len(_permissions_of(session, "super_admin")) == 29
+        assert len(_permissions_of(session, "School Admin")) == 57
         assert len(_permissions_of(session, "Teacher")) == 8
 
     def test_second_seed_run_is_identical(self, session):

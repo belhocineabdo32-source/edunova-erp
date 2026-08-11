@@ -54,3 +54,29 @@ class RecordPaymentCommand(Command):
     amount: Decimal
     method: str
     reference: str | None = None
+
+
+@dataclass(frozen=True)
+class CreateRefundCommand(Command):
+    """Ratified command (ADR-040 §11) — POST /finance/refunds.
+
+    Records a refund fact against an invoice of the tenant's ACTIVE
+    contract. Tenant comes from the ambient ICurrentUser (ADR-027).
+    Invariants enforced at the handler: A-2 amount <= refundable
+    (refundable = SUM(payments) - SUM(prior refunds) per invoice —
+    RT-1); zero-payment invoices have refundable = 0 (ADR-040 §9 —
+    NOT SUPPORTED -> VALIDATION 400); idempotency-key replay returns
+    the existing record (A-7); refunds only on ACTIVE contracts
+    (ADR-040 §10 — post-cancel refunds NOT SUPPORTED).
+
+    ``payment_id`` is intentionally NOT part of the v1.1 command —
+    refunds are invoice-scoped in v1.1 (ADR-040 §7: payment_id OPTIONAL
+    nullable; the v1.1 surface never sets it)."""
+
+    tenant_id: str
+    invoice_id: str
+    amount: Decimal
+    reason: str
+    idempotency_key: str
+    return_method: str | None = None
+    external_reference: str | None = None

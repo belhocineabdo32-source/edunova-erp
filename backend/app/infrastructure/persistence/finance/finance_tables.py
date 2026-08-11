@@ -99,3 +99,38 @@ payments_table = Table(
     Column("tenant_id", String(36), nullable=False),
     Column("version", Integer, nullable=False),
 )
+
+refunds_table = Table(
+    "refunds",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    # ADR-040 §7/§15 — tenant_id NOT NULL by construction (ADR-027); NO
+    # legacy ``school_id`` mirror: refunds have no legacy table to mirror
+    # (the mirror exists only on the 3 certified legacy tables).
+    Column("tenant_id", String(36), nullable=False),
+    # Reference-only FK anchors (single-writer: Finance owns refunds; the
+    # referenced facts stay owned by their aggregates — ADR-040 §4).
+    Column("contract_id", String(36), nullable=False),
+    Column("invoice_id", String(36), nullable=False),
+    Column("payment_id", String(36), nullable=True),
+    Column("amount", Numeric(12, 2), nullable=False),
+    Column("reason", String(500), nullable=False),
+    # Single ratified token (RT-2 single-step) — no enum, no status
+    # machine (ADR-040 §15: status token deferred to implementation
+    # review -> plain token column, server-default RECORDED).
+    Column("status", String(20), nullable=False),
+    # RT-4 — data-only recordings; EduNova never executes money movement.
+    Column("return_method", String(20), nullable=True),
+    Column("external_reference", String(100), nullable=True),
+    Column("idempotency_key", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("version", Integer, nullable=False),
+    # ADR-040 §15 implementation-review resolution: idempotency for a
+    # money fact needs DB-level uniqueness (A-7 — concurrent duplicate
+    # submission cannot double-refund); named per the certified
+    # ``uq_<scope>_<field>`` convention. Mirrored inline for the sqlite
+    # test schema (invoices precedent).
+    UniqueConstraint(
+        "tenant_id", "idempotency_key", name="uq_refund_idempotency_per_tenant"
+    ),
+)
