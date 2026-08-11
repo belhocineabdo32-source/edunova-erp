@@ -1,6 +1,6 @@
 # Architecture Decision Record (ADR) Index
 
-**Updated:** 2026-08-06 (ADR-039)
+**Updated:** 2026-08-10 (ADR-040)
 **Scope:** EduNova Core Domain
 
 ---
@@ -28,6 +28,7 @@
 | ADR-037 | Students Domain Modernization Strategy | APPROVED | 2026-08-05 | *Correction note (2026-08-05, BCMP-010 implementation): the ADR's OpenAPI estimate was 85 → 87 paths / 117 → 121 methods; live post-implementation arithmetic is 85 paths / 116 methods — the legacy students surface (2 paths / 5 methods incl. DELETE) was replaced in place (2 paths / 4 methods), not net-added; ADR-037 text frozen untouched — see `verification/BCMP-010_IMPLEMENTATION_REPORT.md` §10.* |
 | ADR-038 | Academic Years Domain Modernization Strategy | APPROVED | 2026-08-06 |
 | ADR-039 | Classes Domain Modernization Strategy | APPROVED | 2026-08-06 |
+| ADR-040 | Finance v1.1 Refunds AR Extension | APPROVED | 2026-08-10 | *APPROVED WITH RATIFICATION ITEMS 2026-08-10 → FULLY RATIFIED → FROZEN (RT-1…RT-6 CONFIRMED) per `verification/ADR_040_RATIFICATION_REVIEW.md`.* |
 ## ADR-020 — Conflict Resolutions
 
 | ID | Conflict | Resolution | Status |
@@ -40,7 +41,7 @@
 | C6 | Workflow definition ownership | Engine owns sequencing; Domains own step handlers | RESOLVED |
 | C7 | Assessment domain missing spec | ASSESSMENT_DOMAIN_SPEC.md created | RESOLVED |
 | C8 | Price snapshot for billing | Deferred — documented | DEFERRED (v1.1) |
-| C9 | Enrollment cancellation → refund | Deferred — documented | DEFERRED (v1.1) |
+| C9 | Enrollment cancellation → refund | Deferred — documented | DEFERRED (v1.1) *Lifted by ADR-040 (2026-08-10) — Finance v1.1 Refunds AR Extension APPROVED WITH RATIFICATION ITEMS; implementation NOT AUTHORIZED.* |
 | C10 | Assessment configuration split | Three-way split documented | RESOLVED |
 
 ## ADR-021 — Core Domain Freeze Policy
@@ -153,3 +154,11 @@ Defines the tenant strategy for the Identity Bounded Context, resolving the TECH
 
 Resolves **every BCMP-009 Discovery finding** (R-1 delete rejected — no DELETE endpoint, no `subjects.delete` code, replacement = guarded deactivation; R-2 ORM `cascade="all, delete-orphan"` removed — certified Enrollment/Group rows can never be cascade-deleted; R-3 deactivate-guard 409 ConflictError when referenced by any non-terminal Enrollment or any Group; R-4 reference-only anchor contract — Enrollment/Group remain consumers only, frozen legacy `SubjectRepository` retained read-only (Finance frozen-reader precedent), zero certified-code changes; R-5 additive `tenant_id` (backfill = `school_id`, ADR-027) + `version`; R-6 `is_active` stored legacy-parity attribute, no invented status machine; R-7 seed family extended to super_admin + School Admin; R-8/R-9 recorded out of scope). Ratifies **Subjects BC** — canonical catalog = the live `subjects` table verbatim (13 columns, 0 rows; UNIQUE(school_id, code/name); FK→schools; single-writer); **lifecycle = `is_active` only** (soft-terminal deactivation replaces delete); **4 v1 events** (SubjectCreated/Updated/Deactivated/Activated — tenant_id mandatory, post-commit only, catalog-only); **additive persistence** on `subjects` only (tenant_id + version + index, single head preserved — no new tables/enums/drops); **repo standards = certified set** (scoped/commit-free/ConflictError/delete-guard/single-writer, zero-translation mapper); **permission family ratified** `subjects.view/create/update` — **no delete permission** (R-1); **D1 — NO ACL** (is_active/uniqueness carry no semantic divergence; zero-translation; ADR-033/034/035 precedent); **legacy retirement approved** (unmounted router + service + schemas retired ~434 LOC; frozen readers + catalog model retained; baseline **2,020 − 0 + N + 1**; OpenAPI 83 → 84 paths). Governance only — zero code/schema/commits. **Unblocks BCMP-009 (Subjects).** See `docs/architecture/adr/ADR-036-subject-domain-modernization.md`. *Correction note (2026-08-05, BCMP-009 implementation): the ADR's OpenAPI estimate was 83 → 84 paths; live post-implementation arithmetic is 83 → 85 paths / 113 → 117 methods (`/subjects` + `/subjects/{id}` = 2 new unique paths; ADR-036 text frozen untouched — see `verification/BCMP-009_IMPLEMENTATION_REPORT.md` §10).*
 | ADR-038 | correction note | ADR-038 §11 batch-mode caption (native op.add_column; BCMP-011R shared sqlite chain parity verified) | 2026-08-07 |
+
+## ADR-040 — Finance v1.1 Refunds AR Extension
+
+**Status:** APPROVED → FROZEN (RT-1…RT-6 CONFIRMED 2026-08-10)
+**Date:** 2026-08-10
+
+Resolves the Phase-0 Discovery GO (`verification/FINANCE_V1_1_DISCOVERY_REPORT.md` — R-02 gap: paid contracts cannot cancel and no money-return fact exists) by ratifying **Option A — Minimal AR Refund Extension** (discovery Decision Matrix winner): refunds remain inside the certified **Accounts Receivable BC** (ADR-035/BCMP-008) — one additive table, zero changes to `financial_contracts`/`invoices`/`payments`; the certified cancellation guard survives as a **conditionalized** rule (409 unless ratified refunds cover all payments on the contract's invoices); invariants A-1…A-10 (positive amount, ≤ refundable, same-tenant, existing references, payment/invoice immutability, idempotency, stale-fail, auditability, no money from nothing); **ledger/double-entry/cash-management/payment gateway explicitly OUT** (§17 — any future accounting capability requires a separate ADR); 1 new event (`RefundRecorded`, tenant-aware post-commit, catalog-only); 2 new permission codes `finance.refund_view`/`finance.refund_create` (canonical seed 90 → 92 at implementation; Teacher unchanged); tenant isolation from `ICurrentUser` only. **Six Board decisions ratified at v1.1 defaults with ratification items RT-1…RT-6** (full refund ≤ refundable per invoice; single-step authorization; free-text reason; recording-only returns — no money execution; invoice status unchanged; refund-then-cancel ordering) — each business component marked UNKNOWN / BOARD DECISION REQUIRED pending Board confirmation. **Implementation NOT AUTHORIZED** (RT-1…RT-6 confirmation + separate implementation authorization required; BCMP-cycle numbering governance note — Scheduling remains NOT AUTHORIZED). Governance-only — zero code/schema/migrations/commits. **Lifts ADR-022-N4 + C9 (refunds) deferral.** See `docs/architecture/adr/ADR-040-finance-v1-1-refunds.md`. **Ratification closing (2026-08-10): RT-1…RT-6 all CONFIRMED by the ARB ratification review (`verification/ADR_040_RATIFICATION_REVIEW.md`) — ADR-040 APPROVED → FROZEN; implementation eligible for, but NOT granted, a separate authorization.**
+

@@ -2,6 +2,28 @@
 
 ---
 
+## [10.68.0] — 2026-08-11
+
+### BCMP-014 — Finance v1.1 Refunds AR Extension — IMPLEMENTED, CERTIFIED, STAGE-7 COMPLETE
+
+Implementation + independent certification + two-commit stage-7 release (`feat(finance-v1.1)` `317a4fd` → this docs commit). **Option A (ADR-040 FROZEN)** executed exactly: refunds as separate immutable AR facts; `refundable = SUM(payments) − SUM(prior refunds)` per invoice (RT-1); single `RECORDED` status token, no enum/status machine (RT-2); required free-text reason (RT-3); recording-only, zero money execution (RT-4); invoice status unchanged (RT-5); refund→cancel two commands with the certified 409 conditionalized, never removed (RT-6); idempotency-key replay → 200 with DB unique `(tenant_id, idempotency_key)`; tenant exclusively from `ICurrentUser` (403 path-probe / 404 body parity); 4 new endpoints (`POST /finance/refunds` 201/200-replay, `GET /finance/refunds/{id}`, `GET /finance/invoices/{id}/refunds`, `GET /finance/contracts/{id}/refunds`), no DELETE; 2 new codes `finance.refund_view`/`finance.refund_create` on super_admin + School Admin → canonical seed **94** (29/57/8 — the ADR-040 §14 "92" figure is an arithmetic slip; the ratified per-role grants sum to 94, ADR governs); one additive migration `b14c2d3e4f5a` (13-col `refunds` table + tenant index + idempotency unique; zero DDL on the 3 certified tables; downgrade drops index+table only). Gates: pytest **2,478 passed / 0 failed** (2,416 + 62 net; 59 new tests); Finance/BCMP-008/Identity regression 159 passed; ruff app/scripts clean; mypy 607 files; compileall + configure_mappers OK; OpenAPI **89 paths / 118 ops** (85/114 + exactly the 4 ratified endpoints); alembic single head `b14c2d3e4f5a` current==head; throwaway-PG roundtrip PASS; live PG smoke PASS; runtime smoke PASS; dev DB untouched (`a98ef970128f`, 93 rows policy-check). **BCMP-014R certification: 27/27 PASS — 0 FAIL — 6 INFO** (`verification/BCMP-014R_CERTIFICATION_REVIEW.md`); zero corrective chain. **BCMP-013 Scheduling remains NOT AUTHORIZED.** Next: POST-BCMP-014 roadmap decision per Constitution §12.
+
+---
+
+## [10.67.0] — 2026-08-10
+
+### ADR-040 fully ratified — Finance v1.1 Refunds AR Extension FROZEN (governance-only)
+
+**RT-1…RT-6 ALL CONFIRMED** by the ARB ratification review (`verification/ADR_040_RATIFICATION_REVIEW.md` — evidence re-inspected independently per item; nothing fabricated). Full refund ≤ refundable per invoice (RT-1; partial/deduction policies deferred); single-step authorization, no approver, `finance.refund_view`/`finance.refund_create` design-ratified (RT-2; seed adds at implementation only, canonical 90 → 92); required free-text reason ratified as audit-integrity under A-9 (RT-3); REFUND RECORDING ONLY — no money execution (RT-4); invoice status unchanged — refund is a separate fact (RT-5); refund→cancel two commands, 409 conditionalized never removed, no distributed transactions (RT-6). Cross-decision consistency verified — **no contradiction**. **ADR-040 APPROVED → FROZEN** (ADRs 15 → 16 APPROVED 025–040). Implementation **ELIGIBLE for a separate authorization decision — NOT AUTHORIZED** (BCMP-cycle numbering governance note: BCMP-013 name conflicts with the Scheduling reservation; Scheduling remains NOT AUTHORIZED). Zero code/schema/migration/commits — governance-only.
+
+---
+## [10.66.0] — 2026-08-10
+
+### ADR-040 approved — Finance v1.1 Refunds AR Extension (governance-only)
+
+**APPROVED WITH RATIFICATION ITEMS** (ADRs 15 → 16 APPROVED, 025–040). Governance-only ADR — zero code, zero schema, zero migrations, zero commits. Ratifies the Phase-0 Discovery GO + **Option A — Minimal AR Refund Extension** (`docs/architecture/adr/ADR-040-finance-v1-1-refunds.md`): refunds stay inside the certified Accounts Receivable BC (ADR-035/BCMP-008); R-02 closure = additive refund fact + cancel-guard conditionalization (409 preserved unless refunds cover all payments); invariants A-1…A-10; **ledger/double-entry/cash-management explicitly OUT** (§17 — future accounting capability requires a separate ADR); 1 event (`RefundRecorded`); 2 codes (`finance.refund_view`/`finance.refund_create`, canonical 90 → 92 at implementation); tenant from `ICurrentUser` only. Six Board decisions ratified at v1.1 defaults with **ratification items RT-1…RT-6** (full refund ≤ refundable per invoice; single-step authorization; free-text reason; recording-only returns; invoice status unchanged; refund-then-cancel ordering) — business components marked UNKNOWN / BOARD DECISION REQUIRED. **Implementation NOT AUTHORIZED** until RT-1…RT-6 confirmation + separate implementation authorization. Lifts ADR-022-N4 + C9 (refunds) deferral. BCMP-013 Scheduling remains NOT AUTHORIZED.
+
+---
 ## [10.65.0] — 2026-08-10
 
 ### Release Hardening Stage-7 complete — Deployment Closure
@@ -2242,3 +2264,4 @@ Governance state capture after BCMP-001…BCMP-007 — NOT an ADR, NOT a sprint,
 ### Notes
 - Root conftest.py has autouse DB fixture; domain tests require `--noconftest`
 - Program is the first implemented domain and the Golden Reference for all future aggregates
+
