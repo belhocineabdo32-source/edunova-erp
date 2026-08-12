@@ -42,6 +42,21 @@ class DeactivateUserCommand(Command):
         self.reason = reason
 
 
+class ReactivateUserCommand(Command):
+    """BCMP-015 (ADR-041 RT-5) — symmetric suspension reversal.
+
+    Invokes the EXISTING domain machinery ``User.reactivate()``
+    (SUSPENDED -> ACTIVE + all credentials re-activated + UserReactivated
+    event) — zero new domain logic; this is the application-layer wiring
+    of the ratified same-record reactivation path. Not API-exposed (the
+    Teacher lifecycle coordinates it; DeactivateUserCommand parity).
+    """
+
+    def __init__(self, user_id: str) -> None:
+        super().__init__()
+        self.user_id = user_id
+
+
 class ChangePasswordCommand(Command):
     def __init__(self, user_id: str, new_password_hash: str) -> None:
         super().__init__()

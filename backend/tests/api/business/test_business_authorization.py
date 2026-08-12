@@ -39,6 +39,65 @@ def test_engine(tmp_path_factory):
         cursor.close()
 
     Base.metadata.create_all(engine)
+    # BCMP-015 (ADR-041 §8): the legacy ORM ``teachers`` table is
+    # created WITHOUT the additive modernization columns (frozen ORM
+    # model); apply the migration shape exactly as the live migration
+    # c2a3b4c5d6e7 does (tenant backfill from the anchor join,
+    # version/is_active defaults, profile carriers).
+    with engine.begin() as conn:
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN tenant_id VARCHAR(36)")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN version INTEGER DEFAULT 1")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN is_active BOOLEAN DEFAULT 1")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN first_name VARCHAR(100)")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN last_name VARCHAR(100)")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN email VARCHAR(255)")
+        )
+        conn.execute(
+            text("ALTER TABLE teachers "
+                 "ADD COLUMN phone VARCHAR(20)")
+        )
+        conn.execute(
+            text("UPDATE teachers SET tenant_id = ("
+                 "SELECT u.school_id FROM users u "
+                 "WHERE u.id = teachers.user_id) "
+                 "WHERE tenant_id IS NULL")
+        )
+        conn.execute(
+            text("UPDATE teachers SET first_name = ("
+                 "SELECT u.first_name FROM users u "
+                 "WHERE u.id = teachers.user_id), "
+                 "last_name = ("
+                 "SELECT u.last_name FROM users u "
+                 "WHERE u.id = teachers.user_id), "
+                 "email = ("
+                 "SELECT u.email FROM users u "
+                 "WHERE u.id = teachers.user_id), "
+                 "is_active = ("
+                 "SELECT u.is_active FROM users u "
+                 "WHERE u.id = teachers.user_id) "
+                 "WHERE first_name IS NULL")
+        )
+        conn.execute(
+            text("CREATE INDEX ix_teachers_tenant_id "
+                 "ON teachers (tenant_id)")
+        )
     # BCMP-010 (ADR-037 §8): the legacy ORM ``students`` table is
     # created WITHOUT the additive modernization columns (frozen ORM
     # model); apply the migration shape (R-5/R-2) exactly as the live
@@ -457,6 +516,20 @@ class TestTeacherTenantIsolation:
                 qualification="Master",
             )
             session.add(teacher)
+            session.flush()
+            # BCMP-015 additive columns (ADR-041 §8 — the frozen ORM
+            # model does not know them; the sqlite schema carries the
+            # migration shape applied by the test_engine fixture, so
+            # the additive carrier is written via SQL).
+            session.execute(
+                text(
+                    "UPDATE teachers SET tenant_id = :tid, "
+                    "version = 1, is_active = 1, "
+                    "first_name = 'First', last_name = 'Last', "
+                    "email = :em WHERE id = :tid2"
+                ),
+                {"tid": school_id, "em": f"{employee_code.lower()}@example.com", "tid2": teacher.id},
+            )
             session.commit()
             session.refresh(teacher)
             return teacher.id
@@ -471,7 +544,6 @@ class TestTeacherTenantIsolation:
                 "teachers.view",
                 "teachers.create",
                 "teachers.update",
-                "teachers.delete",
             ),
         )
         token = _login(client, f"admin{school_id}@example.com", "password1")
@@ -522,14 +594,17 @@ class TestTeacherTenantIsolation:
         )
         assert response.status_code == 403
 
-    def test_delete_cross_tenant_returns_403(self, client, test_engine):
+    def test_delete_is_not_routed_returns_405(self, client, test_engine):
+        """BCMP-015 (ADR-041 RT-1): hard DELETE is retired — the verb is
+        un-routed -> 405 Method Not Allowed for every caller (no
+        ``teachers.delete`` permission exists)."""
         t1 = self._seed_teacher(test_engine, SCHOOL_A, "T-001")
         token = self._admin_token(client, test_engine, self.SCHOOL_B)
 
         response = client.delete(
             f"/teachers/{t1}", headers={"Authorization": f"Bearer {token}"}
         )
-        assert response.status_code == 403
+        assert response.status_code == 405
 
     def test_update_without_permission_returns_403(self, client, test_engine):
         t2 = self._seed_teacher(test_engine, self.SCHOOL_B, "T-002")

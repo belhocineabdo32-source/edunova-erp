@@ -15,6 +15,7 @@ from app.application.identity.commands import (
     DeactivateUserCommand,
     DeleteRoleCommand,
     ExpireSessionCommand,
+    ReactivateUserCommand,
     RevokeRoleCommand,
     RevokeSessionCommand,
 )
@@ -321,6 +322,45 @@ class DeactivateUserHandler(
         assert user is not None
         try:
             user.disable(_now(), command.reason)
+        except InvalidUserStateError as e:
+            return Result.failure(_handle_domain_error(e))
+        self._repository.update(user)
+        self._dispatcher.dispatch(self._uow, self._event_publisher, user)
+        return Result.success(_user_to_dto(user))
+
+
+class ReactivateUserHandler(
+    CommandHandler[ReactivateUserCommand, Result[UserDTO, Failure]]
+):
+    """BCMP-015 (ADR-041 RT-5) — same-record reactivation.
+
+    Invokes the existing domain ``User.reactivate()``: SUSPENDED ->
+    ACTIVE + all credentials re-activated + UserReactivated event. This
+    is the symmetric counterpart of DeactivateUserHandler (the domain
+    method already existed; only the application wiring is added).
+    Idempotency is the caller's contract: the Teacher lifecycle skips
+    this command when the principal is already ACTIVE.
+    """
+
+    def __init__(
+        self,
+        repository: IUserRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._repository = repository
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(self, command: ReactivateUserCommand) -> Result[UserDTO, Failure]:
+        user, failure = _load_user(self._repository, command.user_id)
+        if failure:
+            return Result.failure(failure)
+        assert user is not None
+        try:
+            user.reactivate(_now())
         except InvalidUserStateError as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.update(user)

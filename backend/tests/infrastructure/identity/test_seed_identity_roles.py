@@ -1,14 +1,14 @@
-"""RBAC seed convergence tests (RELEASE HARDENING PHASE 2; BCMP-014).
+"""RBAC seed convergence tests (RELEASE HARDENING PHASE 2; BCMP-014;
+BCMP-015).
 
 Paper the canonical seed (`backend/scripts/seed_identity_roles.py`):
 
-- run 1 provisions exactly the canonical matrix (3 roles / 94 rows);
+- run 1 provisions exactly the canonical matrix (3 roles / 92 rows);
 - run 2 leaves the state byte-identical (idempotency);
 - obsolete permissions injected into the dev DB (`students.delete`,
-  `subjects.delete` — absent from the canonical matrix for every role)
-  are pruned on the next run (convergence);
-- legitimate permissions (e.g. `teachers.delete` for super_admin and
-  School Admin) are preserved;
+  `subjects.delete`, `teachers.delete` — absent from the canonical matrix
+  for every role) are pruned on the next run (convergence);
+- legitimate permissions are preserved;
 - duplicate (role_id, permission_code) assignments are impossible (the
   composite primary key from migration b7e5c2a94d31 enforces it);
 - roles NOT in the baseline (and their permissions) are never touched.
@@ -16,6 +16,13 @@ Paper the canonical seed (`backend/scripts/seed_identity_roles.py`):
 BCMP-014 (ADR-040 §14): ``finance.refund_view`` + ``finance.refund_create``
 were added to super_admin and School Admin (Teacher unchanged) — the
 canonical matrix moved from 90 to 92 assignments.
+
+BCMP-015 (ADR-041 RT-1): ``teachers.delete`` REMOVED from super_admin
+and School Admin (the DELETE verb is un-routed -> 405; deactivation
+replaces delete) — the canonical matrix moved from 94 to 92 rows
+(28/56/8). The obsolete ``teachers.delete`` code is now pruned by
+the convergence mechanism (the legacy-preservation comment is retired
+with the code).
 """
 
 from __future__ import annotations
@@ -33,8 +40,8 @@ from app.infrastructure.persistence.identity.tables import (
 )
 from scripts.seed_identity_roles import BASELINE_ROLES, main
 
-TOTAL_CANONICAL = 94
-CANONICAL_BY_ROLE = {"super_admin": 29, "School Admin": 57, "Teacher": 8}
+TOTAL_CANONICAL = 92
+CANONICAL_BY_ROLE = {"super_admin": 28, "School Admin": 56, "Teacher": 8}
 
 
 def _permission_rows(session: Session) -> list[tuple[str, str]]:
@@ -82,7 +89,7 @@ def _inject(session: Session, role_name: str, code: str) -> None:
 
 
 class TestSeedIdentityRolesConvergence:
-    def test_canonical_baseline_itself_is_94_assignments(self):
+    def test_canonical_baseline_itself_is_92_assignments(self):
         total = sum(len(spec["permissions"]) for spec in BASELINE_ROLES)
         assert total == TOTAL_CANONICAL
         for spec in BASELINE_ROLES:
@@ -93,14 +100,14 @@ class TestSeedIdentityRolesConvergence:
             codes = [str(code) for code in spec["permissions"]]
             assert len(set(codes)) == len(codes)
 
-    def test_first_seed_creates_exactly_94_assignments(self, session):
+    def test_first_seed_creates_exactly_92_assignments(self, session):
         main(session)
 
         rows = _permission_rows(session)
         assert len(rows) == TOTAL_CANONICAL
         assert len(_roles_by_name(session)) == 3
-        assert len(_permissions_of(session, "super_admin")) == 29
-        assert len(_permissions_of(session, "School Admin")) == 57
+        assert len(_permissions_of(session, "super_admin")) == 28
+        assert len(_permissions_of(session, "School Admin")) == 56
         assert len(_permissions_of(session, "Teacher")) == 8
 
     def test_second_seed_run_is_identical(self, session):
@@ -135,19 +142,18 @@ class TestSeedIdentityRolesConvergence:
         assert len(_permission_rows(session)) == TOTAL_CANONICAL
         assert "subjects.delete" not in _permissions_of(session, "School Admin")
 
-    def test_legitimate_teachers_delete_is_preserved(self, session):
+    def test_seed_prunes_stale_teachers_delete(self, session):
+        main(session)
+        _inject(session, "super_admin", "teachers.delete")
+        _inject(session, "School Admin", "teachers.delete")
+        assert len(_permission_rows(session)) == TOTAL_CANONICAL + 2
+
         main(session)
 
-        assert "teachers.delete" in _permissions_of(session, "super_admin")
-        assert "teachers.delete" in _permissions_of(session, "School Admin")
-        assert "teachers.delete" not in _permissions_of(session, "Teacher")
-
-        # And it survives repeated convergent runs.
-        main(session)
-        main(session)
         assert len(_permission_rows(session)) == TOTAL_CANONICAL
-        assert "teachers.delete" in _permissions_of(session, "super_admin")
-        assert "teachers.delete" in _permissions_of(session, "School Admin")
+        assert "teachers.delete" not in _permissions_of(session, "super_admin")
+        assert "teachers.delete" not in _permissions_of(session, "School Admin")
+        assert "teachers.delete" not in _permissions_of(session, "Teacher")
 
     def test_no_duplicate_assignments(self, session):
         main(session)

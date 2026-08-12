@@ -16,6 +16,8 @@ from app.application.identity.handlers import (
     ActivateUserHandler,
     AssignRoleHandler,
     CreateUserHandler,
+    DeactivateUserHandler,
+    ReactivateUserHandler,
     RevokeRoleHandler,
 )
 from app.application.identity.policies import SessionLifetimePolicy
@@ -397,6 +399,38 @@ def get_activate_user_handler(
 ) -> ActivateUserHandler:
     """Wire the ActivateUser application handler."""
     return ActivateUserHandler(
+        repository=user_repo,
+        uow=uow,
+        event_publisher=publisher,
+        dispatcher=dispatcher,
+    )
+
+
+def get_deactivate_user_handler(
+    user_repo: IUserRepository = Depends(get_user_repository),
+    uow: UnitOfWork = Depends(get_unit_of_work),
+    publisher: EventPublisher = Depends(get_event_publisher),
+    dispatcher: DomainEventDispatcher = Depends(get_domain_event_dispatcher),
+) -> DeactivateUserHandler:
+    """Wire the DeactivateUser application handler (BCMP-015 — Teacher
+    termination maps to Identity suspension, ADR-041 RT-2)."""
+    return DeactivateUserHandler(
+        repository=user_repo,
+        uow=uow,
+        event_publisher=publisher,
+        dispatcher=dispatcher,
+    )
+
+
+def get_reactivate_user_handler(
+    user_repo: IUserRepository = Depends(get_user_repository),
+    uow: UnitOfWork = Depends(get_unit_of_work),
+    publisher: EventPublisher = Depends(get_event_publisher),
+    dispatcher: DomainEventDispatcher = Depends(get_domain_event_dispatcher),
+) -> ReactivateUserHandler:
+    """Wire the ReactivateUser application handler (BCMP-015 — same-record
+    reactivation, ADR-041 RT-5; existing domain machinery)."""
+    return ReactivateUserHandler(
         repository=user_repo,
         uow=uow,
         event_publisher=publisher,

@@ -5,6 +5,11 @@ from pydantic import BaseModel, ConfigDict, EmailStr
 
 
 class TeacherCreate(BaseModel):
+    # BCMP-015 (ADR-041 §9): request shapes are legacy-parity; unknown
+    # fields are rejected (422) — certified BC boundary convention
+    # (classes/students precedent).
+    model_config = ConfigDict(extra="forbid")
+
     # User
     first_name: str
     last_name: str
@@ -21,6 +26,11 @@ class TeacherCreate(BaseModel):
 
 
 class TeacherUpdate(BaseModel):
+    # BCMP-015 (ADR-041 §9): unknown fields are rejected (422) — the
+    # lifecycle edge is ``is_active`` ONLY (RT-8 — no status enum, no
+    # invented fields).
+    model_config = ConfigDict(extra="forbid")
+
     first_name: str | None = None
     last_name: str | None = None
     phone: str | None = None

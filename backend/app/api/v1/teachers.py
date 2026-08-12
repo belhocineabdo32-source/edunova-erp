@@ -1,33 +1,72 @@
-"""Teachers API (TECH-004).
+"""Teachers API — Teacher bounded context (BCMP-015, ADR-041).
 
-The legacy ``TeacherService``/``TeacherRepository`` runtime is retired; this
-router implements the ratified behavior at the adapter boundary:
+Mounted modernization of the legacy router (TECH-004 adapter boundary)
+onto the certified BC architecture (classes/students/academic_years/
+subjects + TECH-003/TECH-004 precedent). Adds 4 ratified endpoints
+(NO DELETE — RT-1: hard DELETE retired; deactivation replaces delete
+through PUT ``is_active=false``):
 
-- Identity owns provisioning identity ``CreateUser -> Activate ->
-  AssignRole('Teacher', tenant)`` (ID-008, ADR-027 §4) — one Identity user
-  per POST, never a second one.
-- The legacy ``users`` row remains only the required business FK anchor for
-  the ``teachers`` table: it carries the profile fields (first/last/email/
-  phone) that Identity does not model and satisfies the NOT NULL
-  ``password_hash`` column with the non-verifiable sentinel
-  (:data:`LEGACY_AUTH_DISABLED_HASH`). Nothing authenticates against it.
-- API contract, DTOs, tenant isolation (cross-tenant -> 403 FORBIDDEN via
-  ``users.school_id`` scope), duplicate gates and DELETE semantics are
-  preserved exactly from the retired layer (R-02 resolved as contract
-  preservation — recorded in TECH-004 implementation report).
+  GET  /teachers/                   (teachers.view)
+  POST /teachers/                   (teachers.create)
+  GET  /teachers/{teacher_id}       (teachers.view + ownership probe)
+  PUT  /teachers/{teacher_id}       (teachers.update + ownership probe)
+
+Ratified lifecycle (ADR-041 RT-1…RT-6):
+
+  * PUT ``is_active=false`` -> soft-terminal deactivation: the EXISTING
+    Identity suspension machinery (DeactivateUserCommand -> SUSPENDED +
+    credentials deactivated + auth blocked, RT-2) is coordinated by the
+    UpdateTeacherHandler FIRST, then the authoritative business boolean
+    flips (RT-6 reporting). Fail-closed order.
+  * PUT ``is_active=true`` -> SAME-RECORD reactivation (RT-5): the
+    business boolean flips first, then ``User.reactivate()`` (SUSPENDED
+    -> ACTIVE + credentials restored — no re-provisioning, no forced
+    password reset).
+  * ``inactive -> inactive`` edits -> 400 (no status machine, RT-8).
+  * DELETE un-routed -> 405 Method Not Allowed (``teachers.delete``
+    removed from the seed — canonical 94 -> 92).
+
+Patterns (BCMP-005…012 precedent):
+  * every endpoint permission-gated (``teachers.view/create/update``)
+  * tenant-scoped repositories (ADR-027) + ownership probes:
+    cross-tenant access is 403 (ID-008A F4), never 404, never data;
+    missing -> 404 (parity)
+  * error mapping: NOT_FOUND->404, VALIDATION->400 (``inactive ->
+    inactive``), CONFLICT->409 (employee-code uniqueness; identity
+    principal invariant)
+  * Identity owns provisioning: POST runs the certified ID-008 chain
+    (CreateUser -> Activate -> AssignRole('Teacher', tenant)) — exactly
+    ONE identity principal per teacher; the legacy ``users`` row is
+    created by the slim anchor adapter as the IDENTITY/LEGACY ANCHOR
+    (RT-4 — retained verbatim; sentinel hash, nothing authenticates
+    against it); the application layer then persists the Teacher row in
+    the same transaction (exactly ONE anchor + ONE teacher row).
+  * ``version`` never exposed (ADR-028 P4); response shape legacy-parity
+    (ADR-041 §9).
+
+OpenAPI: the legacy 5-method teachers surface (incl. DELETE) is replaced
+by the 4 ratified methods — paths unchanged at 89; methods 118 -> 117.
 """
 
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
 from math import ceil
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
+from fastapi import status as http_status
+from sqlalchemy.orm import Session
 
 from app.api.v1.identity.dependencies import (
     get_activate_user_handler,
     get_assign_role_handler,
     get_create_user_handler,
     get_current_tenant,
+    get_deactivate_user_handler,
     get_password_hasher,
+    get_reactivate_user_handler,
     get_role_repository,
     get_user_repository,
     require_permission,
@@ -42,6 +81,23 @@ from app.application.identity.handlers import (
     ActivateUserHandler,
     AssignRoleHandler,
     CreateUserHandler,
+    DeactivateUserHandler,
+    ReactivateUserHandler,
+)
+from app.application.teachers.commands import (
+    CreateTeacherCommand,
+    UpdateTeacherCommand,
+)
+from app.application.teachers.dtos import TeacherDTO
+from app.application.teachers.handlers import (
+    CreateTeacherHandler,
+    GetTeacherByIdHandler,
+    ListTeachersHandler,
+    UpdateTeacherHandler,
+)
+from app.application.teachers.queries import (
+    GetTeacherByIdQuery,
+    ListTeachersQuery,
 )
 from app.db.session import get_db
 from app.domains.identity.repositories.identity_repositories import (
@@ -50,7 +106,14 @@ from app.domains.identity.repositories.identity_repositories import (
 )
 from app.domains.identity.value_objects.email import Email
 from app.domains.shared.current_user import ICurrentUser
-from app.models.teacher import Teacher
+from app.domains.shared.exceptions import ConflictError
+from app.domains.shared.result import Failure, Result
+from app.domains.teachers.identifiers import TeacherId
+from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.teachers.teacher_repository import (
+    SqlAlchemyTeacherRepository,
+)
+from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.models.user import LEGACY_AUTH_DISABLED_HASH, User
 from app.schemas.teacher import (
     TeacherCreate,
@@ -66,40 +129,19 @@ router = APIRouter(
 
 
 class _TeacherAnchor:
-    """Business anchor persistence for the Teacher table (TECH-004).
+    """Legacy anchor persistence for the Teacher table (TECH-004, BCMP-015).
 
-    Retired-layer replacement scoped to this router: joined user load,
-    tenant-scoped queries (ID-008A F4), anchor-row creation and deletion.
+    Retired-layer replacement scoped to this router — now reduced to the
+    IDENTITY/LEGACY ANCHOR only (ADR-041 RT-4): the ``users`` row that
+    satisfies the legacy ``teachers.user_id`` FK and the NOT NULL
+    ``password_hash`` column (non-verifiable sentinel). Nothing
+    authenticates against it (Identity owns credentials); the Teacher
+    row itself is persisted by the application layer (single-writer,
+    RT-6).
     """
 
     def __init__(self, db: Session) -> None:
         self.db = db
-
-    def to_response(self, teacher: Teacher) -> TeacherResponse:
-        """Response contract — profile fields come from the anchor row."""
-        return TeacherResponse(
-            id=teacher.id,
-            user_id=teacher.user_id,
-            employee_code=teacher.employee_code,
-            first_name=teacher.user.first_name,
-            last_name=teacher.user.last_name,
-            email=teacher.user.email,
-            phone=teacher.user.phone,
-            specialization=teacher.specialization,
-            qualification=teacher.qualification,
-            hire_date=teacher.hire_date,
-            salary=teacher.salary,
-            is_active=teacher.user.is_active,
-            created_at=teacher.created_at,
-        )
-
-    def has_employee_code(self, employee_code: str) -> bool:
-        return (
-            self.db.query(Teacher)
-            .filter(Teacher.employee_code == employee_code)
-            .first()
-            is not None
-        )
 
     def anchor_user_email_exists(self, email: str) -> bool:
         """Legacy anchor-table dup check (mirrors the retired service).
@@ -113,15 +155,17 @@ class _TeacherAnchor:
             is not None
         )
 
-    def create_anchor(
+    def create_anchor_user(
         self,
         school_id: str,
         data: TeacherCreate,
-    ) -> TeacherResponse:
-        """Create the business anchor rows (legacy user + teacher).
+    ) -> User:
+        """Create ONLY the legacy ``users`` anchor row (RT-4 — retained).
 
-        Identity was already provisioned by the router; this only appends
-        the required business FK anchor.
+        Identity was already provisioned by the router. The row is
+        flushed (id needed for the teacher FK); the Teacher row is
+        persisted by the CreateTeacherHandler in the SAME transaction
+        (single commit — exactly ONE anchor + ONE teacher row).
         """
         user = User(
             school_id=school_id,
@@ -132,109 +176,114 @@ class _TeacherAnchor:
             password_hash=LEGACY_AUTH_DISABLED_HASH,
             is_active=True,
         )
-
         self.db.add(user)
-
         self.db.flush()
+        return user
 
-        teacher = Teacher(
-            user_id=user.id,
-            employee_code=data.employee_code,
-            specialization=data.specialization,
-            qualification=data.qualification,
-            hire_date=data.hire_date,
-            salary=data.salary,
+
+# ---------------------------------------------------------------------------
+# Mapping + DI (application adapters — never in app/domains/)
+# ---------------------------------------------------------------------------
+
+
+def _to_teacher_response(dto: TeacherDTO) -> TeacherResponse:
+    """Schema boundary — response shape legacy-parity (ADR-041 §9): the
+    profile/business fields now come from the TEACHER row (RT-4/RT-6 —
+    Teacher BC owns the profile representation; ``is_active`` is the
+    authoritative reporting source); ``user_id`` stays the legacy anchor
+    FK; no ``version`` exposed (ADR-028 P4). ``salary`` is normalized to
+    the legacy 2-decimal display (Numeric(10,2) parity — sqlite lacks
+    the PG scale, so the boundary re-quantizes)."""
+    salary = dto.salary
+    if salary is not None:
+        salary = salary.quantize(Decimal("0.01"))
+    return TeacherResponse(
+        id=dto.id,
+        user_id=dto.user_id,
+        employee_code=dto.employee_code,
+        first_name=dto.first_name,
+        last_name=dto.last_name,
+        email=dto.email,
+        phone=dto.phone,
+        specialization=dto.specialization,
+        qualification=dto.qualification,
+        hire_date=dto.hire_date,
+        salary=salary,
+        is_active=dto.is_active,
+        # ``created_at`` is NOT NULL in storage (legacy schema); the DTO
+        # mirrors the nullable-typed precedent — the fallback is
+        # unreachable in practice.
+        created_at=dto.created_at or datetime.now(UTC),
+    )
+
+
+def _teacher_repo(db: Session, tenant_id: str):
+    return SqlAlchemyTeacherRepository(db, tenant_id=tenant_id)
+
+
+def _fail(result: Result[object, Failure]) -> HTTPException:
+    error = result.error_or_none()
+    code = error.code if error is not None else "UNKNOWN"
+    detail = (
+        (error.message if error is not None else "Operation failed")
+        or "Operation failed"
+    )
+    if code == "NOT_FOUND":
+        return HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND, detail=detail
         )
-
-        self.db.add(teacher)
-
-        self.db.commit()
-
-        self.db.refresh(teacher)
-
-        return self.to_response(teacher)
-
-    def get_owned(
-        self,
-        teacher_id: str,
-        school_id: str,
-    ) -> Teacher | None:
-        """Fetch a teacher and enforce tenant ownership (ID-008A F4).
-
-        Returns the teacher when it belongs to ``school_id``; raises 403 for
-        cross-tenant access (the record exists in another tenant). Returns
-        None when no such teacher exists.
-        """
-        teacher = (
-            self.db.query(Teacher)
-            .options(joinedload(Teacher.user))
-            .filter(Teacher.id == teacher_id)
-            .first()
+    if code == "CONFLICT":
+        return HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail=detail
         )
-        if teacher is None:
-            return None
-        if teacher.user.school_id != school_id:
-            raise ForbiddenHTTP("Cross-tenant teacher access is not permitted")
-        return teacher
-
-    def list_owned(
-        self,
-        page: int,
-        page_size: int,
-        search: str | None,
-        school_id: str,
-    ) -> TeacherListResponse:
-        query = (
-            self.db.query(Teacher)
-            .options(joinedload(Teacher.user))
-            .join(Teacher.user)
-            .filter(User.school_id == school_id)
+    if code == "VALIDATION":
+        return HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST, detail=detail
         )
-        if search:
-            query = query.filter(Teacher.employee_code.ilike(f"%{search}%"))
-        total = query.count()
-        teachers = (
-            query.offset((page - 1) * page_size).limit(page_size).all()
+    return HTTPException(
+        status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=detail,
+    )
+
+
+def _run_command(handler, command) -> Any:
+    try:
+        result = handler.handle(command)
+    except ConflictError as exc:
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
+    if result.is_failure:
+        raise _fail(result)
+    return result.unwrap()
+
+
+def _run_query(handler, query):
+    result = handler.handle(query)
+    if result.is_failure:
+        raise _fail(result)
+    return result.unwrap()
+
+
+def _probe_teacher_owned(
+    db: Session, teacher_id: str, tenant_id: str
+) -> None:
+    """ID-008A ownership probe: cross-tenant access to a teacher is 403,
+    never 404, never data; a missing teacher stays 404 (parity)."""
+    entity = SqlAlchemyTeacherRepository(db).get_by_id(TeacherId(teacher_id))
+    if entity is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="Teacher not found",
         )
-        return TeacherListResponse(
-            items=[self.to_response(t) for t in teachers],
-            page=page,
-            page_size=page_size,
-            total=total,
-            pages=ceil(total / page_size) if total else 0,
-        )
+    if entity.tenant_id != tenant_id:
+        raise ForbiddenHTTP("You do not have access to this teacher")
 
-    def update(
-        self,
-        teacher: Teacher,
-        data: TeacherUpdate,
-    ) -> TeacherResponse:
-        values = data.model_dump(exclude_unset=True)
-        user_fields = {"first_name", "last_name", "phone", "is_active"}
-        for key, value in values.items():
-            if key in user_fields:
-                setattr(teacher.user, key, value)
-            else:
-                setattr(teacher, key, value)
-        self.db.commit()
-        self.db.refresh(teacher)
-        return self.to_response(teacher)
 
-    def delete(
-        self,
-        teacher: Teacher,
-    ) -> None:
-        """Delete the business row + its legacy anchor row (R-02).
-
-        The Identity principal and its Teacher membership are untouched:
-        Identity owns identity lifecycle; business endpoints delete only
-        business rows (ID-008). Contract preserved from the retired layer.
-        """
-        user = teacher.user
-        self.db.delete(teacher)
-        if user:
-            self.db.delete(user)
-        self.db.commit()
+# ---------------------------------------------------------------------------
+# Endpoints (4; OpenAPI 89 paths / 117 methods — replaces the legacy
+# 5-method surface; DELETE un-routed -> 405)
+# ---------------------------------------------------------------------------
 
 
 @router.post("/", response_model=TeacherResponse)
@@ -249,13 +298,17 @@ def create_teacher(
     activate_user_handler: ActivateUserHandler = Depends(get_activate_user_handler),
     assign_role_handler: AssignRoleHandler = Depends(get_assign_role_handler),
 ):
-    """Provision a teacher through Identity (ID-008 Phase 2, TECH-004).
+    """Provision a teacher through Identity (ID-008 Phase 2, TECH-004;
+    ADR-041 §7 — exactly ONE Identity principal + ONE legacy anchor +
+    ONE Teacher row).
 
-    Identity owns credentials and roles: the payload password is hashed at
-    the API boundary, the identity user is created (PENDING) and activated,
-    and the Teacher role is assigned with tenant membership (ADR-027 §4).
-    The business aggregate keeps its legacy FK anchor row; nothing
-    authenticates against it.
+    Identity owns credentials, email uniqueness and roles: the payload
+    password is hashed at the API boundary, the identity user is created
+    (PENDING) and activated, and the Teacher role is assigned with
+    tenant membership (ADR-027 §4). The legacy ``users`` row remains the
+    FK anchor (RT-4); the application layer persists the Teacher row in
+    the same transaction. Response 200 (legacy parity — the ratified
+    contract change is DELETE retirement only).
     """
     anchor = _TeacherAnchor(db)
 
@@ -266,7 +319,13 @@ def create_teacher(
             detail={"code": "DUPLICATE_EMAIL", "message": "Email already registered in Identity"},
         )
 
-    if anchor.has_employee_code(data.employee_code):
+    # Tenant-scoped employee-code gate BEFORE any provisioning (legacy
+    # contract: duplicate -> 409 DUPLICATE_EMPLOYEE_CODE with zero
+    # identity rows created; dual-enforced by the application layer and
+    # the pre-existing PG unique index).
+    if _teacher_repo(db, tenant_id).find_by_employee_code(
+        tenant_id, data.employee_code
+    ) is not None:
         raise HTTPException(
             status_code=409,
             detail={"code": "DUPLICATE_EMPLOYEE_CODE", "message": "Employee code already exists"},
@@ -350,7 +409,30 @@ def create_teacher(
             detail={"code": "DUPLICATE_EMAIL", "message": "Email already exists"},
         )
 
-    return anchor.create_anchor(tenant_id, data)
+    # Legacy anchor row (RT-4) — flushed; the Teacher row is persisted by
+    # the application layer in the SAME transaction (single commit).
+    user = anchor.create_anchor_user(tenant_id, data)
+
+    repo = _teacher_repo(db, tenant_id)
+    uow = SessionUnitOfWork(db)
+    publisher = InMemoryEventPublisher()
+    dto = _run_command(
+        CreateTeacherHandler(repo, uow, publisher),
+        CreateTeacherCommand(
+            tenant_id=tenant_id,
+            user_id=str(user.id),
+            employee_code=data.employee_code,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            email=str(data.email),
+            phone=data.phone,
+            specialization=data.specialization,
+            qualification=data.qualification,
+            hire_date=data.hire_date,
+            salary=data.salary,
+        ),
+    )
+    return _to_teacher_response(dto)
 
 
 @router.get("/{teacher_id}", response_model=TeacherResponse)
@@ -360,18 +442,12 @@ def get_teacher(
     current_user: ICurrentUser = Depends(require_permission("teachers.view")),
     tenant_id: str = Depends(get_current_tenant),
 ):
-
-    anchor = _TeacherAnchor(db)
-
-    teacher = anchor.get_owned(teacher_id, tenant_id)
-
-    if teacher is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Teacher not found",
-        )
-
-    return anchor.to_response(teacher)
+    _probe_teacher_owned(db, teacher_id, tenant_id)
+    dto = _run_query(
+        GetTeacherByIdHandler(_teacher_repo(db, tenant_id)),
+        GetTeacherByIdQuery(tenant_id=tenant_id, teacher_id=teacher_id),
+    )
+    return _to_teacher_response(dto)
 
 
 @router.get("/", response_model=TeacherListResponse)
@@ -383,14 +459,21 @@ def list_teachers(
     current_user: ICurrentUser = Depends(require_permission("teachers.view")),
     tenant_id: str = Depends(get_current_tenant),
 ):
-
-    anchor = _TeacherAnchor(db)
-
-    return anchor.list_owned(
+    dtos, total = _run_query(
+        ListTeachersHandler(_teacher_repo(db, tenant_id)),
+        ListTeachersQuery(
+            tenant_id=tenant_id,
+            page=page,
+            page_size=page_size,
+            search=search,
+        ),
+    )
+    return TeacherListResponse(
+        items=[_to_teacher_response(d) for d in dtos],
         page=page,
         page_size=page_size,
-        search=search,
-        school_id=tenant_id,
+        total=total,
+        pages=ceil(total / page_size) if total else 0,
     )
 
 
@@ -401,39 +484,51 @@ def update_teacher(
     db: Session = Depends(get_db),
     current_user: ICurrentUser = Depends(require_permission("teachers.update")),
     tenant_id: str = Depends(get_current_tenant),
+    deactivate_user_handler: DeactivateUserHandler = Depends(
+        get_deactivate_user_handler
+    ),
+    reactivate_user_handler: ReactivateUserHandler = Depends(
+        get_reactivate_user_handler
+    ),
+    identity_user_repo: IUserRepository = Depends(get_user_repository),
 ):
+    """Field edits + the ratified lifecycle edge (RT-1…RT-6).
 
-    anchor = _TeacherAnchor(db)
-
-    teacher = anchor.get_owned(teacher_id, tenant_id)
-
-    if teacher is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Teacher not found",
-        )
-
-    return anchor.update(teacher, data)
-
-
-@router.delete("/{teacher_id}")
-def delete_teacher(
-    teacher_id: str,
-    db: Session = Depends(get_db),
-    current_user: ICurrentUser = Depends(require_permission("teachers.delete")),
-    tenant_id: str = Depends(get_current_tenant),
-):
-
-    anchor = _TeacherAnchor(db)
-
-    teacher = anchor.get_owned(teacher_id, tenant_id)
-
-    if teacher is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Teacher not found",
-        )
-
-    anchor.delete(teacher)
-
-    return {"message": "Teacher deleted successfully"}
+    PUT ``is_active=false`` deactivates (soft-terminal — replaces
+    DELETE): the EXISTING Identity suspension machinery runs FIRST
+    (SUSPENDED + credentials deactivated + auth blocked — RT-2), then
+    the authoritative business boolean flips (RT-6). PUT
+    ``is_active=true`` reactivates SAME-RECORD (RT-5): the business
+    boolean flips first, then ``User.reactivate()`` (SUSPENDED -> ACTIVE
+    + credentials restored — no re-provisioning, no forced password
+    reset). Roles/membership are preserved and inert while SUSPENDED
+    (RT-3). ``inactive -> inactive`` -> 400 (no status machine, RT-8);
+    ``active -> active`` is a no-op.
+    """
+    _probe_teacher_owned(db, teacher_id, tenant_id)
+    repo = _teacher_repo(db, tenant_id)
+    uow = SessionUnitOfWork(db)
+    publisher = InMemoryEventPublisher()
+    dto = _run_command(
+        UpdateTeacherHandler(
+            repo,
+            uow,
+            publisher,
+            deactivate_user_handler,
+            reactivate_user_handler,
+            identity_user_repo,
+        ),
+        UpdateTeacherCommand(
+            tenant_id=tenant_id,
+            teacher_id=teacher_id,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            phone=data.phone,
+            specialization=data.specialization,
+            qualification=data.qualification,
+            hire_date=data.hire_date,
+            salary=data.salary,
+            is_active=data.is_active,
+        ),
+    )
+    return _to_teacher_response(dto)

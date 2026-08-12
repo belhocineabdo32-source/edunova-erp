@@ -54,7 +54,9 @@ BASELINE_ROLES = [
             "teachers.view",
             "teachers.create",
             "teachers.update",
-            "teachers.delete",
+            # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
+            # delete — ``teachers.delete`` REMOVED; the DELETE verb is
+            # un-routed -> 405)
             "teaching.record_attendance",
             # BCMP-006 (Admission BC — ADR-033; super_admin bypasses every
             # policy — BR-AUTHZ-07 — these are informational)
@@ -103,7 +105,8 @@ BASELINE_ROLES = [
             "teachers.view",
             "teachers.create",
             "teachers.update",
-            "teachers.delete",
+            # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
+            # delete — ``teachers.delete`` REMOVED)
             "academic_years.view",
             "academic_years.create",
             "academic_years.update",
@@ -195,7 +198,9 @@ def _reconcile_permissions(
     Only the role's permission rows are reconciled — the role's own
     attributes (name, scope, description, is_system, assignments) are
     never touched. Pruning is limited to codes absent from the canonical
-    matrix, so legitimate permissions (e.g. teachers.delete) are preserved.
+    matrix, so legitimate permissions are preserved (BCMP-015: the
+    obsolete ``teachers.delete`` code is pruned from legacy DBs by this
+    exact mechanism).
     """
     for code in list(role.permissions):
         if code not in codes:
