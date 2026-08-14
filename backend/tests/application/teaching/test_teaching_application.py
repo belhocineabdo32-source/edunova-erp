@@ -38,6 +38,12 @@ from app.application.teaching.queries import (
     ListLessonsQuery,
 )
 from app.domains.teaching.entities.lesson import Lesson
+from app.domains.teaching.events import (
+    LessonCompleted,
+    LevelCompleted,
+    LevelMidpoint,
+    UnitCompleted,
+)
 from app.domains.teaching.repositories import LessonRepository
 
 
@@ -260,7 +266,7 @@ class TestCompleteLessonHandler:
         repo.add(lesson)
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CompleteLessonHandler(repo, uow, publisher)
+        handler = CompleteLessonHandler(repo, uow, publisher, tenant_id="tenant-1")
 
         result = handler.handle(
             CompleteLessonCommand(
@@ -281,7 +287,7 @@ class TestCompleteLessonHandler:
         repo = InMemoryLessonRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CompleteLessonHandler(repo, uow, publisher)
+        handler = CompleteLessonHandler(repo, uow, publisher, tenant_id="tenant-1")
 
         result = handler.handle(
             CompleteLessonCommand(
@@ -291,6 +297,123 @@ class TestCompleteLessonHandler:
 
         assert result.is_failure
         assert result.error_or_none().code == "NOT_FOUND"
+
+
+class TestCompleteLessonHandlerEventContractV2:
+    """Teaching Event Contract v2 (TEACH-002): the three integration events
+    (UnitCompleted, LevelMidpoint, LevelCompleted) carry event_version=2 and
+    tenant_id populated from the authenticated tenant context via
+    application-layer enrichment. The six internal events remain v1 and
+    tenant-free; the Lesson aggregate stays untouched."""
+
+    def _complete_lesson(
+        self,
+        tenant_id="tenant-1",
+        *,
+        lesson_number=1,
+        unit_number=None,
+        unit_last_lesson_number=None,
+        level_last_lesson_number=None,
+    ):
+        repo = InMemoryLessonRepository()
+        lesson = Lesson.create(
+            group_id="g1",
+            lesson_number=lesson_number,
+            level_code="L1",
+            program_code="P1",
+            teacher_id="t1",
+            teacher_name="T1",
+            unit_number=unit_number,
+            unit_last_lesson_number=unit_last_lesson_number,
+            level_last_lesson_number=level_last_lesson_number,
+        )
+        lesson.pull_events()
+        lesson.begin()
+        lesson.pull_events()
+        repo.add(lesson)
+        uow = FakeUnitOfWork()
+        publisher = FakeEventPublisher()
+        handler = CompleteLessonHandler(repo, uow, publisher, tenant_id=tenant_id)
+
+        result = handler.handle(
+            CompleteLessonCommand(
+                lesson_id=lesson.id,
+                topic="Algebra",
+                materials_covered="Book1",
+                teacher_id="t1",
+            )
+        )
+
+        assert result.is_success
+        return publisher.published_events
+
+    def test_unit_completed_is_v2_with_tenant_id(self):
+        events = self._complete_lesson(
+            tenant_id="tenant-42",
+            unit_number=1,
+            unit_last_lesson_number=1,
+            level_last_lesson_number=1,
+        )
+        unit = next(e for e in events if isinstance(e, UnitCompleted))
+        assert unit.event_version == 2
+        assert unit.tenant_id == "tenant-42"
+
+    def test_level_completed_is_v2_with_tenant_id(self):
+        events = self._complete_lesson(
+            tenant_id="tenant-42",
+            unit_number=1,
+            unit_last_lesson_number=1,
+            level_last_lesson_number=1,
+        )
+        level = next(e for e in events if isinstance(e, LevelCompleted))
+        assert level.event_version == 2
+        assert level.tenant_id == "tenant-42"
+
+    def test_level_midpoint_is_v2_with_tenant_id(self):
+        events = self._complete_lesson(
+            lesson_number=2, unit_last_lesson_number=2, level_last_lesson_number=5
+        )
+        midpoint = next(e for e in events if isinstance(e, LevelMidpoint))
+        assert midpoint.event_version == 2
+        assert midpoint.tenant_id == "tenant-1"
+
+    def test_existing_fields_preserved(self):
+        events = self._complete_lesson(
+            unit_number=1,
+            unit_last_lesson_number=1,
+            level_last_lesson_number=1,
+        )
+        unit = next(e for e in events if isinstance(e, UnitCompleted))
+        level = next(e for e in events if isinstance(e, LevelCompleted))
+        assert unit.lesson_id
+        assert unit.program_code == "P1"
+        assert unit.level_code == "L1"
+        assert unit.unit_number == 1
+        assert unit.completed_at is not None
+        assert level.lesson_id
+        assert level.program_code == "P1"
+        assert level.level_code == "L1"
+        assert level.completed_at is not None
+
+    def test_internal_events_remain_v1_without_tenant_id(self):
+        events = self._complete_lesson(
+            unit_number=1,
+            unit_last_lesson_number=1,
+            level_last_lesson_number=1,
+        )
+        completed = next(e for e in events if isinstance(e, LessonCompleted))
+        assert completed.event_version == 1
+        assert not hasattr(completed, "tenant_id")
+
+    def test_tenant_id_not_fabricated_from_arbitrary_data(self):
+        events = self._complete_lesson(
+            tenant_id="tenant-7",
+            unit_number=1,
+            unit_last_lesson_number=1,
+        )
+        unit = next(e for e in events if isinstance(e, UnitCompleted))
+        assert unit.tenant_id == "tenant-7"
+        assert unit.tenant_id != ""
 
 
 class TestCancelLessonHandler:

@@ -30,7 +30,7 @@ jobs:
         run: mypy backend/app/
 
       - name: Tests
-        run: pytest backend/tests/domains/ backend/tests/application/ -q --tb=short
+        run: pytest tests/ -q --tb=short
 
       - name: Generate release notes
         run: |

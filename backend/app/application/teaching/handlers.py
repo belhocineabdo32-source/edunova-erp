@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
 from app.application.query import QueryHandler
@@ -23,10 +25,39 @@ from app.application.teaching.queries import (
     ListLessonsQuery,
 )
 from app.application.unit_of_work import UnitOfWork
+from app.domains.shared.domain_event import DomainEvent
 from app.domains.shared.result import Failure, Result
 from app.domains.teaching.entities.lesson import Lesson
+from app.domains.teaching.events import LevelCompleted, LevelMidpoint, UnitCompleted
 from app.domains.teaching.exceptions import InvalidLessonStateError
 from app.domains.teaching.repositories import LessonRepository
+
+# Teaching integration events (Event Contract v2 — TEACH-002). These are the
+# only Teaching events that carry `tenant_id`; the six internal events are
+# unchanged at v1. The Lesson aggregate never sees tenant context — it is
+# attached here, at the application boundary, from the authenticated tenant
+# (ICurrentUser.tenant_id via get_current_tenant).
+
+
+def _enrich_tenant(
+    events: list[DomainEvent], tenant_id: str
+) -> list[DomainEvent]:
+    """Attach the authenticated tenant to Teaching integration events (v2).
+
+    Application-layer enrichment only: internal events pass through
+    unchanged, and no aggregate or domain code is tenant-aware.
+    """
+    enriched: list[DomainEvent] = []
+    for event in events:
+        if isinstance(event, UnitCompleted):
+            enriched.append(replace(event, tenant_id=tenant_id))
+        elif isinstance(event, LevelMidpoint):
+            enriched.append(replace(event, tenant_id=tenant_id))
+        elif isinstance(event, LevelCompleted):
+            enriched.append(replace(event, tenant_id=tenant_id))
+        else:
+            enriched.append(event)
+    return enriched
 
 
 def _lesson_to_dto(lesson: Lesson) -> LessonDTO:
@@ -141,10 +172,12 @@ class CompleteLessonHandler(
         repository: LessonRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        tenant_id: str,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._tenant_id = tenant_id
 
     def handle(
         self, command: CompleteLessonCommand
@@ -168,7 +201,9 @@ class CompleteLessonHandler(
             return Result.failure(_handle_domain_error(e))
         self._repository.update(lesson)
         self._uow.commit()
-        self._event_publisher.publish_many(lesson.pull_events())
+        self._event_publisher.publish_many(
+            _enrich_tenant(lesson.pull_events(), self._tenant_id)
+        )
         return Result.success(_lesson_to_dto(lesson))
 
 

@@ -2,6 +2,70 @@
 
 ---
 
+## [10.78.0] — 2026-08-14
+
+### Release Signing Key — VERIFIED & ATTESTED (verification/attestation act; no release execution)
+
+The ARB-supplied public release-signing key was verified cryptographically via fresh-keyring GPG import (twice): fingerprint `55FC9D1C1691FB77C865E803B9D714B591BD1D03` exact match; identity `EduNova Release <belhocineabdo32@gmail.com>`; RSA 4096 [SC]; created 2026-08-14; expires 2028-08-13. Attestation added: `docs/security/EduNova-Release-Public-Key.asc` (public only) + `docs/git/RELEASE_PROCESS.md` attestation section (identity/fingerprint/type/dates/third-party verification procedure). Zero private-key blocks; private key EXTERNAL; no secrets/passphrases introduced. v2.0.0 tag NOT CREATED; signing NOT EXECUTED; GitHub Release NOT CREATED; product SemVer unchanged (v1.0.1 current; 10.78.0 = project scale). Certification CERTIFIED WITH FINDINGS (F-01…F-04 open); R-01 historical, not retroactive; C-1/C-2 open. Remaining prerequisites: release notes, signed tag. P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016. Registers: PROJECT_STATUS 10.78.0, HANDOFF.
+
+---
+
+## [10.77.0] — 2026-08-12
+
+### Release Execution Prerequisites — IMPLEMENTED (D-1…D-5; no release execution)
+
+Board-ratified prerequisites implemented: **(1) GPG signing runbook** in `docs/git/RELEASE_PROCESS.md` — D-1 GPG/OpenPGP (`git tag -s`); D-2 dedicated release key (ARB-designated authority; private key provisioned outside repo, never committed); D-3 dedicated EduNova release identity; D-4 repository-controlled public-key attestation + `git tag -v` verification procedure; **PUBLIC KEY ATTESTATION PENDING ARB KEY PROVISIONING** (no fabricated key/fingerprint/email). **(2) release.yml aligned with D-5** — Tests step runs the full repository-standard suite `pytest tests/ -q --tb=short` (ci.yml-aligned) before Publish Release; YAML valid; ordering verified (Tests before Publish); no workflow redesign, no ci.yml change. Zero secrets/private keys introduced. No application code/test/event/schema/API/migration changes. **Release execution NOT performed** — no tag, no signing, no GitHub Release, no publication; product SemVer unchanged (v1.0.1 current; 10.77.0 = project scale). Certification CERTIFIED WITH FINDINGS (F-01…F-04 open); R-01 historical, not retroactive; C-1/C-2 open. Remaining prerequisites: ARB key provisioning (external), attestation material, release notes, signed tag. P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016. Registers: PROJECT_STATUS 10.77.0, HANDOFF.
+
+---
+
+## [10.76.0] — 2026-08-12
+
+### Release Signing & Pipeline Decision — RECORDED (governance recording act; zero code/CI/release changes)
+
+The Architecture Board ratified D-1…D-5 per `verification/RELEASE_2_0_0_SIGNING_PIPELINE_DECISION.md`: **D-1** GPG/OpenPGP; **D-2** dedicated release-signing key (ARB-designated authority; private key never in repo); **D-3** dedicated EduNova release identity; **D-4** repository-controlled public-key attestation with documented verification; **D-5** release.yml must run the full repository-standard suite before v2.0.0 publication (aligned with ci.yml — CI change = separate authorized act, NOT performed). v2.0.0 remains the authorized MAJOR target. Certification CERTIFIED WITH FINDINGS (F-01…F-04 open); R-01 historical, not retroactive; C-1/C-2 open. **No release execution** — no key/tag/signing/publication; product SemVer unchanged (v1.0.1 current; 10.76.0 = project scale). Execution prerequisites pending: GPG runbook, key provisioning, identity binding, attestation, release.yml alignment, release notes, signed tag. P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016. Registers: PROJECT_STATUS 10.76.0, HANDOFF.
+
+---
+
+## [10.75.0] — 2026-08-12
+
+### Release v2.0.0 — BOARD-AUTHORIZED (governance recording act; zero code/schema/API/test changes; no release execution)
+
+The Architecture Board authorized **EduNova ERP v2.0.0** (MAJOR; integration-event contract change) per `verification/RELEASE_2_0_0_BOARD_AUTHORIZATION.md`. Authority: ARB. Certified basis: RFC-001 → Architecture Review (APPROVED WITH CONDITIONS) → ADR-042 (ARB-RATIFIED) → TEACH-002 v2 → **CERTIFIED WITH FINDINGS** (F-01/F-02/F-03 informational, F-04 non-blocking — acknowledged, open). R-01 acknowledged (not closed, no retroactive authorization); C-1/C-2 remain OPEN. Board decisions: tag MUST be cryptographically signed; signing technology/key/verification to be documented before execution; release notes = v1.0.1 structure + v2.0.0 governance/certification info. **Release execution NOT performed** — no tag, no signing, no publication; product SemVer unchanged (v1.0.1 current; 10.75.0 = project tracking scale). Execution prerequisites: signing mechanism documented/verified, release notes, signed tag, state sync. P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016. Registers: PROJECT_STATUS 10.75.0, HANDOFF.
+
+---
+
+## [10.74.0] — 2026-08-12
+
+### ADR-042 — ARB-RATIFIED — Teaching Event Contract v2 (recording act; governance only — zero code/schema/API/test/event changes)
+
+The Architecture Board ratified ADR-042 with existing conditions C-1 and C-2 (`verification/ADR_042_BOARD_RATIFICATION.md` — Decision: RATIFIED; `verification/ADR_042_RATIFICATION_REVIEW.md` — RT-1…RT-7 CONFIRMED, RT-8 decided RATIFY). ADR-042 APPROVED → **ARB-RATIFIED**: `tenant_id` on `UnitCompleted`/`LevelMidpoint`/`LevelCompleted`; `event_version` 1 → 2 (TEACH-002 added-field rule); application-layer enrichment; Lesson aggregate tenant-free; six internal events v1 tenant-free; zero consumers. Conditions C-1/C-2 remain OPEN future conditions; R-01 governance-sequence non-conformance preserved (no retroactive authorization). Release NOT AUTHORIZED; Release Certification NOT SATISFIED; next act = RELEASE CERTIFICATION PLANNING (separate act). P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016; no release tag. Registers: ADR_INDEX (ADR-042 ARB-RATIFIED), PROJECT_STATUS 10.74.0 (project scale), HANDOFF.
+
+---
+
+## [10.73.0] — 2026-08-12
+
+### ADR-042 — Teaching Event Contract v2 (tenant_id on Integration Events) — APPROVED (governance-only; zero code/schema/API/test changes)
+
+ADR-042 (`docs/architecture/adr/ADR-042-teaching-event-contract-v2.md`) ratifies the Teaching Event Contract v2 change as a Core Domain integration-event contract change: `tenant_id` on `UnitCompleted`/`LevelMidpoint`/`LevelCompleted`; `event_version` 1 → 2 (TEACH-002 added-field rule, non-breaking minor event bump); tenant = authenticated `ICurrentUser.tenant_id` → `get_current_tenant` → application-layer enrichment (`_enrich_tenant`, post-commit/pre-publish); Lesson aggregate tenant-free (zero HTTP/JWT in domain); six internal events stay v1 tenant-free; no schema/migration/API change. **Chain:** RFC-001 → Architecture Review (ARCHITECTURALLY APPROVED WITH CONDITIONS; Q1–Q10 PASS/CONDITIONAL; 0 blockers; C-1/C-2) → ADR-042. **Governance-sequence fact:** implementation pre-existed the formal RFC → AR → ADR chain (R-01 gap, process non-conformance); ADR-042 claims no retroactive authorization. **Release boundary:** event versioning independent from release SemVer; future release containing this change = MAJOR-classified; release NOT authorized; Release Certification NOT SATISFIED; ARB ratification PENDING (Constitution §12). P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT. BCMP-013 NOT AUTHORIZED; Workflow HOLD; no BCMP-016; no release tag. Registers: ADR_INDEX 18 APPROVED (020–042), PROJECT_STATUS 10.73.0 (project scale), HANDOFF.
+
+---
+
+## [10.72.0] — 2026-08-12
+
+### TEACH-002 Re-frozen at v2 — Teaching Event Contract v2 documented (documentation/governance act; zero code/schema/API/test changes)
+
+The Teaching Event Catalog (`edunova-blueprint/governance/TEACHING_EVENT_CATALOG.md`, TEACH-002) re-frozen at **v2** documenting the verified contract: `UnitCompleted`, `LevelMidpoint`, `LevelCompleted` at event version 2 with `tenant_id` (authenticated tenant context `ICurrentUser.tenant_id`, application-layer enrichment pre-publication, aggregate tenant-free); six internal events unchanged at v1 tenant-free. Catalog records the v1 → v2 contract-evolution entry (non-breaking minor bump per the established TEACH-002 rule), tenant semantics, and **versioning independence** (event v2 ≠ product release v2; release SemVer unchanged — `docs/git/VERSIONING_POLICY.md` governs release SemVer separately; `verification/EDUNOVA_V1_EVENT_VERSIONING_GOVERNANCE_RESOLUTION.md`). Freeze metadata: original 2026-07-28 (v1) · re-freeze 2026-08-12 (v2). Preceded by the independent read-only review of the v2 implementation — **PASS — READY FOR TEACH-002 RE-FREEZE** (3 PASS / 2 MINOR / 0 MAJOR / 0 BLOCKER; `tenant_id: str = ""` default ACCEPTABLE/repository-supported — Enrollment precedent). P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT (no repository ratification artifact). BCMP-013 Scheduling NOT AUTHORIZED; Workflow HOLD; no BCMP-016; no ADR. State: `PROJECT_STATUS.yaml` 10.72.0 (project tracking scale), `HANDOFF.md`. Previous history preserved in full.
+
+---
+
+## [10.71.0] — 2026-08-12
+
+### Teaching Event Contract v2 — tenant_id on integration events (authorized implementation act; NOT a BCMP / NOT a release / NO ADR)
+
+Authorized scope executed exactly: the **three Teaching integration events** (`UnitCompleted`, `LevelMidpoint`, `LevelCompleted`) gained `tenant_id` and evolved `event_version` **1 → 2** per TEACH-002 (added payload field = non-breaking minor bump; `verification/EDUNOVA_V1_EVENT_VERSIONING_GOVERNANCE_RESOLUTION.md` — event versioning and release SemVer are independent dimensions). Existing fields, names, ordering, and business semantics preserved; the six internal events stay v1 tenant-free; `Lesson` aggregate, commands, DTOs, API contract, persistence, and shared `DomainEvent` base untouched. Tenant sourced exclusively from the authenticated context (`ICurrentUser.tenant_id` → `get_current_tenant`) and attached by **application-layer enrichment** in `CompleteLessonHandler` (`_enrich_tenant`, `dataclasses.replace` post-pull/pre-publish). Gates re-executed: pytest **2,534 passed / 0 failed** (2,528 + 6 new v2-contract tests); Teaching-scoped 163 passed; ruff app/ clean; mypy app/ 627 files; compileall + configure_mappers OK; **zero migration / schema / API / seed change**; EduNova release SemVer unchanged. `PROJECT_STATUS.yaml` registers at **10.71.0** (project tracking scale). P/D-1…P/D-5 remain USER-PROVIDED GOVERNANCE CONTEXT (no repository ratification artifact). BCMP-013 Scheduling NOT AUTHORIZED; Workflow HOLD; BCMP-016 not created. Report: `verification/EDUNOVA_V1_TEACHING_EVENT_CONTRACT_V2_IMPLEMENTATION_REPORT.md`.
+
+---
+
 ## [10.70.0] — 2026-08-11
 
 ### BCMP-015 — Teacher Domain Modernization — IMPLEMENTED, CERTIFIED, STAGE-7 COMPLETE

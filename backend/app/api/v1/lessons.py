@@ -263,7 +263,7 @@ def complete_lesson(
     uow: UnitOfWork = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
     return _run_command(
-        CompleteLessonHandler(repo, uow, publisher),
+        CompleteLessonHandler(repo, uow, publisher, tenant_id=tenant_id),
         CompleteLessonCommand(
             lesson_id,
             topic=data.topic,
