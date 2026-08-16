@@ -4,11 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.v1.identity.dependencies import (
     get_activate_user_handler,
+    get_authorization_service,
     get_create_user_handler,
     get_current_user_required,
     get_password_hasher,
     get_user_repository,
+    require_system_role,
 )
+from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.api.v1.identity.schemas import (
     UserCreateRequest,
     UserResponse,
@@ -22,6 +25,7 @@ from app.application.identity.handlers import (
     ActivateUserHandler,
     CreateUserHandler,
 )
+from app.domains.identity.authorization import AuthorizationService, RequireSystemRole
 from app.domains.identity.repositories.identity_repositories import IUserRepository
 from app.domains.identity.value_objects.email import Email
 from app.domains.shared.current_user import ICurrentUser
@@ -89,9 +93,13 @@ The user starts in PENDING status and must be activated.
 async def create_user(
     request: UserCreateRequest,
     handler: CreateUserHandler = Depends(get_create_user_handler),
-    current_user: ICurrentUser = Depends(get_current_user_required),
+    current_user: ICurrentUser = Depends(require_system_role("super_admin")),
 ) -> UserResponse:
     """Create a new user identity (Person → Identity User provisioning).
+
+    Identity-plane administration — super_admin only (same boundary as role
+    management; BR-AUTHZ-07 super-admin bypass). Ordinary authenticated users
+    must not provision identities.
 
     The plaintext ``password`` (when provided) is hashed at the API boundary
     with the identity Argon2Hasher; the application layer only ever sees an
@@ -179,9 +187,13 @@ async def get_user(
 async def get_user_by_email(
     email: str,
     user_repo: IUserRepository = Depends(get_user_repository),
-    current_user: ICurrentUser = Depends(get_current_user_required),
+    current_user: ICurrentUser = Depends(require_system_role("super_admin")),
 ) -> UserResponse:
-    """Get user by email."""
+    """Get user by email.
+
+    Email-address enumeration is an identity-administration concern —
+    super_admin only (ordinary users resolve themselves via /users/me).
+    """
     user = user_repo.get_by_email(Email(value=email))
     if user is None:
         raise HTTPException(
@@ -202,10 +214,12 @@ async def get_user_by_email(
 Activate a PENDING or SUSPENDED user identity.
 
 Activation is required before the user can authenticate (login gate).
+Identity-plane administration — super_admin only.
     """,
     responses={
         200: {"description": "User activated"},
         401: {"description": "Authentication required"},
+        403: {"description": "Insufficient permissions (super_admin required)"},
         404: {"description": "User not found"},
         500: {"description": "Internal server error"},
     },
@@ -213,7 +227,7 @@ Activation is required before the user can authenticate (login gate).
 async def activate_user(
     user_id: str,
     handler: ActivateUserHandler = Depends(get_activate_user_handler),
-    current_user: ICurrentUser = Depends(get_current_user_required),
+    current_user: ICurrentUser = Depends(require_system_role("super_admin")),
 ) -> UserResponse:
     """Activate a user identity via the application handler."""
     result = handler.handle(ActivateUserCommand(user_id=user_id))
@@ -278,8 +292,20 @@ async def get_user_sessions(
     user_id: str,
     user_repo: IUserRepository = Depends(get_user_repository),
     current_user: ICurrentUser = Depends(get_current_user_required),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
 ):
-    """List user's sessions."""
+    """List user's sessions.
+
+    Session listing is owner-scoped: a user may list only their own
+    sessions; anyone else's requires the super_admin system role.
+    """
+    if str(current_user.user_id) != user_id:
+        decision = authorization_service.authorize(
+            current_user, RequireSystemRole("super_admin"),
+        )
+        if not decision.is_allowed:
+            raise ForbiddenHTTP("Sessions can only be listed by their owner or a super admin")
+
     user = user_repo.get_by_id(UserId(user_id))
     if user is None:
         raise HTTPException(

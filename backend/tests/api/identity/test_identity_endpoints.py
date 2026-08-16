@@ -334,17 +334,14 @@ class TestUserEndpoints:
         data = response.json()
         assert data["code"] == "NOT_FOUND"
 
-    def test_get_user_by_email(self, client, seed_user):
-        """GET /api/v1/users/by-email/{email}."""
-        login_resp = client.post(
-            "/api/v1/auth/login",
-            json={"email": "test@example.com", "password": "correct horse battery staple"},
-        )
-        access_token = login_resp.json()["access_token"]
+    def test_get_user_by_email(self, client, seed_user, test_engine):
+        """GET /api/v1/users/by-email/{email} — super_admin only (email
+        lookup is identity administration; ordinary users use /users/me)."""
+        token = _super_admin_token(client, test_engine)
 
         response = client.get(
             "/api/v1/users/by-email/test@example.com",
-            headers={"Authorization": f"Bearer {access_token}"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 200
         data = response.json()
@@ -565,9 +562,10 @@ class TestIdentityProvisioning:
     def _auth(token):
         return {"Authorization": f"Bearer {token}"}
 
-    def test_create_user_provisions_pending_identity(self, client, seed_user):
-        """POST /api/v1/users -> PENDING, login gate closed until activation."""
-        token = self._login(client)
+    def test_create_user_provisions_pending_identity(self, client, seed_user, test_engine):
+        """POST /api/v1/users (super_admin) -> PENDING, login gate closed
+        until activation."""
+        token = _super_admin_token(client, test_engine)
         response = client.post(
             "/api/v1/users",
             json={"email": "provision@example.com", "password": "provisionpass1"},
@@ -583,9 +581,10 @@ class TestIdentityProvisioning:
         )
         assert login_resp.status_code == 401
 
-    def test_activate_user_enables_login(self, client, seed_user):
-        """POST /api/v1/users/{id}/activate -> ACTIVE and able to log in."""
-        token = self._login(client)
+    def test_activate_user_enables_login(self, client, seed_user, test_engine):
+        """POST /api/v1/users/{id}/activate (super_admin) -> ACTIVE and
+        able to log in."""
+        token = _super_admin_token(client, test_engine)
         created = client.post(
             "/api/v1/users",
             json={"email": "activate@example.com", "password": "activatepass1"},
@@ -648,6 +647,200 @@ class TestIdentityProvisioning:
         )
         assert revoke_resp.status_code == 200
         assert revoke_resp.json()["revoked_at"] is not None
+
+
+class TestIdentityAdminHardening:
+    """Identity-plane administration boundaries (security hardening act).
+
+    User provisioning/activation/email-lookup are super_admin-only (same
+    boundary as role management, BR-AUTHZ-07); session data (incl.
+    IP/user-agent) is owner-scoped — a user reads only their own sessions
+    regardless of tenant membership.
+    """
+
+    @staticmethod
+    def _ordinary_token(client):
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "test@example.com", "password": "correct horse battery staple"},
+        )
+        assert resp.status_code == 200
+        return resp.json()["access_token"]
+
+    @staticmethod
+    def _auth(token):
+        return {"Authorization": f"Bearer {token}"}
+
+    @staticmethod
+    def _provision_user(client, admin_token, email, password):
+        created = client.post(
+            "/api/v1/users",
+            json={"email": email, "password": password},
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert created.status_code == 201, created.text
+        user_id = created.json()["id"]
+        activated = client.post(
+            f"/api/v1/users/{user_id}/activate",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+        assert activated.status_code == 200, activated.text
+        return user_id
+
+    def test_ordinary_user_denied_user_provisioning(self, client, seed_user):
+        """Ordinary authenticated user cannot POST /users (403)."""
+        token = self._ordinary_token(client)
+        response = client.post(
+            "/api/v1/users",
+            json={"email": "rogue@example.com", "password": "roguepass1"},
+            headers=self._auth(token),
+        )
+        assert response.status_code == 403
+
+    def test_ordinary_user_denied_user_activation(self, client, seed_user, test_engine):
+        """Ordinary authenticated user cannot activate users (403)."""
+        token = self._ordinary_token(client)
+        admin_token = _super_admin_token(client, test_engine)
+        user_id = self._provision_user(client, admin_token, "victim@example.com", "victimpass1")
+
+        response = client.post(
+            f"/api/v1/users/{user_id}/activate",
+            headers=self._auth(token),
+        )
+        assert response.status_code == 403
+
+    def test_ordinary_user_denied_email_lookup(self, client, seed_user):
+        """Ordinary authenticated user cannot look users up by email (403) —
+        no email enumeration."""
+        token = self._ordinary_token(client)
+        response = client.get(
+            "/api/v1/users/by-email/test@example.com",
+            headers=self._auth(token),
+        )
+        assert response.status_code == 403
+
+    def test_ordinary_user_denied_other_users_sessions(self, client, seed_user, test_engine):
+        """Ordinary user cannot enumerate another user's sessions (403) on
+        any of the three session-read paths."""
+        token = self._ordinary_token(client)
+        admin_token = _super_admin_token(client, test_engine)
+        other_id = self._provision_user(client, admin_token, "other@example.com", "otherpass1")
+
+        assert client.get(
+            f"/api/v1/sessions/user/{other_id}", headers=self._auth(token),
+        ).status_code == 403
+        assert client.get(
+            f"/api/v1/sessions/user/{other_id}/active", headers=self._auth(token),
+        ).status_code == 403
+        assert client.get(
+            f"/api/v1/users/{other_id}/sessions", headers=self._auth(token),
+        ).status_code == 403
+
+    def test_user_can_list_own_sessions(self, client, seed_user):
+        """Self session listing remains fully functional (200)."""
+        token = self._ordinary_token(client)
+        assert client.get(
+            f"/api/v1/sessions/user/{seed_user.id}", headers=self._auth(token),
+        ).status_code == 200
+        assert client.get(
+            f"/api/v1/sessions/user/{seed_user.id}/active", headers=self._auth(token),
+        ).status_code == 200
+        assert client.get(
+            f"/api/v1/users/{seed_user.id}/sessions", headers=self._auth(token),
+        ).status_code == 200
+
+    def test_super_admin_administration_remains_functional(self, client, seed_user, test_engine):
+        """Super admin can provision, activate, look up by email, and read
+        another user's sessions (legitimate operational behavior)."""
+        admin_token = _super_admin_token(client, test_engine)
+        headers = self._auth(admin_token)
+
+        created = client.post(
+            "/api/v1/users",
+            json={"email": "adminflow@example.com", "password": "adminflowpass1"},
+            headers=headers,
+        )
+        assert created.status_code == 201
+        user_id = created.json()["id"]
+
+        activated = client.post(f"/api/v1/users/{user_id}/activate", headers=headers)
+        assert activated.status_code == 200
+        assert activated.json()["status"] == "ACTIVE"
+
+        by_email = client.get("/api/v1/users/by-email/adminflow@example.com", headers=headers)
+        assert by_email.status_code == 200
+        assert by_email.json()["id"] == user_id
+
+        sessions = client.get(f"/api/v1/sessions/user/{user_id}", headers=headers)
+        assert sessions.status_code == 200
+        assert "sessions" in sessions.json()
+
+    def test_same_tenant_membership_does_not_widen_session_access(
+        self, client, seed_user, test_engine,
+    ):
+        """Two users holding the SAME tenant role still cannot read each
+        other's sessions — session visibility is ownership-scoped, not
+        tenant-scoped."""
+        admin_token = _super_admin_token(client, test_engine)
+        headers = self._auth(admin_token)
+        other_id = self._provision_user(client, admin_token, "same-tenant@example.com", "sametenantpass1")
+
+        role_resp = client.post(
+            "/api/v1/roles",
+            json={"name": "tenant_member_shared", "description": "shared tenant role"},
+            headers=headers,
+        )
+        assert role_resp.status_code == 201
+        role_id = role_resp.json()["id"]
+        for uid in (str(seed_user.id), other_id):
+            assigned = client.post(
+                "/api/v1/roles/assign",
+                json={"user_id": uid, "role_id": role_id, "tenant_id": "tenant-shared"},
+                headers=headers,
+            )
+            assert assigned.status_code == 201
+
+        token = self._ordinary_token(client)
+        assert client.get(
+            f"/api/v1/sessions/user/{other_id}", headers=self._auth(token),
+        ).status_code == 403
+
+    def test_cross_tenant_users_cannot_read_each_others_sessions(
+        self, client, seed_user, test_engine,
+    ):
+        """A user whose target holds a role in a DIFFERENT tenant still gets
+        403 — the identity plane is tenant-independent and ownership rules
+        subsume tenant boundaries."""
+        admin_token = _super_admin_token(client, test_engine)
+        headers = self._auth(admin_token)
+        foreign_id = self._provision_user(client, admin_token, "cross-tenant@example.com", "crosstenantpass1")
+
+        role_resp = client.post(
+            "/api/v1/roles",
+            json={"name": "tenant_member_other", "description": "other tenant role"},
+            headers=headers,
+        )
+        assert role_resp.status_code == 201
+        assigned = client.post(
+            "/api/v1/roles/assign",
+            json={"user_id": foreign_id, "role_id": role_resp.json()["id"], "tenant_id": "tenant-other"},
+            headers=headers,
+        )
+        assert assigned.status_code == 201
+
+        token = self._ordinary_token(client)
+        assert client.get(
+            f"/api/v1/sessions/user/{foreign_id}", headers=self._auth(token),
+        ).status_code == 403
+        assert client.get(
+            f"/api/v1/sessions/user/{foreign_id}/active", headers=self._auth(token),
+        ).status_code == 403
+
+    def test_existing_role_listing_behavior_unchanged(self, client, seed_user):
+        """GET /api/v1/roles remains available to authenticated users
+        (pre-existing behavior preserved)."""
+        token = self._ordinary_token(client)
+        assert client.get("/api/v1/roles", headers=self._auth(token)).status_code == 200
 
 
 class TestRoleManagementSecurity:

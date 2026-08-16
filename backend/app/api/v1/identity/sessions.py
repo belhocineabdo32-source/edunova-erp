@@ -5,18 +5,37 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.v1.identity.dependencies import (
+    get_authorization_service,
     get_current_user_required,
     get_session_repository,
 )
+from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.api.v1.identity.schemas import (
     SessionResponse,
     UserSessionsResponse,
 )
+from app.domains.identity.authorization import AuthorizationService, RequireSystemRole
 from app.domains.identity.repositories.identity_repositories import ISessionRepository
 from app.domains.shared.current_user import ICurrentUser
 from app.domains.shared.identifier import UserId
 
 router = APIRouter(prefix="/sessions", tags=["Sessions"])
+
+
+def _require_session_owner_or_super_admin(
+    current_user: ICurrentUser,
+    owner_user_id: str,
+    authorization_service: AuthorizationService,
+) -> None:
+    """Session data (incl. IP/user-agent) is owner-scoped: only the user
+    themselves or a super admin (BR-AUTHZ-07 bypass) may read it."""
+    if str(current_user.user_id) == owner_user_id:
+        return
+    decision = authorization_service.authorize(
+        current_user, RequireSystemRole("super_admin"),
+    )
+    if not decision.is_allowed:
+        raise ForbiddenHTTP("Sessions can only be read by their owner or a super admin")
 
 
 @router.get(
@@ -37,8 +56,10 @@ async def list_user_sessions(
     user_id: str,
     session_repo: ISessionRepository = Depends(get_session_repository),
     current_user: ICurrentUser = Depends(get_current_user_required),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
 ) -> UserSessionsResponse:
-    """List all sessions for a user."""
+    """List all sessions for a user (owner or super_admin only)."""
+    _require_session_owner_or_super_admin(current_user, user_id, authorization_service)
     sessions = session_repo.list_by_user(UserId(user_id))
     return UserSessionsResponse(sessions=[_session_to_response(s) for s in sessions])
 
@@ -61,8 +82,10 @@ async def list_user_active_sessions(
     user_id: str,
     session_repo: ISessionRepository = Depends(get_session_repository),
     current_user: ICurrentUser = Depends(get_current_user_required),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
 ) -> UserSessionsResponse:
-    """List active sessions for a user."""
+    """List active sessions for a user (owner or super_admin only)."""
+    _require_session_owner_or_super_admin(current_user, user_id, authorization_service)
     sessions = session_repo.list_active_by_user(UserId(user_id))
     return UserSessionsResponse(sessions=[_session_to_response(s) for s in sessions])
 
@@ -85,8 +108,9 @@ async def get_session(
     session_id: str,
     session_repo: ISessionRepository = Depends(get_session_repository),
     current_user: ICurrentUser = Depends(get_current_user_required),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
 ) -> SessionResponse:
-    """Get session by ID."""
+    """Get session by ID (owner or super_admin only)."""
     session = session_repo.get(session_id)
     if session is None:
         raise HTTPException(
@@ -94,6 +118,9 @@ async def get_session(
             detail={"code": "NOT_FOUND", "message": f"Session {session_id} not found"},
         )
 
+    _require_session_owner_or_super_admin(
+        current_user, str(session.user_id), authorization_service,
+    )
     return _session_to_response(session)
 
 
