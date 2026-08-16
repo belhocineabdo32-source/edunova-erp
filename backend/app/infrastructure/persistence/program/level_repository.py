@@ -11,9 +11,9 @@ from app.infrastructure.persistence.program.level_mapper import (
 )
 from app.infrastructure.persistence.program.level_table import level_table
 
-# Reference tables whose rows freeze `levels.id` identity (ADR-031 R-3;
+# Reference tables whose rows freeze ``levels.id`` identity (ADR-031 R-3;
 # BCMP-004 Discovery D2): deletion of a referenced level → ConflictError →
-# 409.
+# 409. Unchanged by ADR-044 Phase 1.
 REFERENCE_TABLES = (
     "enrollments",
     "groups",
@@ -25,7 +25,8 @@ _REFERENCE_COLUMN = {
 
 
 class SqlAlchemyLevelRepository(LevelRepository):
-    """Tenant-scoped Level repository (ADR-031 §4.3/§5, P3)."""
+    """Tenant-scoped Level repository (ADR-044 Phase 1 Q2 — Curriculum is
+    the authoritative parent; ADR-031 §4.3/§5 P3/P4 patterns preserved)."""
 
     def __init__(self, session: Session, tenant_id: str | None = None) -> None:
         self._session = session
@@ -35,6 +36,12 @@ class SqlAlchemyLevelRepository(LevelRepository):
         if self._tenant_id is not None:
             return query.where(level_table.c.tenant_id == self._tenant_id)
         return query
+
+    def tenant_scope_required(self) -> str:
+        """Parent-filtered listings need a tenant (ADR-028 §9)."""
+        if self._tenant_id is None:
+            raise ValueError("tenant-scoped query requires a tenant_id")
+        return self._tenant_id
 
     # ---- reads -----------------------------------------------------------
 
@@ -62,20 +69,22 @@ class SqlAlchemyLevelRepository(LevelRepository):
         ).mappings().all()
         return [row_to_level(r) for r in rows]
 
-    def list_by_program(self, tenant_id: str, program_id: str) -> list[Level]:
+    def list_by_curriculum(
+        self, tenant_id: str, curriculum_id: str,
+    ) -> list[Level]:
         rows = self._session.execute(
             select(level_table)
             .where(
                 level_table.c.tenant_id == tenant_id,
-                level_table.c.program_id == program_id,
+                level_table.c.curriculum_id == curriculum_id,
             )
             .order_by(level_table.c.display_order, level_table.c.name)
         ).mappings().all()
         return [row_to_level(r) for r in rows]
 
-    def get_by_code(self, program_id: str, code: str) -> Level | None:
+    def get_by_code(self, curriculum_id: str, code: str) -> Level | None:
         query = select(level_table).where(
-            level_table.c.program_id == program_id,
+            level_table.c.curriculum_id == curriculum_id,
             level_table.c.code == code,
         )
         # also scope by tenant when the repository is tenant-bound
@@ -84,8 +93,8 @@ class SqlAlchemyLevelRepository(LevelRepository):
         row = self._session.execute(query).mappings().first()
         return row_to_level(row) if row else None
 
-    def exists_code(self, program_id: str, code: str) -> bool:
-        return self.get_by_code(program_id, code) is not None
+    def exists_code(self, curriculum_id: str, code: str) -> bool:
+        return self.get_by_code(curriculum_id, code) is not None
 
     # ---- writes (all refuse unscoped repositories — ADR-028 §9) ----------
 

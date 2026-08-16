@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.application.command import Command
-from app.domains.program.identifiers import LevelId
+from app.domains.program.identifiers import CurriculumId, LevelId, ScopeId
 from app.domains.shared.identifier import ProgramId
 
 
@@ -28,9 +28,31 @@ class DeleteProgramCommand(Command):
 
 
 @dataclass(frozen=True)
-class CreateLevelCommand(Command):
+class CreateCurriculumCommand(Command):
     tenant_id: str
     program_id: str
+    code: str
+    name: str
+    description: str | None = None
+    display_order: int = 1
+    is_active: bool = True
+
+
+@dataclass(frozen=True)
+class UpdateCurriculumCommand(Command):
+    curriculum_id: CurriculumId
+    changes: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class DeleteCurriculumCommand(Command):
+    curriculum_id: CurriculumId
+
+
+@dataclass(frozen=True)
+class CreateLevelCommand(Command):
+    tenant_id: str
+    curriculum_id: str
     code: str
     name: str
     description: str | None = None
@@ -47,3 +69,25 @@ class UpdateLevelCommand(Command):
 @dataclass(frozen=True)
 class DeleteLevelCommand(Command):
     level_id: LevelId
+
+
+@dataclass(frozen=True)
+class CreateScopeCommand(Command):
+    tenant_id: str
+    level_id: str
+    code: str
+    name: str
+    description: str | None = None
+    display_order: int = 1
+    is_active: bool = True
+
+
+@dataclass(frozen=True)
+class UpdateScopeCommand(Command):
+    scope_id: ScopeId
+    changes: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class DeleteScopeCommand(Command):
+    scope_id: ScopeId

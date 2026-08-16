@@ -13,11 +13,13 @@ from app.domains.program.identifiers import LevelId
 from app.domains.program.value_objects.level_code import LevelCode
 from app.domains.shared.aggregate_root import AggregateRoot
 
-# Ratified mutable attributes (ADR-031 §4.3 — legacy LevelService parity:
-# program_id is reparentable via PUT; code unique per program).
+# ADR-044 Phase 1 (Q2) — Curriculum is the authoritative parent of Level
+# (supersedes ADR-031 §4.3 program-owned level; governance: ADR-044 §11 Q2).
+# Ratified mutable attributes: curriculum_id is reparentable via PUT;
+# code unique per curriculum. Historical ADR-031 text preserved byte-identical.
 _MUTABLE_DETAILS = frozenset(
     {
-        "program_id",
+        "curriculum_id",
         "code",
         "name",
         "description",
@@ -29,14 +31,14 @@ _MUTABLE_DETAILS = frozenset(
 
 @dataclass(kw_only=True)
 class Level(AggregateRoot[LevelId]):
-    """Production-anchored Level aggregate (ADR-031 §4.3) — 1:1 with the live
-    ``levels`` table. References ``Program`` via ``program_id`` identity only
-    (no navigation, no ORM relationship in the domain layer). No
-    ``sequence_number`` (production is ``display_order``), no book/assessment
-    concepts (fabricated vocab — rejected)."""
+    """ADR-044 Phase 1 (Q2) — Level aggregate: 1:1 with the live ``levels``
+    table. References ``Curriculum`` via ``curriculum_id`` identity only (no
+    navigation, no ORM relationship in the domain layer). Program is reached
+    through Level → Curriculum → Program. No ``sequence_number``
+    (production is ``display_order``), no book/assessment concepts."""
 
     tenant_id: str
-    program_id: str
+    curriculum_id: str
     code: LevelCode
     name: str
     description: str | None = None
@@ -51,7 +53,7 @@ class Level(AggregateRoot[LevelId]):
     def create(
         *,
         tenant_id: str,
-        program_id: str,
+        curriculum_id: str,
         code: str,
         name: str,
         description: str | None = None,
@@ -62,7 +64,7 @@ class Level(AggregateRoot[LevelId]):
         level = Level(
             id=level_id or LevelId(str(uuid.uuid4())),
             tenant_id=tenant_id,
-            program_id=program_id,
+            curriculum_id=curriculum_id,
             code=LevelCode(code),
             name=name,
             description=description,
@@ -74,7 +76,7 @@ class Level(AggregateRoot[LevelId]):
                 aggregate_id=str(level.id),
                 aggregate_type="Level",
                 level_id=level.id,
-                program_id=program_id,
+                curriculum_id=curriculum_id,
                 tenant_id=tenant_id,
                 code=level.code.value,
                 name=name,
@@ -86,8 +88,8 @@ class Level(AggregateRoot[LevelId]):
         return level
 
     def apply_update(self, changes: dict[str, Any]) -> None:
-        """Ratified detail updates (ADR-031 §4.3). ``is_active`` is a plain
-        togglable field (legacy parity) — no lifecycle transitions."""
+        """Ratified detail updates (ADR-044 Phase 1 Q2). ``is_active`` is a
+        plain togglable field (legacy parity) — no lifecycle transitions."""
         unknown = set(changes) - _MUTABLE_DETAILS
         if unknown:
             raise InvalidLevelConfigurationError(
@@ -114,7 +116,7 @@ class Level(AggregateRoot[LevelId]):
                     aggregate_id=str(self.id),
                     aggregate_type="Level",
                     level_id=self.id,
-                    program_id=self.program_id,
+                    curriculum_id=self.curriculum_id,
                     tenant_id=self.tenant_id,
                     changed=changed,
                 )
@@ -129,7 +131,7 @@ class Level(AggregateRoot[LevelId]):
                 aggregate_id=str(self.id),
                 aggregate_type="Level",
                 level_id=self.id,
-                program_id=self.program_id,
+                curriculum_id=self.curriculum_id,
                 tenant_id=self.tenant_id,
             )
         )

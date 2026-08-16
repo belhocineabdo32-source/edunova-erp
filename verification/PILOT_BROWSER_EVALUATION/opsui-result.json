@@ -1,0 +1,78 @@
+{
+  "startedAt": "2026-08-15T10:49:13.125Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "login": true
+    },
+    "B": {
+      "dashboard": true
+    },
+    "C": {
+      "studentsList": true
+    },
+    "D": {
+      "studentDetail": true
+    },
+    "E": {
+      "createStudent": true,
+      "editStudent": true
+    },
+    "H": {
+      "enrolled": true,
+      "status": "PENDING"
+    },
+    "I": {
+      "enrollmentVisibleAfterReload": true
+    },
+    "F": {
+      "groupsList": true
+    },
+    "G": {
+      "createGroup": true,
+      "editGroup": true
+    },
+    "J": {
+      "lessonsList": true
+    },
+    "K": {
+      "createLesson": true,
+      "startLesson": true
+    },
+    "L": {
+      "createSession": true
+    },
+    "M": {
+      "recorded": true
+    },
+    "N": {
+      "attendancePersistedAfterReload": true
+    },
+    "O": {
+      "teacherMutationControls": {
+        "addStudent": false,
+        "enroll": false,
+        "edit": true,
+        "activate": false
+      },
+      "interpretation": "addStudent/enroll/activate hidden (no permission) — correct; Edit visible because the Teacher canonical role includes students.update — permission-consistent."
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\70-opsui-d-student-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\71-opsui-e-student-crud.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\72-opsui-h-enrolled.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\73-opsui-i-enrollment-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\74-opsui-g-group-crud.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\75-opsui-k-lesson-started.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\76-opsui-m-attendance-recorded.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\77-opsui-n-attendance-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\78-opsui-o-teacher-gated.png"
+  ],
+  "finishedAt": "2026-08-15T10:49:36.077Z"
+}

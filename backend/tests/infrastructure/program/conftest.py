@@ -33,16 +33,21 @@ def engine():
                     "program_id VARCHAR(36), level_id VARCHAR(36))"
                 )
             )
+    from app.infrastructure.persistence.program.curriculum_table import (
+        curriculum_table,
+    )
     from app.infrastructure.persistence.program.level_table import level_table
     from app.infrastructure.persistence.program.program_table import (
         program_table,
     )
 
     program_table.create(engine)
+    curriculum_table.create(engine)
     level_table.create(engine)
     yield engine
     program_table.drop(engine)
     level_table.drop(engine)
+    curriculum_table.drop(engine)
 
 
 @pytest.fixture

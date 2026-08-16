@@ -69,10 +69,12 @@ from app.infrastructure.persistence.assessment.assessment_repository import (
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.models.group import Group
+from app.models.curriculum import Curriculum
 from app.models.level import Level
 from app.models.program import Program
 from app.models.student import Student, StudentStatus
 from app.repositories.group_repository import GroupRepository
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.student_repository import StudentRepository
@@ -125,9 +127,14 @@ def _seed_refs(session, tenant=TENANT) -> None:
                     id="prog-1", school_id=tenant, tenant_id=tenant, version=1,
                     code="P1", name="Prog",
                 ),
+                # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+                Curriculum(
+                    id="cur-1", school_id=tenant, tenant_id=tenant, version=1,
+                    program_id="prog-1", code="CUR", name="Default",
+                ),
                 Level(
                     id="lvl-1", school_id=tenant, tenant_id=tenant, version=1,
-                    program_id="prog-1", code="L1", name="Level One",
+                    curriculum_id="cur-1", code="L1", name="Level One",
                 ),
                 Group(
                     id="grp-1", school_id=tenant, tenant_id=tenant,
@@ -161,7 +168,8 @@ def _repo(session, tenant=TENANT) -> SqlAlchemyAssessmentRepository:
 def _validator(session) -> _AssessmentReferenceValidator:
     return _AssessmentReferenceValidator(
         ProgramRepository(session), LevelRepository(session),
-        GroupRepository(session), StudentRepository(session),
+        CurriculumRepository(session), GroupRepository(session),
+        StudentRepository(session),
     )
 
 
@@ -225,9 +233,16 @@ class TestCreateAssessment:
         s = Session(session.get_bind())
         try:
             s.add(
+                Curriculum(
+                    id="cur-other", school_id=TENANT, tenant_id=TENANT,
+                    version=1, program_id="prog-other", code="CUR",
+                    name="Default",
+                )
+            )
+            s.add(
                 Level(
                     id="lvl-other", school_id=TENANT, tenant_id=TENANT,
-                    version=1, program_id="prog-other", code="L2",
+                    version=1, curriculum_id="cur-other", code="L2",
                     name="Other Level",
                 )
             )

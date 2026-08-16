@@ -15,7 +15,7 @@ def row_to_level(row) -> Level:
     level = Level(
         id=LevelId(row["id"]),
         tenant_id=row["tenant_id"],
-        program_id=row["program_id"],
+        curriculum_id=row["curriculum_id"],
         code=LevelCode(row["code"]),
         name=row["name"],
         description=row["description"],
@@ -41,7 +41,7 @@ def level_to_row(level: Level, *, tenant_id: str) -> dict:
         "id": str(level.id),
         "tenant_id": tenant_id,
         "school_id": tenant_id,
-        "program_id": level.program_id,
+        "curriculum_id": level.curriculum_id,
         "code": level.code.value,
         "name": level.name,
         "description": level.description,

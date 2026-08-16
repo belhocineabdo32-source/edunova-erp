@@ -26,8 +26,45 @@ from app.domains.identity.repositories.identity_repositories import IUserReposit
 from app.domains.identity.value_objects.email import Email
 from app.domains.shared.current_user import ICurrentUser
 from app.domains.shared.identifier import UserId
+from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/users", tags=["Users"])
+
+
+class CurrentUserResponse(BaseModel):
+    """GET /users/me response — authenticated identity/context for the pilot.
+
+    Additive endpoint (ADR-043). Uses the existing ICurrentUser claims
+    (JWT-derived); no new identity model. Tenant and permissions remain
+    server-resolved."""
+
+    user_id: str = Field(..., description="Authenticated user ID")
+    username: str | None = Field(None, description="Username if set")
+    roles: list[str] = Field(default_factory=list, description="Role ids/names from claims")
+    permissions: list[str] = Field(default_factory=list, description="Effective permission codes")
+    tenant_id: str | None = Field(None, description="Active tenant (server-resolved from JWT claim)")
+
+
+@router.get(
+    "/me",
+    response_model=CurrentUserResponse,
+    summary="Current authenticated user",
+    description="""
+Return the authenticated user's identity/context from the existing JWT
+claims (ICurrentUser). Respects the existing tenant and authorization
+model — no new identity model. 401 when unauthenticated.
+""",
+)
+def get_current_user_me(
+    current_user: ICurrentUser = Depends(get_current_user_required),
+) -> CurrentUserResponse:
+    return CurrentUserResponse(
+        user_id=str(current_user.user_id) if current_user.user_id else "",
+        username=current_user.username,
+        roles=sorted(str(r) for r in current_user.roles),
+        permissions=sorted(current_user.permissions),
+        tenant_id=current_user.tenant_id,
+    )
 
 
 @router.post(

@@ -38,145 +38,161 @@ from app.infrastructure.persistence.identity.role_repository import (
     SqlAlchemyRoleRepository,
 )
 
-BASELINE_ROLES = [
+# The complete existing operational permission matrix (56 codes + 8 ADR-044
+# Phase 1 codes = 64) — the authoritative canonical set for operational
+# roles. The super_admin role enumerates the SAME full matrix so that
+# /users/me reflects every existing operational permission (Governed act:
+# SUPER_ADMIN — FULL EXISTING PERMISSION ENUMERATION). Enumeration-only: the
+# data-driven super-admin bypass (BR-AUTHZ-07) and all authorization checks
+# are unchanged.
+OPERATIONAL_CANONICAL_CODES: list[str] = [
+    # BCMP-010 (Students BC — ADR-037; NO delete code — R-1:
+    # deactivation replaces it)
+    "students.view",
+    "students.create",
+    "students.update",
+    "teachers.view",
+    "teachers.create",
+    "teachers.update",
+    # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
+    # delete — ``teachers.delete`` REMOVED)
+    "academic_years.view",
+    "academic_years.create",
+    "academic_years.update",
+    "programs.view",
+    "programs.create",
+    "programs.update",
+    "programs.delete",
+    "classes.view",
+    "classes.create",
+    "classes.update",
+    "levels.view",
+    "levels.create",
+    "levels.update",
+    "levels.delete",
+    # ADR-044 Phase 1 (Q1 — Curriculum BC; Q3 — Scope BC): minimum
+    # authorization to protect the new configuration surfaces, following the
+    # existing per-domain permission-code convention (no new role created).
+    "curriculum.view",
+    "curriculum.create",
+    "curriculum.update",
+    "curriculum.delete",
+    "scopes.view",
+    "scopes.create",
+    "scopes.update",
+    "scopes.delete",
+    # ADR-045 T1 (TQ18 — template management family): minimum permissions
+    # for generic Template Management; certificate/document/report families
+    # are NOT created (separate authorization per phase).
+    "template.view",
+    "template.create",
+    "template.update",
+    "template.publish",
+    "template.retire",
+    # ADR-045 T2 (TQ18 — report + operational-form families): Reports and
+    # Operational Forms are distinct surfaces with their own capabilities.
+    # certificate.*/document.*/qr.* are NOT created (separate authorization).
+    "report.view",
+    "report.create",
+    "report.update",
+    "report.generate",
+    "report.export",
+    "operational_form.view",
+    "operational_form.create",
+    "operational_form.update",
+    "operational_form.generate",
+    # ADR-045 T3 (TQ18 — document family): generic Official Document
+    # foundation. finalize reuses document.generate (part of the generation
+    # workflow). certificate.*/receipt.*/qr.* are NOT created (T4/T5/T7).
+    "document.view",
+    "document.generate",
+    "document.download",
+    # ADR-045 T5 (TQ18 — receipt family): Payment Receipt workflow.
+    # Print reuses receipt.download (manual browser action — documented).
+    # certificate.*/qr.*/payroll.* are NOT created.
+    "receipt.view",
+    "receipt.generate",
+    "receipt.download",
+    # ADR-045 T4 (TQ18 — certificate family): independent from template
+    # management (Issuer != Template Manager, Q4). No qr.* (T7).
+    "certificate.view",
+    "certificate.issue",
+    "certificate.revoke",
+    "certificate.reissue",
+    "certificate.download",
+    "groups.view",
+    "groups.create",
+    "groups.update",
+    "groups.delete",
+    "enrollments.view",
+    "enrollments.create",
+    "enrollments.update",
+    "enrollments.delete",
+    "subjects.view",
+    "subjects.create",
+    "subjects.update",
+    # BCMP-009 (Subjects BC — ADR-036; NO subjects.delete —
+    # ADR-036 R-1: deactivation replaces delete)
+    "attendance.view",
+    "attendance.create",
+    "attendance.record",
+    "teaching.record_attendance",
+    # BCMP-006 (Admission BC — ADR-033)
+    "admission.view",
+    "admission.create",
+    "admission.cancel",
+    "admission.enroll",
+    # BCMP-007 (Assessment BC — ADR-034)
+    "assessment.view",
+    "assessment.create",
+    "assessment.update",
+    "assessment.grade",
+    "assessment.result",
+    # BCMP-008 (Finance BC — ADR-035)
+    "finance.contract_view",
+    "finance.contract_create",
+    "finance.contract_cancel",
+    "finance.invoice_view",
+    "finance.invoice_create",
+    "finance.payment_view",
+    "finance.payment_record",
+    # BCMP-014 (Finance v1.1 refunds — ADR-040 §14)
+    "finance.refund_view",
+    "finance.refund_create",
+    # BCMP-001 (Teaching BC — lessons API)
+    "teaching.view",
+    "teaching.create",
+    "teaching.update",
+]
+
+
+BASELINE_ROLES: list[dict[str, Any]] = [
     {
         "name": "super_admin",
         "description": "Full access to the entire platform",
         "is_system": True,
-        "permissions": [
-            # Data-driven super-admin bypass (BR-AUTHZ-07) makes these
-            # informational; the super_admin role bypasses every policy.
-            # BCMP-010 (Students BC — ADR-037; NO delete code — R-1:
-            # deactivation replaces delete)
-            "students.view",
-            "students.create",
-            "students.update",
-            "teachers.view",
-            "teachers.create",
-            "teachers.update",
-            # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
-            # delete — ``teachers.delete`` REMOVED; the DELETE verb is
-            # un-routed -> 405)
-            "teaching.record_attendance",
-            # BCMP-006 (Admission BC — ADR-033; super_admin bypasses every
-            # policy — BR-AUTHZ-07 — these are informational)
-            "admission.view",
-            "admission.create",
-            "admission.cancel",
-            "admission.enroll",
-            # BCMP-007 (Assessment BC — ADR-034; super_admin bypasses every
-            # policy — BR-AUTHZ-07 — these are informational)
-            "assessment.view",
-            "assessment.create",
-            "assessment.update",
-            "assessment.grade",
-            "assessment.result",
-            # BCMP-008 (Finance BC — ADR-035; super_admin bypasses every
-            # policy — BR-AUTHZ-07 — these are informational)
-            "finance.contract_view",
-            "finance.contract_create",
-            "finance.contract_cancel",
-            "finance.invoice_view",
-            "finance.invoice_create",
-            "finance.payment_view",
-            "finance.payment_record",
-            # BCMP-014 (Finance v1.1 refunds — ADR-040 §14; super_admin
-            # bypasses every policy — BR-AUTHZ-07 — informational)
-            "finance.refund_view",
-            "finance.refund_create",
-            # BCMP-009 (Subjects BC — ADR-036; super_admin bypasses every
-            # policy — BR-AUTHZ-07 — these are informational; NO delete
-            # code — ADR-036 R-1: deactivation replaces delete)
-            "subjects.view",
-            "subjects.create",
-            "subjects.update",
-        ],
+        # SUPER_ADMIN — FULL EXISTING PERMISSION ENUMERATION (governed act):
+        # the canonical enumeration now equals the complete operational
+        # matrix (same list as School Admin) so /users/me reflects every
+        # existing operational permission. Enumeration-only — BR-AUTHZ-07
+        # bypass and all authorization checks are unchanged.
+        "permissions": OPERATIONAL_CANONICAL_CODES,
     },
     {
         "name": "School Admin",
         "description": "School administrator — full business module access",
         "is_system": False,
-        "permissions": [
-            # BCMP-010 (Students BC — ADR-037; NO delete code — R-1:
-            # deactivation replaces it)
-            "students.view",
-            "students.create",
-            "students.update",
-            "teachers.view",
-            "teachers.create",
-            "teachers.update",
-            # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
-            # delete — ``teachers.delete`` REMOVED)
-            "academic_years.view",
-            "academic_years.create",
-            "academic_years.update",
-            "programs.view",
-            "programs.create",
-            "programs.update",
-            "programs.delete",
-            "classes.view",
-            "classes.create",
-            "classes.update",
-            "levels.view",
-            "levels.create",
-            "levels.update",
-            "levels.delete",
-            "groups.view",
-            "groups.create",
-            "groups.update",
-            "groups.delete",
-            "enrollments.view",
-            "enrollments.create",
-            "enrollments.update",
-            "enrollments.delete",
-            "subjects.view",
-            "subjects.create",
-            "subjects.update",
-            # BCMP-009 (Subjects BC — ADR-036; NO subjects.delete —
-            # ADR-036 R-1: deactivation replaces delete)
-            "attendance.view",
-            "attendance.create",
-            "attendance.record",
-            "teaching.record_attendance",
-            # BCMP-006 (Admission BC — ADR-033)
-            "admission.view",
-            "admission.create",
-            "admission.cancel",
-            "admission.enroll",
-            # BCMP-007 (Assessment BC — ADR-034)
-            "assessment.view",
-            "assessment.create",
-            "assessment.update",
-            "assessment.grade",
-            "assessment.result",
-            # BCMP-008 (Finance BC — ADR-035)
-            "finance.contract_view",
-            "finance.contract_create",
-            "finance.contract_cancel",
-            "finance.invoice_view",
-            "finance.invoice_create",
-            "finance.payment_view",
-            "finance.payment_record",
-            # BCMP-014 (Finance v1.1 refunds — ADR-040 §14)
-            "finance.refund_view",
-            "finance.refund_create",
-            # BCMP-001 (Teaching BC — lessons API)
-            "teaching.view",
-            "teaching.create",
-            "teaching.update",
-        ],
+        "permissions": OPERATIONAL_CANONICAL_CODES,
     },
     {
         "name": "Teacher",
-        "description": "Teacher — student + attendance access (required by teacher provisioning)",
+        "description": "Teacher — student + attendance VIEW access (Attendance Actor & RBAC decision: attendance is recorded by Reception/Admission staff; teachers view only where permitted)",
         "is_system": False,
         "permissions": [
             "students.view",
             "students.update",
             "teachers.view",
             "attendance.view",
-            "attendance.record",
-            "teaching.record_attendance",
             # BCMP-001 (Teaching BC — lessons API)
             "teaching.view",
             "teaching.update",

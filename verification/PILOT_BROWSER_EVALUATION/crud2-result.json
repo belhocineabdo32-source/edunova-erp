@@ -1,0 +1,56 @@
+{
+  "startedAt": "2026-08-15T08:31:03.882Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "openGroups": true
+    },
+    "B": {
+      "G1Visible": true
+    },
+    "C": {
+      "created": true,
+      "code": "G-CRUD2-6106"
+    },
+    "E": {
+      "detailOpened": true
+    },
+    "D": {
+      "appearsInList": true
+    },
+    "FG": {
+      "prefill": "Crud Group Two",
+      "saved": true,
+      "status": "OPEN"
+    },
+    "H": {
+      "reloaded": true,
+      "reLoggedIn": true
+    },
+    "I": {
+      "persistedFromPostgres": "Crud Group Two Edited",
+      "branch": "Uptown",
+      "branchShown": true
+    },
+    "J": {
+      "teacherNavHasGroups": false,
+      "directAccessRejectedWith403": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\50-crud2-a-groups-list.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\51-crud2-c-create-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\52-crud2-e-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\53-crud2-d-list-contains.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\54-crud2-f-edit-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\55-crud2-g-saved.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\56-crud2-i-persisted-after-reload.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\57-crud2-j-teacher-gated.png"
+  ],
+  "finishedAt": "2026-08-15T08:31:15.117Z"
+}

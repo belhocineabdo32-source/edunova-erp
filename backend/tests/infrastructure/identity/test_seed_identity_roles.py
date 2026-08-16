@@ -23,6 +23,25 @@ replaces delete) — the canonical matrix moved from 94 to 92 rows
 (28/56/8). The obsolete ``teachers.delete`` code is now pruned by
 the convergence mechanism (the legacy-preservation comment is retired
 with the code).
+
+L-2 (Board Decision OPTION A / PASS;
+verification/BOARD_DECISION_L2_SUPER_ADMIN_PERMISSION_ENUMERATION.md):
+the four existing pilot BC codes ``groups.view``, ``teaching.view``,
+``attendance.view``, ``enrollments.view`` were added to the super_admin
+canonical enumeration (enumeration-only correction; BR-AUTHZ-07 bypass
+unchanged) — the canonical matrix moved from 92 to 96 rows (32/56/8).
+
+SUPER_ADMIN — FULL EXISTING PERMISSION ENUMERATION (governed act):
+super_admin now enumerates the complete operational matrix (the same
+56-code list as School Admin, shared via OPERATIONAL_CANONICAL_CODES) —
+the canonical matrix moved from 96 to 120 rows (56/56/8). Enumeration-only:
+BR-AUTHZ-07 bypass and all authorization checks unchanged.
+
+ATTENDANCE ACTOR & RBAC (approved Business Decision): attendance is recorded
+by Reception/Admission staff — `attendance.record` and
+`teaching.record_attendance` REMOVED from the Teacher canonical role
+(Teacher keeps `attendance.view`) — the canonical matrix moved from
+120 to 118 rows (56/56/6).
 """
 
 from __future__ import annotations
@@ -40,8 +59,8 @@ from app.infrastructure.persistence.identity.tables import (
 )
 from scripts.seed_identity_roles import BASELINE_ROLES, main
 
-TOTAL_CANONICAL = 92
-CANONICAL_BY_ROLE = {"super_admin": 28, "School Admin": 56, "Teacher": 8}
+TOTAL_CANONICAL = 184  # 89+89+6 (+5 ADR-045 T4 certificate codes per operational role)
+CANONICAL_BY_ROLE = {"super_admin": 89, "School Admin": 89, "Teacher": 6}
 
 
 def _permission_rows(session: Session) -> list[tuple[str, str]]:
@@ -89,7 +108,7 @@ def _inject(session: Session, role_name: str, code: str) -> None:
 
 
 class TestSeedIdentityRolesConvergence:
-    def test_canonical_baseline_itself_is_92_assignments(self):
+    def test_canonical_baseline_itself_is_184_assignments(self):
         total = sum(len(spec["permissions"]) for spec in BASELINE_ROLES)
         assert total == TOTAL_CANONICAL
         for spec in BASELINE_ROLES:
@@ -100,15 +119,15 @@ class TestSeedIdentityRolesConvergence:
             codes = [str(code) for code in spec["permissions"]]
             assert len(set(codes)) == len(codes)
 
-    def test_first_seed_creates_exactly_92_assignments(self, session):
+    def test_first_seed_creates_exactly_184_assignments(self, session):
         main(session)
 
         rows = _permission_rows(session)
         assert len(rows) == TOTAL_CANONICAL
         assert len(_roles_by_name(session)) == 3
-        assert len(_permissions_of(session, "super_admin")) == 28
-        assert len(_permissions_of(session, "School Admin")) == 56
-        assert len(_permissions_of(session, "Teacher")) == 8
+        assert len(_permissions_of(session, "super_admin")) == 89
+        assert len(_permissions_of(session, "School Admin")) == 89
+        assert len(_permissions_of(session, "Teacher")) == 6
 
     def test_second_seed_run_is_identical(self, session):
         main(session)

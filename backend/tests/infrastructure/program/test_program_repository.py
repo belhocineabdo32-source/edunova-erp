@@ -32,7 +32,8 @@ def _program(**kw) -> Program:
 
 
 def _level(**kw) -> Level:
-    defaults = dict(tenant_id="school-1", program_id="prog-1", code="L-1", name="One")
+    # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+    defaults = dict(tenant_id="school-1", curriculum_id="cur-1", code="L-1", name="One")
     defaults.update(kw)
     return Level.create(**defaults)
 
@@ -161,15 +162,18 @@ class TestProgramRepository:
         with pytest.raises(ValueError):
             repo.remove(_program())
 
-    def test_delete_guard_referenced_by_level(self, session, program_repo) -> None:
+    def test_delete_guard_referenced_by_curriculum(
+        self, session, program_repo,
+    ) -> None:
+        # ADR-044 Phase 1 (Q2): programs are referenced by curricula now.
         p = _program()
         program_repo.add(p)
         session.commit()
         session.execute(
             text(
-                "INSERT INTO levels (id, school_id, program_id, code, name, "
+                "INSERT INTO curricula (id, school_id, program_id, code, name, "
                 "display_order, is_active, created_at, updated_at, tenant_id, "
-                "version) VALUES ('lvl-1', 'school-1', :pid, 'X', 'X', 1, 1, "
+                "version) VALUES ('cur-1', 'school-1', :pid, 'X', 'X', 1, 1, "
                 "'2026-01-01 00:00:00', '2026-01-01 00:00:00', 'school-1', 1)"
             ),
             {"pid": str(p.id)},
@@ -229,7 +233,7 @@ class TestLevelRepository:
         loaded = level_repo.get_by_id(lvl.id)
         assert loaded is not None
         assert loaded.code.value == "L-1"
-        assert loaded.program_id == "prog-1"
+        assert loaded.curriculum_id == "cur-1"
         assert loaded.tenant_id == "school-1"
 
     def test_mapper_restores_version_and_base_version(
@@ -243,34 +247,36 @@ class TestLevelRepository:
         assert loaded.version == 1
         assert loaded._base_version == 1
 
-    def test_list_by_program_filters_and_orders(
+    def test_list_by_curriculum_filters_and_orders(
         self, session, level_repo,
     ) -> None:
         level_repo.add(_level(code="L-2", display_order=2, name="Two"))
         level_repo.add(_level(code="L-1", display_order=1, name="One"))
-        level_repo.add(_level(code="L-3", program_id="prog-2", display_order=1, name="Other"))
+        level_repo.add(_level(code="L-3", curriculum_id="cur-2", display_order=1, name="Other"))
         session.commit()
-        rows = level_repo.list_by_program("school-1", "prog-1")
-        assert [l.code.value for l in rows] == ["L-1", "L-2"]
+        rows = level_repo.list_by_curriculum("school-1", "cur-1")
+        assert [row.code.value for row in rows] == ["L-1", "L-2"]
 
-    def test_get_by_code_is_program_scoped(self, session, level_repo) -> None:
-        level_repo.add(_level(code="L-1", program_id="prog-1"))
+    def test_get_by_code_is_curriculum_scoped(
+        self, session, level_repo,
+    ) -> None:
+        level_repo.add(_level(code="L-1", curriculum_id="cur-1"))
         session.commit()
-        assert level_repo.get_by_code("prog-1", "L-1") is not None
-        assert level_repo.get_by_code("prog-2", "L-1") is None
+        assert level_repo.get_by_code("cur-1", "L-1") is not None
+        assert level_repo.get_by_code("cur-2", "L-1") is None
 
     def test_get_by_code_is_tenant_scoped(self, engine, session) -> None:
         repo_a = SqlAlchemyLevelRepository(session, tenant_id="school-1")
-        repo_a.add(_level(code="L-1", program_id="prog-1"))
+        repo_a.add(_level(code="L-1", curriculum_id="cur-1"))
         session.commit()
         repo_b = SqlAlchemyLevelRepository(session, tenant_id="school-2")
-        assert repo_b.get_by_code("prog-1", "L-1") is None
+        assert repo_b.get_by_code("cur-1", "L-1") is None
 
     def test_exists_code(self, session, level_repo) -> None:
         level_repo.add(_level(code="L-1"))
         session.commit()
-        assert level_repo.exists_code("prog-1", "L-1") is True
-        assert level_repo.exists_code("prog-1", "L-2") is False
+        assert level_repo.exists_code("cur-1", "L-1") is True
+        assert level_repo.exists_code("cur-1", "L-2") is False
 
     def test_update_conflict_on_stale_version(self, session, level_repo) -> None:
         lvl = _level()

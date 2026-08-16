@@ -1,0 +1,83 @@
+{
+  "startedAt": "2026-08-15T12:13:55.832Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "login": true
+    },
+    "B": {
+      "dashboard": true
+    },
+    "C": {
+      "studentDetail": true
+    },
+    "D": {
+      "enrollmentVisible": true
+    },
+    "E": {
+      "lifecycleAction": "PAUSE → PAUSED"
+    },
+    "F": {
+      "persistedAfterReload": true
+    },
+    "G": {
+      "groupDetail": true,
+      "created": "G-LC-0817"
+    },
+    "H": {
+      "transition": "PLANNING → OPEN"
+    },
+    "I": {
+      "persistedAfterReload": true
+    },
+    "J": {
+      "lessonsList": true
+    },
+    "K": {
+      "lessonDetail": true
+    },
+    "L": {
+      "postpone": "SCHEDULED → POSTPONED"
+    },
+    "M": {
+      "reschedule": "POSTPONED → SCHEDULED"
+    },
+    "N": {
+      "teacherUpdated": "Prof Two"
+    },
+    "O": {
+      "noteAdded": true
+    },
+    "P": {
+      "reloaded": true,
+      "teacherPersisted": true,
+      "notePersisted": true
+    },
+    "Q": {
+      "academicYears": true,
+      "created": "AY-CR-0759"
+    },
+    "R": {
+      "classes": true,
+      "created": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\91-phase1-e-paused.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\92-phase1-f-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\93-phase1-h-group-open.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\94-phase1-i-group-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\95-phase1-k-lesson.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\96-phase1-l-postponed.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\97-phase1-m-rescheduled.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\98-phase1-n-teacher.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\99-phase1-o-note.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\100-phase1-p-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\101-phase1-q-ay.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\102-phase1-r-classes.png"
+  ],
+  "finishedAt": "2026-08-15T12:14:11.512Z"
+}

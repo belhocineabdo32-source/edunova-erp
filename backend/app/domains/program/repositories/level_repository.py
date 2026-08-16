@@ -8,10 +8,11 @@ from app.domains.shared.read_repository import IReadRepository
 
 
 class LevelRepository(IReadRepository[Level, LevelId], ABC):
-    """Level repository contract (ADR-031 §4.3/§5). Tenant-scoped (P3),
-    commit-free (UoW-owned), version-guarded (P4), delete-guarded (R-3:
-    referenced levels -> ConflictError -> 409). Uniqueness is per-program
-    (``uq_level_code_per_program`` — production invariant)."""
+    """Level repository contract (ADR-044 Phase 1 Q2 — supersedes ADR-031
+    §4.3/§5 program-owned level; governance: ADR-044 §11 Q2). Tenant-scoped
+    (P3), commit-free (UoW-owned), version-guarded (P4), delete-guarded
+    (referenced levels -> ConflictError -> 409). Uniqueness is per-curriculum
+    (``uq_level_code_per_curriculum``)."""
 
     @abstractmethod
     def add(self, level: Level) -> None: ...
@@ -29,10 +30,12 @@ class LevelRepository(IReadRepository[Level, LevelId], ABC):
     def list_by_tenant(self, tenant_id: str) -> list[Level]: ...
 
     @abstractmethod
-    def list_by_program(self, tenant_id: str, program_id: str) -> list[Level]: ...
+    def list_by_curriculum(
+        self, tenant_id: str, curriculum_id: str,
+    ) -> list[Level]: ...
 
     @abstractmethod
-    def get_by_code(self, program_id: str, code: str) -> Level | None: ...
+    def get_by_code(self, curriculum_id: str, code: str) -> Level | None: ...
 
     @abstractmethod
-    def exists_code(self, program_id: str, code: str) -> bool: ...
+    def exists_code(self, curriculum_id: str, code: str) -> bool: ...

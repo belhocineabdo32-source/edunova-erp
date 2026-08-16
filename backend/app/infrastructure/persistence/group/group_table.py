@@ -10,10 +10,28 @@ from sqlalchemy import (
     Table,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 
 # ADR-030 §4 — production-anchored core table (live `groups` shape verified in
 # BCMP-003 Discovery + additive version/tenant_id from migration 1f2e9a40c5d1).
 metadata = MetaData()
+
+# PG enum "groupstatus" — storage vocabulary is the enum NAME tokens
+# (PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED); the mapper stores
+# `GroupStatus.value` directly (zero translation, ADR-030 §4).
+# create_type=False: the enum already exists in live PostgreSQL (created by the
+# initial schema ff5db1e83255); the declaration aligns the DDD table with the
+# existing schema (Board decision 2026-08-14 — critical production bug fix).
+group_status_type = PgEnum(
+    "PLANNING",
+    "OPEN",
+    "ACTIVE",
+    "PAUSED",
+    "COMPLETED",
+    "ARCHIVED",
+    name="groupstatus",
+    create_type=False,
+)
 
 group_table = Table(
     "groups",
@@ -33,7 +51,7 @@ group_table = Table(
     # PG enum "groupstatus" — storage vocabulary is the enum NAME tokens
     # (PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED); the mapper stores
     # `GroupStatus.value` directly (zero translation, ADR-030 §4).
-    Column("status", String(20), nullable=False),
+    Column("status", group_status_type, nullable=False),
     Column("is_active", Boolean, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("created_by", String(36), nullable=True),

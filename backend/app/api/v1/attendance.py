@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.identity.dependencies import (
@@ -187,12 +187,14 @@ def list_sessions(
     current_user: ICurrentUser = Depends(require_permission("attendance.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
+    offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
     dtos = _run_query(
         ListLearningSessionsHandler(_session_repo(db, tenant_id)),
         ListLearningSessionsQuery(tenant_id=tenant_id),
     )
-    return [_to_session_response(d) for d in dtos]
+    return [_to_session_response(d) for d in dtos[offset : offset + limit]]
 
 
 @router.post(

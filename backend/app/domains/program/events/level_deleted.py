@@ -8,9 +8,10 @@ from app.domains.shared.domain_event import DomainEvent
 
 @dataclass(frozen=True, kw_only=True)
 class LevelDeleted(DomainEvent):
-    """ADR-031 §6 v1 — published by the delete flow (reference gate at the
-    repository level; R-3 → ConflictError → 409)."""
+    """ADR-044 Phase 1 (Q2) — published by the delete flow (reference gate at
+    the repository level; R-3 → ConflictError → 409). curriculum_id is the
+    authoritative parent payload."""
 
     level_id: LevelId
-    program_id: str
+    curriculum_id: str
     tenant_id: str

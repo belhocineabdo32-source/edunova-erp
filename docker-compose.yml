@@ -1,0 +1,51 @@
+# EduNova ERP — pilot compose stack (TECH act A2)
+# Board decision 2026-08-14 (Decision A). Minimal pilot packaging.
+#
+# SECURITY: no secrets are committed. Copy backend/.env.example to
+# backend/.env and fill values; the app container reads backend/.env
+# (Settings env_file=".env" — resolved relative to the app working dir).
+#
+# Database init/migration is EXPLICIT (runbook sequence):
+#   docker compose up -d db
+#   docker compose run --rm app alembic upgrade head
+#   docker compose run --rm app python scripts/seed_demo_data.py
+#   docker compose up -d app
+#
+# Demo seed is a SEPARATE explicit step — never part of app startup.
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: edunova
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: edunova
+    ports:
+      - "5433:5432"
+    volumes:
+      - edunova_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edunova"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://edunova:${POSTGRES_PASSWORD:?}@db:5432/edunova
+      TEST_DATABASE_URL: postgresql+psycopg://edunova:${POSTGRES_PASSWORD:?}@db:5432/edunova_test
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      DEBUG: ${DEBUG:-False}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+
+volumes:
+  edunova_pgdata:

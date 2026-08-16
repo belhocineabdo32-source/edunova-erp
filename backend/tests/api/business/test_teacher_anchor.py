@@ -170,7 +170,10 @@ def admin_token(client, engine, school) -> str:
     Also seeds the "Teacher" role (with its ratified permission family)
     that POST /teachers/ assigns — mirroring the seed_identity_roles
     catalog. ``teachers.delete`` is intentionally ABSENT (BCMP-015 —
-    RT-1: the code is retired from the seed).
+    RT-1: the code is retired from the seed); ``attendance.record`` and
+    ``teaching.record_attendance`` are ABSENT per the Attendance Actor
+    & RBAC decision (attendance is recorded by Reception/Admission
+    staff; teachers view only).
     """
     now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
     from app.domains.identity.entities.role import Role
@@ -193,8 +196,6 @@ def admin_token(client, engine, school) -> str:
                 "students.update",
                 "teachers.view",
                 "attendance.view",
-                "attendance.record",
-                "teaching.record_attendance",
                 "teaching.view",
                 "teaching.update",
             ):

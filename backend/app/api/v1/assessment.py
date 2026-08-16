@@ -96,6 +96,7 @@ from app.infrastructure.persistence.assessment.assessment_repository import (
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.group_repository import GroupRepository
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.student_repository import StudentRepository
@@ -236,7 +237,7 @@ def _probe_assessment_owned(
 def _default_validator(db: Session) -> _AssessmentReferenceValidator:
     return _AssessmentReferenceValidator(
         ProgramRepository(db), LevelRepository(db),
-        GroupRepository(db), StudentRepository(db),
+        CurriculumRepository(db), GroupRepository(db), StudentRepository(db),
     )
 
 

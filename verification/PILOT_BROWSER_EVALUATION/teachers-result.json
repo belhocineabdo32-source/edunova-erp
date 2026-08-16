@@ -1,0 +1,78 @@
+{
+  "startedAt": "2026-08-15T11:37:15.898Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "login": true
+    },
+    "B": {
+      "teachersRouteOpened": true
+    },
+    "C": {
+      "listRendered": true,
+      "emptyState": false
+    },
+    "D": {
+      "created": true
+    },
+    "F": {
+      "detailOpened": true
+    },
+    "E": {
+      "appearsInList": true
+    },
+    "G": {
+      "edited": true,
+      "specialization": "Astrophysics"
+    },
+    "H": {
+      "persistedAfterReload": true
+    },
+    "I": {
+      "deactivated": true
+    },
+    "J": {
+      "reactivated": true
+    },
+    "K": {
+      "lessonsNewOpened": true
+    },
+    "L": {
+      "selectorContainsCreatedTeacher": true
+    },
+    "M": {
+      "selected": true,
+      "optionLabel": "Gate Teacher · T-847545"
+    },
+    "N": {
+      "lessonScheduled": true
+    },
+    "O": {
+      "lessonCreated": true
+    },
+    "P": {
+      "reloaded": true,
+      "lessonId": "0824e341-10d4-4e33-8e68-20509ca6cb31"
+    },
+    "Q": {
+      "lessonTeacherCorrect": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\80-teachers-c-empty.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\81-teachers-d-create-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\82-teachers-f-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\83-teachers-e-list.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\84-teachers-g-edited.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\85-teachers-h-persisted.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\86-teachers-i-deactivated.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\87-teachers-j-reactivated.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\88-teachers-l-selector.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\89-teachers-n-lesson-created.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\90-teachers-q-lesson-teacher.png"
+  ],
+  "finishedAt": "2026-08-15T11:37:41.296Z"
+}

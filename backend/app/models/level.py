@@ -10,11 +10,14 @@ from app.db.session import Base
 class Level(Base):
     __tablename__ = "levels"
 
+    # ADR-044 Phase 1 (Q2): Curriculum is the authoritative parent of Level
+    # (supersedes ADR-031 §4.3 program-owned level; historical ADR-031 text
+    # preserved — governance record: ADR-044 §11 Q2 + Phase-0 decisions).
     __table_args__ = (
         UniqueConstraint(
-            "program_id",
+            "curriculum_id",
             "code",
-            name="uq_level_code_per_program",
+            name="uq_level_code_per_curriculum",
         ),
     )
 
@@ -40,8 +43,8 @@ class Level(Base):
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
-    program_id: Mapped[str] = mapped_column(
-        ForeignKey("programs.id"),
+    curriculum_id: Mapped[str] = mapped_column(
+        ForeignKey("curricula.id"),
         nullable=False,
         index=True,
     )
@@ -101,9 +104,15 @@ class Level(Base):
         back_populates="levels",
     )
 
-    program = relationship(
-        "Program",
+    curriculum = relationship(
+        "Curriculum",
         back_populates="levels",
+    )
+
+    scopes = relationship(
+        "Scope",
+        back_populates="level",
+        cascade="all, delete-orphan",
     )
 
     groups = relationship(

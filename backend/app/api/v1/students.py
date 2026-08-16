@@ -41,6 +41,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Query
 from fastapi import status as http_status
 from sqlalchemy.orm import Session
 
@@ -190,12 +191,15 @@ def list_students(
     current_user: ICurrentUser = Depends(require_permission("students.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
+    offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
     dtos = _run_query(
         ListStudentsHandler(_student_repo(db, tenant_id)),
         ListStudentsQuery(tenant_id=tenant_id),
     )
-    return [_to_student_response(d) for d in dtos]
+    sliced = dtos[offset : offset + limit]
+    return [_to_student_response(d) for d in sliced]
 
 
 @router.post(

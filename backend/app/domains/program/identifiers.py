@@ -15,3 +15,19 @@ class LevelId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "LevelId")
         super().__init__(value)
+
+
+class CurriculumId(Identifier[str]):
+    """ADR-044 Phase 1 (Q1) — strongly typed curriculum identifier."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "CurriculumId")
+        super().__init__(value)
+
+
+class ScopeId(Identifier[str]):
+    """ADR-044 Phase 1 (Q3) — strongly typed scope identifier."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "ScopeId")
+        super().__init__(value)

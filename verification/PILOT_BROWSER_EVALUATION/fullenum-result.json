@@ -1,0 +1,36 @@
+{
+  "startedAt": "2026-08-15T09:01:49.454Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "checks": {
+    "freshLogin": {
+      "landed": "http://127.0.0.1:5173/dashboard"
+    },
+    "nav": [
+      "◫\nDashboard",
+      "👥\nStudents",
+      "🏫\nGroups",
+      "📘\nLessons",
+      "✓\nAttendance"
+    ],
+    "groups": {
+      "addGroupVisible": true,
+      "editVisible": true
+    },
+    "lessons": {
+      "startActionVisible": true
+    },
+    "attendance": {
+      "recordFormVisible": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\60-fullenum-nav.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\61-fullenum-groups-actions.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\62-fullenum-lessons-start.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\63-fullenum-attendance-record-form.png"
+  ],
+  "finishedAt": "2026-08-15T09:01:51.943Z"
+}

@@ -24,6 +24,7 @@ from app.domains.shared.result import Failure, Result
 # Legacy relationship-validation parity (ADR-030 §4 invariant 3). The legacy
 # repositories are used read-only (same-tenant checks) — no business logic in
 # routers, no domain-layer coupling.
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.subject_repository import SubjectRepository
@@ -74,11 +75,13 @@ class _ReferenceValidator:
         subjects: SubjectRepository,
         programs: ProgramRepository,
         levels: LevelRepository,
+        curricula: CurriculumRepository,
     ) -> None:
         self._db = db
         self._subjects = subjects
         self._programs = programs
         self._levels = levels
+        self._curricula = curricula
 
     def validate(self, tenant_id: str, subject_id: str, program_id: str, level_id: str) -> Failure | None:
         subject = self._subjects.get_by_id(subject_id)
@@ -99,12 +102,19 @@ class _ReferenceValidator:
                 code="VALIDATION",
                 message=f"Level {level_id} not found in tenant",
             )
-        if level.program_id != program_id:
+        # ADR-044 Phase 1 (Q2): Level → Curriculum → Program resolution.
+        curriculum = self._curricula.get_by_id(level.curriculum_id)
+        if curriculum is None or curriculum.school_id != tenant_id:
+            return Failure(
+                code="VALIDATION",
+                message=f"Curriculum {level.curriculum_id} not found in tenant",
+            )
+        if curriculum.program_id != program_id:
             return Failure(
                 code="VALIDATION",
                 message=(
                     f"Level {level_id} does not belong to program {program_id} "
-                    "(level↔program consistency)"
+                    "(level↔program consistency via curriculum)"
                 ),
             )
         return None

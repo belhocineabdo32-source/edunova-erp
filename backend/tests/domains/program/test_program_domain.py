@@ -4,7 +4,7 @@ Program + Level aggregates (ADR-031 §4–§6).
 Covers: aggregate creation (events, defaults), detail update surface (no
 status field — boolean is_active only), code value-object validation,
 rejected fields, delete flow, and the ratified event payloads (tenant_id /
-program_id present; no fabricated concepts).
+curriculum_id present (ADR-044 Phase 1 Q2); no fabricated concepts).
 """
 
 from __future__ import annotations
@@ -164,10 +164,10 @@ class TestProgramDelete:
 class TestLevelCreate:
     def test_create_sets_defaults(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         assert lvl.tenant_id == "t-1"
-        assert lvl.program_id == "prog-1"
+        assert lvl.curriculum_id == "cur-1"
         assert lvl.code == LevelCode("L-1")
         assert lvl.display_order == 1
         assert lvl.is_active is True
@@ -175,21 +175,21 @@ class TestLevelCreate:
 
     def test_create_records_level_created_with_parent_program(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         events = lvl.pull_events()
         assert len(events) == 1
         ev = events[0]
         assert isinstance(ev, LevelCreated)
         assert ev.level_id == lvl.id
-        assert ev.program_id == "prog-1"
+        assert ev.curriculum_id == "cur-1"
         assert ev.tenant_id == "t-1"
         assert ev.code == "L-1"
 
     def test_create_accepts_explicit_id(self) -> None:
         lid = LevelId("fixed-1")
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
             level_id=lid,
         )
         assert lvl.id == lid
@@ -214,24 +214,24 @@ class TestLevelCodePolicy:
 class TestLevelUpdate:
     def test_update_reparents_and_versions(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         lvl.pull_events()
-        lvl.apply_update({"program_id": "prog-2", "name": "Two"})
-        assert lvl.program_id == "prog-2"
+        lvl.apply_update({"curriculum_id": "cur-2", "name": "Two"})
+        assert lvl.curriculum_id == "cur-2"
         assert lvl.name == "Two"
         assert lvl.version == 2
         ev = lvl.pull_events()[0]
         assert isinstance(ev, LevelUpdated)
         assert ev.changed == {
-            "program_id": ("prog-1", "prog-2"),
+            "curriculum_id": ("cur-1", "cur-2"),
             "name": ("One", "Two"),
         }
 
     def test_update_is_active_is_plain_toggle(self) -> None:
         # is_active is a plain PUT field — NOT a transition (no lifecycle).
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         lvl.apply_update({"is_active": False})
         assert lvl.is_active is False
@@ -239,14 +239,14 @@ class TestLevelUpdate:
 
     def test_update_rejects_unknown_fields(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         with pytest.raises(InvalidLevelConfigurationError):
             lvl.apply_update({"sequence_number": 4})
 
     def test_update_noop_is_no_version(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         lvl.pull_events()
         lvl.apply_update({"name": "One"})
@@ -257,7 +257,7 @@ class TestLevelUpdate:
 class TestLevelDelete:
     def test_mark_deleted_records_event(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         lvl.pull_events()
         lvl.mark_deleted()
@@ -265,7 +265,7 @@ class TestLevelDelete:
         ev = lvl.pull_events()[0]
         assert isinstance(ev, LevelDeleted)
         assert ev.tenant_id == "t-1"
-        assert ev.program_id == "prog-1"
+        assert ev.curriculum_id == "cur-1"
         assert ev.level_id == lvl.id
 
 
@@ -283,7 +283,7 @@ class TestVocabularyFreeze:
 
     def test_level_has_no_sequence_number(self) -> None:
         lvl = Level.create(
-            tenant_id="t-1", program_id="prog-1", code="L-1", name="One",
+            tenant_id="t-1", curriculum_id="cur-1", code="L-1", name="One",
         )
         assert not hasattr(lvl, "sequence_number")
         assert hasattr(lvl, "display_order")

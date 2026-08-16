@@ -176,6 +176,7 @@ def _auth(token: str) -> dict:
 
 
 def _seed_refs(engine, tenant_id: str = SCHOOL_A) -> None:
+    from app.models.curriculum import Curriculum
     from app.models.level import Level
     from app.models.program import Program
     from app.models.subject import Subject
@@ -189,8 +190,13 @@ def _seed_refs(engine, tenant_id: str = SCHOOL_A) -> None:
                         code=f"SUB{suffix.upper()}", name="Math"),
                 Program(id=f"program-{suffix}", school_id=tenant_id,
                         code=f"P{suffix.upper()}", name="Prog"),
+                # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+                Curriculum(id=f"curriculum-{suffix}", school_id=tenant_id,
+                           tenant_id=tenant_id, version=1,
+                           program_id=f"program-{suffix}",
+                           code="CUR", name="Default"),
                 Level(id=f"level-{suffix}", school_id=tenant_id,
-                      program_id=f"program-{suffix}",
+                      curriculum_id=f"curriculum-{suffix}",
                       code=f"L{suffix.upper()}", name="Level One"),
             ]
         )

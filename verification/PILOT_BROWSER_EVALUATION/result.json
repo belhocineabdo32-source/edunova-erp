@@ -1,0 +1,396 @@
+{
+  "report": {
+    "startedAt": "2026-08-14T23:15:38.000Z",
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    ],
+    "pageErrors": [],
+    "apiResponses": [
+      {
+        "url": "/src/api/client.ts",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/users/me",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/students?limit=20&offset=0",
+        "status": 200
+      },
+      {
+        "url": "/students?limit=20&offset=0",
+        "status": 200
+      },
+      {
+        "url": "/students/b96cf005-004c-4c94-b6ce-078625d5a305",
+        "status": 200
+      },
+      {
+        "url": "/students/b96cf005-004c-4c94-b6ce-078625d5a305",
+        "status": 200
+      },
+      {
+        "url": "/enrollments?student_id=b96cf005-004c-4c94-b6ce-078625d5a305",
+        "status": 200
+      },
+      {
+        "url": "/enrollments?student_id=b96cf005-004c-4c94-b6ce-078625d5a305",
+        "status": 200
+      },
+      {
+        "url": "/enrollments/5c26df5f-8715-47a1-bc6d-4cc5a39d11db/attendance",
+        "status": 200
+      },
+      {
+        "url": "/enrollments/5c26df5f-8715-47a1-bc6d-4cc5a39d11db/attendance",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/auth/logout",
+        "status": 200
+      },
+      {
+        "url": "/src/api/client.ts",
+        "status": 304
+      },
+      {
+        "url": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/users/me",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/groups",
+        "status": 200
+      },
+      {
+        "url": "/groups",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/groups?limit=20&offset=0",
+        "status": 200
+      },
+      {
+        "url": "/groups?limit=20&offset=0",
+        "status": 200
+      },
+      {
+        "url": "/groups/1eb4399e-6f42-40ac-89f1-d2d9e2b20e42",
+        "status": 200
+      },
+      {
+        "url": "/groups/1eb4399e-6f42-40ac-89f1-d2d9e2b20e42",
+        "status": 200
+      },
+      {
+        "url": "/lessons?group_id=1eb4399e-6f42-40ac-89f1-d2d9e2b20e42",
+        "status": 200
+      },
+      {
+        "url": "/lessons?group_id=1eb4399e-6f42-40ac-89f1-d2d9e2b20e42",
+        "status": 200
+      },
+      {
+        "url": "/enrollments",
+        "status": 200
+      },
+      {
+        "url": "/enrollments",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/lessons/19ae4082-8804-4e6f-8bcb-02e1139c5b75",
+        "status": 200
+      },
+      {
+        "url": "/lessons/19ae4082-8804-4e6f-8bcb-02e1139c5b75",
+        "status": 200
+      },
+      {
+        "url": "/lessons/19ae4082-8804-4e6f-8bcb-02e1139c5b75/start",
+        "status": 200
+      },
+      {
+        "url": "/lessons/19ae4082-8804-4e6f-8bcb-02e1139c5b75/complete",
+        "status": 200
+      },
+      {
+        "url": "/enrollments",
+        "status": 200
+      },
+      {
+        "url": "/sessions",
+        "status": 200
+      },
+      {
+        "url": "/enrollments",
+        "status": 200
+      },
+      {
+        "url": "/sessions",
+        "status": 200
+      },
+      {
+        "url": "/enrollments/5c26df5f-8715-47a1-bc6d-4cc5a39d11db/attendance",
+        "status": 200
+      },
+      {
+        "url": "/attendance",
+        "status": 201
+      },
+      {
+        "url": "/enrollments/5c26df5f-8715-47a1-bc6d-4cc5a39d11db/attendance",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/auth/logout",
+        "status": 200
+      },
+      {
+        "url": "/src/api/client.ts",
+        "status": 304
+      },
+      {
+        "url": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/users/me",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/groups?limit=20&offset=0",
+        "status": 403
+      },
+      {
+        "url": "/groups?limit=20&offset=0",
+        "status": 403
+      },
+      {
+        "url": "/sessions",
+        "status": 200
+      },
+      {
+        "url": "/sessions",
+        "status": 200
+      },
+      {
+        "url": "/enrollments/5c26df5f-8715-47a1-bc6d-4cc5a39d11db/attendance",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/auth/logout",
+        "status": 200
+      },
+      {
+        "url": "/src/api/client.ts",
+        "status": 304
+      },
+      {
+        "url": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "url": "/api/v1/users/me",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/lessons",
+        "status": 200
+      },
+      {
+        "url": "/students",
+        "status": 200
+      },
+      {
+        "url": "/students?limit=20&offset=0",
+        "status": 200
+      },
+      {
+        "url": "/students?limit=20&offset=0",
+        "status": 200
+      }
+    ],
+    "journeys": {
+      "J1": {
+        "step": "login",
+        "landed": "http://127.0.0.1:5173/dashboard",
+        "reachedDashboard": true,
+        "studentsList": {
+          "stDEMO1": true,
+          "stDEMO2": true
+        },
+        "studentDetail": {
+          "name": "Demo Student One"
+        }
+      },
+      "J2": {
+        "groupsList": "G-A1",
+        "groupStatus": "PLANNING",
+        "groupDetail": {
+          "name": "Group A1",
+          "studentContext": true
+        }
+      },
+      "J3": {
+        "lessonsList": true,
+        "initialStatus": "SCHEDULED",
+        "afterStart": "IN_PROGRESS (Complete form visible)",
+        "afterComplete": "COMPLETED"
+      },
+      "J4": {
+        "sessionsLoaded": true,
+        "enrollmentOption": "5c26df5f · student b96cf005 · ACTIVE",
+        "actingOnContext": {
+          "activeBadgeVisible": true,
+          "recordDisabled": false
+        },
+        "recorded": {
+          "notice": "Attendance recorded",
+          "persistedRow": "Present"
+        }
+      }
+    },
+    "roles": {
+      "super_admin nav": [
+        "◫\nDashboard",
+        "👥\nStudents"
+      ],
+      "L-2 super_admin nav evidence": {
+        "items": [
+          "◫\nDashboard",
+          "👥\nStudents"
+        ],
+        "groupsHidden": true,
+        "lessonsHidden": true,
+        "attendanceHidden": true
+      },
+      "School Admin nav": [
+        "◫\nDashboard",
+        "👥\nStudents",
+        "🏫\nGroups",
+        "📘\nLessons",
+        "✓\nAttendance"
+      ],
+      "School Admin nav complete": true,
+      "Teacher": {
+        "nav": [
+          "◫\nDashboard",
+          "👥\nStudents",
+          "📘\nLessons",
+          "✓\nAttendance"
+        ],
+        "groupsHidden": true,
+        "studentsVisible": true,
+        "lessonsVisible": true,
+        "attendanceVisible": true,
+        "groupsDirectAccess": {
+          "url": "http://127.0.0.1:5173/groups",
+          "errorShown": "Request failed (403)"
+        },
+        "attendanceManualFallback": {
+          "enrollmentInput": "5c26df5f"
+        }
+      }
+    },
+    "tenantIsolation": {
+      "role": "Teacher (tenant B)",
+      "nav": [
+        "◫\nDashboard",
+        "👥\nStudents",
+        "📘\nLessons",
+        "✓\nAttendance"
+      ],
+      "studentsEmpty": true,
+      "crossTenantStudentsVisible": false,
+      "conclusion": "tenant-B user sees no tenant-A data"
+    },
+    "screenshots": [
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\10-j1-dashboard.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\11-j1-students-list.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\12-j1-student-detail.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\10b-schooladmin-dashboard.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\13-j2-groups-list.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\14-j2-group-detail.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\15-j3-lessons-list.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\16-j3-lesson-view.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\17-j3-lesson-in-progress.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\18-j3-lesson-completed.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\19-j4-attendance.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\20-j4-active-enrollment-context.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\21-j4-attendance-recorded.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\22-role-teacher-nav.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\23-role-teacher-groups-rejected.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\24-role-teacher-attendance-fallback.png",
+      "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\25-tenant-isolation.png"
+    ],
+    "finishedAt": "2026-08-14T23:16:01.199Z"
+  },
+  "verdict": "RECORDED — see journeys/roles/tenantIsolation"
+}

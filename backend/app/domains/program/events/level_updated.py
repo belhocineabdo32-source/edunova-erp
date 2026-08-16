@@ -9,10 +9,11 @@ from app.domains.shared.domain_event import DomainEvent
 
 @dataclass(frozen=True, kw_only=True)
 class LevelUpdated(DomainEvent):
-    """ADR-031 §6 v1 — detail changes (program_id/code/name/description/
-    display_order/is_active)."""
+    """ADR-044 Phase 1 (Q2) — detail changes (curriculum_id/code/name/
+    description/display_order/is_active). curriculum_id is the authoritative
+    parent (supersedes ADR-031 §6 program_id payload)."""
 
     level_id: LevelId
-    program_id: str
+    curriculum_id: str
     tenant_id: str
     changed: dict[str, tuple[Any, Any]] = field(default_factory=dict)

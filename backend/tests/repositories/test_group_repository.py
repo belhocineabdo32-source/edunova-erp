@@ -1,3 +1,4 @@
+from app.models.curriculum import Curriculum
 from app.models.group import Group
 from app.models.level import Level
 from app.models.program import Program
@@ -13,9 +14,19 @@ def test_get_by_code_is_scoped_to_school(db):
     db.add_all([program, subject])
     db.commit()
 
-    level = Level(
+    # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+    curriculum = Curriculum(
         school_id=school.id,
         program_id=program.id,
+        code="CUR",
+        name="Default",
+    )
+    db.add(curriculum)
+    db.commit()
+
+    level = Level(
+        school_id=school.id,
+        curriculum_id=curriculum.id,
         code="A1",
         name="Beginner",
     )

@@ -110,6 +110,7 @@ def _auth(token: str) -> dict:
 
 def _seed_refs(engine, tenant_id: str = SCHOOL_A) -> None:
     from app.models.group import Group
+    from app.models.curriculum import Curriculum
     from app.models.level import Level
     from app.models.program import Program
 
@@ -123,10 +124,17 @@ def _seed_refs(engine, tenant_id: str = SCHOOL_A) -> None:
                     tenant_id=tenant_id, version=1,
                     code=f"P{suffix.upper()}", name="Prog",
                 ),
+                # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+                Curriculum(
+                    id=f"cur-{suffix}", school_id=tenant_id,
+                    tenant_id=tenant_id, version=1,
+                    program_id=f"prog-{suffix}",
+                    code="CUR", name="Default",
+                ),
                 Level(
                     id=f"lvl-{suffix}", school_id=tenant_id,
                     tenant_id=tenant_id, version=1,
-                    program_id=f"prog-{suffix}",
+                    curriculum_id=f"cur-{suffix}",
                     code=f"L{suffix.upper()}", name="Level One",
                 ),
                 Group(
@@ -414,11 +422,24 @@ class TestAssessmentCrud:
         _seed_refs(test_engine, SCHOOL_B)
         session = Session(test_engine)
         try:
+            from app.models.curriculum import Curriculum
             from app.models.level import Level
+            from app.models.program import Program
+            session.add_all([
+                Program(
+                    id="prog-other", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
+                    version=1, code="PO", name="Other Prog",
+                ),
+                Curriculum(
+                    id="cur-other", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
+                    version=1, program_id="prog-other",
+                    code="CUR", name="Default",
+                ),
+            ])
             session.add(
                 Level(
                     id="lvl-other", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
-                    version=1, program_id="prog-other",
+                    version=1, curriculum_id="cur-other",
                     code="LO", name="Other Level",
                 )
             )

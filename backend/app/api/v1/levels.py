@@ -1,15 +1,17 @@
-"""Levels API — Level bounded context (BCMP-004, ADR-031).
+"""Levels API — Level bounded context (BCMP-004, ADR-031) — ADR-044
+Phase 1 (Q2): Curriculum is the authoritative parent of Level
+(supersedes ADR-031 §4.3 program-owned level; governance: ADR-044 §11 Q2).
 
 Replaces the legacy service-backed router (legacy ``LevelService`` retained
-additively; URL/schema/permission/error surface preserved verbatim per ADR-031
-§5/§10 + delete guard R-3).
+additively; URL/schema/permission/error surface pattern preserved per
+ADR-031 §5/§10 + delete guard R-3).
 
 Ratified patterns (ADR-031 §4.3/§5, BCMP-003 precedent):
   * permission-gated (``levels.view/create/update/delete``)
   * tenant-scoped repositories (ADR-028 §9) — cross-tenant → 403
-  * parent-program existence validated same-tenant (legacy ``LevelService``
+  * parent-curriculum existence validated same-tenant (legacy ``LevelService``
     parity, read-only) — VALIDATION → 400
-  * code unique per program (uq_level_code_per_program) — CONFLICT → 409
+  * code unique per curriculum (uq_level_code_per_curriculum) — CONFLICT → 409
   * optimistic concurrency — 409 on clash
   * delete guard — referenced levels (enrollments/groups) → 409 (R-3)
 """
@@ -50,7 +52,7 @@ from app.infrastructure.persistence.program.level_repository import (
     SqlAlchemyLevelRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
-from app.repositories.program_repository import ProgramRepository
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.schemas.level import LevelCreate, LevelResponse, LevelUpdate
 
 router = APIRouter(prefix="/levels", tags=["Levels"])
@@ -64,7 +66,7 @@ def _to_response(dto: LevelDTO) -> LevelResponse:
     return LevelResponse(
         id=dto.id,
         school_id=dto.tenant_id,
-        program_id=dto.program_id,
+        curriculum_id=dto.curriculum_id,
         code=dto.code,
         name=dto.name,
         description=dto.description,
@@ -80,9 +82,9 @@ def _repo(db: Session, tenant_id: str) -> SqlAlchemyLevelRepository:
 
 
 def _validator(db: Session) -> _LevelReferenceValidator:
-    """Same-tenant program-exists check (legacy ``LevelService._get_program``
-    parity — read-only; ADR-031 §10 single-writer retained)."""
-    return _LevelReferenceValidator(ProgramRepository(db))
+    """Same-tenant curriculum-exists check (legacy parity — read-only;
+    ADR-044 Phase 1 Q2 single-writer retained)."""
+    return _LevelReferenceValidator(CurriculumRepository(db))
 
 
 def _probe_owned(db: Session, level_id: str, tenant_id: str) -> None:
@@ -138,11 +140,15 @@ def _run_query(handler, query):
 
 @router.get("", response_model=list[LevelResponse])
 def list_levels(
+    curriculum_id: str | None = None,
     current_user=Depends(require_permission("levels.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
-    dtos = _run_query(ListLevelsHandler(_repo(db, tenant_id)), ListLevelsQuery())
+    dtos = _run_query(
+        ListLevelsHandler(_repo(db, tenant_id)),
+        ListLevelsQuery(curriculum_id=curriculum_id),
+    )
     return [_to_response(d) for d in dtos]
 
 
@@ -175,7 +181,7 @@ def create_level(
         CreateLevelHandler(repo, uow, publisher, _validator(db)),
         CreateLevelCommand(
             tenant_id=tenant_id,
-            program_id=data.program_id,
+            curriculum_id=data.curriculum_id,
             code=data.code,
             name=data.name,
             description=data.description,

@@ -36,9 +36,11 @@ from app.infrastructure.persistence.group.group_repository import (
     SqlAlchemyGroupRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.models.curriculum import Curriculum
 from app.models.level import Level
 from app.models.program import Program
 from app.models.subject import Subject
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.subject_repository import SubjectRepository
@@ -90,9 +92,13 @@ def seeded(session):
     """Production-shaped reference rows (legacy models — validator parity)."""
     subject = Subject(id="subject-1", school_id=TENANT, code="SUB1", name="Math")
     program = Program(id="program-1", school_id=TENANT, code="P1", name="Prog")
-    level = Level(id="level-1", school_id=TENANT, program_id="program-1",
+    # ADR-044 Phase 1 (Q2): Level is Curriculum-scoped.
+    curriculum = Curriculum(id="curriculum-1", school_id=TENANT,
+                            tenant_id=TENANT, version=1,
+                            program_id="program-1", code="CUR", name="Default")
+    level = Level(id="level-1", school_id=TENANT, curriculum_id="curriculum-1",
                   code="L1", name="Level One")
-    session.add_all([subject, program, level])
+    session.add_all([subject, program, curriculum, level])
     session.commit()
     return session
 
@@ -108,6 +114,7 @@ def ctx(seeded):
         SubjectRepository(seeded),
         ProgramRepository(seeded),
         LevelRepository(seeded),
+        CurriculumRepository(seeded),
     )
     return seeded, repo, uow, publisher, validator
 
@@ -172,7 +179,11 @@ class TestCreateGroupHandler:
                     name="Math B"),
             Program(id="program-2", school_id="school-2", code="P2",
                     name="Prog B"),
-            Level(id="level-2", school_id="school-2", program_id="program-2",
+            Curriculum(id="curriculum-2", school_id="school-2",
+                       tenant_id="school-2", version=1,
+                       program_id="program-2", code="CUR", name="Default"),
+            Level(id="level-2", school_id="school-2",
+                  curriculum_id="curriculum-2",
                   code="L2", name="Level B"),
         ])
         session.commit()
@@ -196,8 +207,18 @@ class TestCreateGroupHandler:
 
     def test_level_program_mismatch_rejected(self, ctx):
         session, repo, uow, publisher, validator = ctx
+        # ADR-044 Phase 1 (Q2): mismatch = the level's CURRICULUM belongs to a
+        # different program (Level → Curriculum → Program).
+        session.add_all([
+            Program(id="program-other", school_id=TENANT, code="PO",
+                    name="Other Prog"),
+            Curriculum(id="curriculum-other", school_id=TENANT,
+                       tenant_id=TENANT, version=1,
+                       program_id="program-other", code="CUR", name="Default"),
+        ])
         other_level = Level(id="level-2", school_id=TENANT,
-                            program_id="program-2", code="L2", name="Other")
+                            curriculum_id="curriculum-other", code="L2",
+                            name="Other")
         session.add(other_level)
         session.commit()
         result = CreateGroupHandler(repo, uow, publisher, validator).handle(

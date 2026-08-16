@@ -15,13 +15,15 @@ from app.infrastructure.persistence.program.program_table import program_table
 # BCMP-004 Discovery D2): deletion of a referenced program → ConflictError →
 # 409. ``lessons`` references programs only via denormalized strings
 # (program_code) — NOT part of the id-based guard per the ratified inventory.
+# ADR-044 Phase 1 (Q2): levels now reference curricula, not programs — a
+# program with a curriculum cannot be deleted (Program → Curriculum → Level).
 REFERENCE_TABLES = (
-    "levels",
+    "curricula",
     "enrollments",
     "groups",
 )
 _REFERENCE_COLUMN = {
-    "levels": "program_id",
+    "curricula": "program_id",
     "enrollments": "program_id",
     "groups": "program_id",
 }

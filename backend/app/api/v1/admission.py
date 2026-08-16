@@ -77,6 +77,7 @@ from app.infrastructure.persistence.admission.admission_request_repository impor
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.student_repository import StudentRepository
@@ -233,7 +234,8 @@ def create_admission_request(
     uow = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
     validator = _AdmissionReferenceValidator(
-        ProgramRepository(db), LevelRepository(db), StudentRepository(db)
+        ProgramRepository(db), LevelRepository(db),
+        CurriculumRepository(db), StudentRepository(db),
     )
     return _to_request_response(
         _run_command(

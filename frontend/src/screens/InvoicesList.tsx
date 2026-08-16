@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { api, type FinanceInvoice } from '../api/client'
+import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
+import { useAuth } from '../auth/AuthContext'
+
+// Invoices list (certified surface; finance.invoice_view).
+
+export default function InvoicesList() {
+  const { user } = useAuth()
+  const canView = user?.permissions?.includes('finance.invoice_view') ?? false
+  const [items, setItems] = useState<FinanceInvoice[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!canView) return
+    const load = async () => {
+      setError(null)
+      const r = await api.listInvoices()
+      if (!r.ok) {
+        setError(r.error?.message ?? 'Failed to load invoices')
+        return
+      }
+      setItems(r.data ?? [])
+    }
+    void load()
+  }, [canView])
+
+  if (!canView) return <EmptyState title="No access" hint="You need finance.invoice_view to view invoices." />
+
+  return (
+    <div>
+      <div className="card-header"><h1>Invoices</h1></div>
+      <div className="toolbar">
+        <Link className="btn btn-secondary" to="/finance/contracts">Contracts</Link>
+      </div>
+      {error ? <ErrorState message={error} /> : null}
+      {!items && !error ? <LoadingState label="Loading invoices…" /> : null}
+      {items && items.length === 0 ? <EmptyState title="No invoices" /> : null}
+      {items && items.length > 0 ? (
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <table className="table">
+            <thead>
+              <tr><th>Number</th><th>Due</th><th>Amount</th><th>Balance</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody>
+              {items.map((inv) => (
+                <tr key={inv.id}>
+                  <td>{inv.number}</td>
+                  <td>{inv.due_date}</td>
+                  <td>{inv.amount}</td>
+                  <td>{inv.balance}</td>
+                  <td><StatusBadge status={inv.status} /></td>
+                  <td><Link to={`/finance/invoices/${inv.id}`}>View</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  )
+}

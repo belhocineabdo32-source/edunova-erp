@@ -430,6 +430,13 @@ class TestBusinessAuthorizationCoverage:
         "/groups/",
         "/enrollments/",
         "/sessions",
+        "/curricula/",
+        "/scopes/",
+        "/templates/",
+        "/reports/",
+        "/operational-forms/",
+        "/documents/",
+        "/receipts/",
     ]
 
     @pytest.mark.parametrize("path", LIST_ENDPOINTS)
@@ -467,6 +474,13 @@ class TestBusinessAuthorizationCoverage:
                 "groups.view",
                 "enrollments.view",
                 "attendance.view",
+                "curriculum.view",
+                "scopes.view",
+                "template.view",
+                "report.view",
+                "operational_form.view",
+                "document.view",
+                "receipt.view",
             ),
         )
         token = _login(client, "withperm@example.com", "password1")

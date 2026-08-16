@@ -1,0 +1,57 @@
+{
+  "startedAt": "2026-08-15T14:19:17.871Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "assessmentsOpened": true,
+      "emptyState": true
+    },
+    "B": {
+      "academicContextAvailable": true
+    },
+    "C": {
+      "created": true
+    },
+    "E": {
+      "detailOpened": true
+    },
+    "F0": {
+      "started": true
+    },
+    "F": {
+      "graded": true
+    },
+    "G": {
+      "resultVerified": "85.5 · B+ · PASS"
+    },
+    "H0": {
+      "completed": true
+    },
+    "H": {
+      "published": true
+    },
+    "I": {
+      "reloaded": true
+    },
+    "J": {
+      "reLoggedIn": true
+    },
+    "K": {
+      "persistedFromApi": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\120-ass-a-empty.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\121-ass-c-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\122-ass-e-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\123-ass-f-start.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\124-ass-g-graded.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\125-ass-h-completed.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\126-ass-h-published.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\127-ass-k-persisted.png"
+  ],
+  "finishedAt": "2026-08-15T14:19:25.060Z"
+}

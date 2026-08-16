@@ -39,6 +39,7 @@ from app.domains.assessment.exceptions import (
 from app.domains.assessment.identifiers import AssessmentId
 from app.domains.assessment.repositories import AssessmentRepository
 from app.domains.shared.result import Failure, Result
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.group_repository import GroupRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
@@ -134,11 +135,13 @@ class _AssessmentReferenceValidator:
         self,
         programs: ProgramRepository,
         levels: LevelRepository,
+        curricula: CurriculumRepository,
         groups: GroupRepository,
         students: StudentRepository,
     ) -> None:
         self._programs = programs
         self._levels = levels
+        self._curricula = curricula
         self._groups = groups
         self._students = students
 
@@ -156,7 +159,11 @@ class _AssessmentReferenceValidator:
         level = self._levels.get_by_id(level_id)
         if level is None or level.school_id != tenant_id:
             return _not_found("Level", level_id)
-        if level.program_id != program_id:
+        # ADR-044 Phase 1 (Q2): Level → Curriculum → Program resolution.
+        curriculum = self._curricula.get_by_id(level.curriculum_id)
+        if curriculum is None or curriculum.school_id != tenant_id:
+            return _not_found("Curriculum", level.curriculum_id)
+        if curriculum.program_id != program_id:
             return Failure(
                 code="INVALID_STATE",
                 message="The level does not belong to the program",

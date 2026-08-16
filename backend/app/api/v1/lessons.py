@@ -181,15 +181,19 @@ def list_lessons(
     current_user=Depends(require_permission("teaching.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
+    offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
     repo = _repo(db, tenant_id)
     if status_filter is not None:
-        return _run_query(ListLessonsByStatusHandler(repo), ListLessonsByStatusQuery(status_filter))
-    if group_id is not None:
-        return _run_query(ListLessonsByGroupHandler(repo), ListLessonsByGroupQuery(group_id))
-    if teacher_id is not None:
-        return _run_query(ListLessonsByTeacherHandler(repo), ListLessonsByTeacherQuery(teacher_id))
-    return _run_query(ListLessonsHandler(repo), ListLessonsQuery())
+        dtos = _run_query(ListLessonsByStatusHandler(repo), ListLessonsByStatusQuery(status_filter))
+    elif group_id is not None:
+        dtos = _run_query(ListLessonsByGroupHandler(repo), ListLessonsByGroupQuery(group_id))
+    elif teacher_id is not None:
+        dtos = _run_query(ListLessonsByTeacherHandler(repo), ListLessonsByTeacherQuery(teacher_id))
+    else:
+        dtos = _run_query(ListLessonsHandler(repo), ListLessonsQuery())
+    return dtos[offset : offset + limit]
 
 
 @router.post("", response_model=LessonDTO, status_code=status.HTTP_201_CREATED)

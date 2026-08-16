@@ -24,8 +24,8 @@ from app.infrastructure.persistence.program.program_repository import (
     SqlAlchemyProgramRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
-from app.repositories.program_repository import (
-    ProgramRepository as LegacyProgramRepository,
+from app.repositories.curriculum_repository import (
+    CurriculumRepository as LegacyCurriculumRepository,
 )
 
 
@@ -84,7 +84,7 @@ def app_layer(session, publisher):
     level_repo = SqlAlchemyLevelRepository(session, tenant_id="tenant-a")
     uow = SessionUnitOfWork(session)
     pv = _ProgramReferenceValidator(program_repo)
-    lv = _LevelReferenceValidator(LegacyProgramRepository(session))
+    lv = _LevelReferenceValidator(LegacyCurriculumRepository(session))
     return {
         "create_program": CreateProgramHandler(program_repo, uow, publisher, pv),
         "update_program": UpdateProgramHandler(program_repo, uow, publisher, pv),
@@ -119,6 +119,24 @@ def _seed_legacy_program(session, program_id="prog-parent", tenant="tenant-a", c
         s.close()
 
 
+def _seed_legacy_curriculum(session, curriculum_id="cur-parent", program_id="prog-parent", tenant="tenant-a"):
+    """ADR-044 Phase 1 (Q2): the Level parent is a Curriculum (created under
+    a legacy Program row)."""
+    from app.models.curriculum import Curriculum as LegacyCurriculum
+
+    s = Session(session.get_bind())
+    try:
+        s.add(
+            LegacyCurriculum(
+                id=curriculum_id, school_id=tenant, tenant_id=tenant, version=1,
+                program_id=program_id, code="CUR", name="Default",
+            )
+        )
+        s.commit()
+    finally:
+        s.close()
+
+
 def _tenant_app(session, publisher, tenant):
     from app.application.program.handlers import (
         CreateLevelHandler,
@@ -137,7 +155,7 @@ def _tenant_app(session, publisher, tenant):
             SqlAlchemyLevelRepository(session, tenant_id=tenant),
             SessionUnitOfWork(session),
             publisher,
-            _LevelReferenceValidator(LegacyProgramRepository(session)),
+            _LevelReferenceValidator(LegacyCurriculumRepository(session)),
         ),
     }
 
@@ -291,84 +309,87 @@ class TestDeleteProgram:
 
 class TestCreateLevel:
     def test_creates_level_under_program(self, app_layer, session):
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         res = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         )
         assert res.is_success
         dto = res.unwrap()
-        assert dto.program_id == "prog-parent"
+        assert dto.curriculum_id == "cur-parent"
         assert dto.tenant_id == "tenant-a"
         assert dto.version == 1
 
     def test_publishes_level_created_event(self, app_layer, publisher, session):
         from app.domains.program.events import LevelCreated
 
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         captured = []
         publisher.subscribe(LevelCreated, captured.append)
         app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         )
         assert len(captured) == 1
-        assert captured[0].program_id == "prog-parent"
+        assert captured[0].curriculum_id == "cur-parent"
         assert captured[0].tenant_id == "tenant-a"
 
     def test_missing_parent_program_validation(self, app_layer):
         res = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="ghost",
+                tenant_id="tenant-a", curriculum_id="ghost",
                 code="L-1", name="One",
             )
         )
         assert res.is_failure
         assert res.error_or_none().code == "VALIDATION"
 
-    def test_parent_program_other_tenant_validation(self, app_layer, session):
+    def test_parent_curriculum_other_tenant_validation(self, app_layer, session):
         _seed_legacy_program(session, tenant="tenant-b")
+        _seed_legacy_curriculum(session, tenant="tenant-b")
         res = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         )
         assert res.is_failure
         assert res.error_or_none().code == "VALIDATION"
 
-    def test_duplicate_code_in_program_conflict(self, app_layer, session):
-        _seed_legacy_program(session)
+    def test_duplicate_code_in_curriculum_conflict(self, app_layer, session):
+        _seed_legacy_curriculum(session)
         app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         )
         res = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="Again",
             )
         )
         assert res.is_failure
         assert res.error_or_none().code == "CONFLICT"
 
-    def test_same_code_ok_in_other_program(self, app_layer, session):
+    def test_same_code_ok_in_other_curriculum(self, app_layer, session):
         _seed_legacy_program(session, program_id="prog-1")
         _seed_legacy_program(session, program_id="prog-2", code="PARENT_2")
+        _seed_legacy_curriculum(session, curriculum_id="cur-1", program_id="prog-1")
+        _seed_legacy_curriculum(session, curriculum_id="cur-2", program_id="prog-2")
         a = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-1", code="L-1", name="One",
+                tenant_id="tenant-a", curriculum_id="cur-1", code="L-1", name="One",
             )
         )
         b = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-2", code="L-1", name="Two",
+                tenant_id="tenant-a", curriculum_id="cur-2", code="L-1", name="Two",
             )
         )
         assert a.is_success and b.is_success
@@ -376,10 +397,10 @@ class TestCreateLevel:
 
 class TestUpdateLevel:
     def test_updates_and_versions(self, app_layer, session):
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         ).unwrap()
@@ -395,25 +416,27 @@ class TestUpdateLevel:
     def test_update_reparent_validates_parent(self, app_layer, session):
         _seed_legacy_program(session, program_id="prog-1")
         _seed_legacy_program(session, program_id="prog-2", code="PARENT_2")
+        _seed_legacy_curriculum(session, curriculum_id="cur-1", program_id="prog-1")
+        _seed_legacy_curriculum(session, curriculum_id="cur-2", program_id="prog-2")
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-1",
+                tenant_id="tenant-a", curriculum_id="cur-1",
                 code="L-1", name="One",
             )
         ).unwrap()
         res = app_layer["update_level"].handle(
             app_layer["commands"]["update_level"](
-                LevelId(created.id), {"program_id": "prog-2"}
+                LevelId(created.id), {"curriculum_id": "cur-2"}
             )
         )
         assert res.is_success
-        assert res.unwrap().program_id == "prog-2"
+        assert res.unwrap().curriculum_id == "cur-2"
 
     def test_update_reparent_to_ghost_validation(self, app_layer, session):
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         ).unwrap()
@@ -426,10 +449,10 @@ class TestUpdateLevel:
         assert res.error_or_none().code == "VALIDATION"
 
     def test_update_unknown_field_rejected(self, app_layer, session):
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         ).unwrap()
@@ -441,17 +464,17 @@ class TestUpdateLevel:
         assert res.is_failure
         assert res.error_or_none().code == "VALIDATION"
 
-    def test_update_duplicate_code_in_program_conflict(self, app_layer, session):
-        _seed_legacy_program(session)
+    def test_update_duplicate_code_in_curriculum_conflict(self, app_layer, session):
+        _seed_legacy_curriculum(session)
         app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         )
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-2", name="Two",
             )
         ).unwrap()
@@ -473,10 +496,10 @@ class TestUpdateLevel:
 
 class TestDeleteLevel:
     def test_delete_unreferenced_level(self, app_layer, session):
-        _seed_legacy_program(session)
+        _seed_legacy_curriculum(session)
         created = app_layer["create_level"].handle(
             app_layer["commands"]["create_level"](
-                tenant_id="tenant-a", program_id="prog-parent",
+                tenant_id="tenant-a", curriculum_id="cur-parent",
                 code="L-1", name="One",
             )
         ).unwrap()

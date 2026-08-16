@@ -20,20 +20,20 @@ class LevelRepository(BaseRepository[Level]):
 
     def get_by_code(
         self,
-        program_id: str,
+        curriculum_id: str,
         code: str,
     ) -> Level | None:
         return self.query.filter(
-            Level.program_id == program_id,
+            Level.curriculum_id == curriculum_id,
             Level.code == code,
         ).first()
 
     def exists_code(
         self,
-        program_id: str,
+        curriculum_id: str,
         code: str,
     ) -> bool:
-        return self.get_by_code(program_id, code) is not None
+        return self.get_by_code(curriculum_id, code) is not None
 
     def list_by_school(
         self,

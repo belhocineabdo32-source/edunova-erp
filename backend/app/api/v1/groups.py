@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -56,6 +56,7 @@ from app.infrastructure.persistence.group.group_repository import (
     SqlAlchemyGroupRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.subject_repository import SubjectRepository
@@ -151,6 +152,7 @@ def _validator(db: Session) -> _ReferenceValidator:
         SubjectRepository(db),
         ProgramRepository(db),
         LevelRepository(db),
+        CurriculumRepository(db),
     )
 
 
@@ -211,9 +213,12 @@ def list_groups(
     current_user=Depends(require_permission("groups.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
+    offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
     dtos = _run_query(ListGroupsHandler(_repo(db, tenant_id)), ListGroupsQuery())
-    return [_to_response(d) for d in dtos]
+    sliced = dtos[offset : offset + limit]
+    return [_to_response(d) for d in sliced]
 
 
 @router.get("/{group_id}", response_model=GroupResponse)

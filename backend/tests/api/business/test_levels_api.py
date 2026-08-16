@@ -1,11 +1,13 @@
-"""BCMP-004 (Level BC) — levels API end-to-end tests (ADR-031 §4.3/§5/§10).
+"""BCMP-004 (Level BC) — levels API end-to-end tests (ADR-031 §4.3/§5/§10)
+reconciled to ADR-044 Phase 1 (Q2): Curriculum is the authoritative parent
+of Level (supersedes the program-owned level; governance: ADR-044 §11 Q2).
 
-Covers (legacy surface preserved verbatim — 5 endpoints / same schemas /
-same permission codes): authorization gates (levels.view/create/update/
-delete), parent-program same-tenant validation (400), per-program code
-uniqueness (409), boolean is_active (plain PUT field), delete guard R-3
-(409 referenced), tenant isolation (403 cross-tenant), and reparenting
-validation (400 cross-tenant / same-tenant success).
+Covers (5 endpoints / same schemas / same permission codes): authorization
+gates (levels.view/create/update/delete), parent-curriculum same-tenant
+validation (400), per-curriculum code uniqueness (409), boolean is_active
+(plain PUT field), delete guard R-3 (409 referenced), tenant isolation
+(403 cross-tenant), and reparenting validation (400 cross-tenant /
+same-tenant success).
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from tests.api.business.test_groups_api import (
 SCHOOL_A = "tenant-a"
 SCHOOL_B = "tenant-b"
 
-LEVEL_PAYLOAD = {"code": "L-001", "name": "Level One", "program_id": "prog-a"}
+LEVEL_PAYLOAD = {"code": "L-001", "name": "Level One", "curriculum_id": "cur-a"}
 
 ADMIN_CODES = ("levels.view", "levels.create", "levels.update", "levels.delete")
 
@@ -84,7 +86,10 @@ def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _seed_programs(engine, tenant_id: str = SCHOOL_A) -> None:
+def _seed_curricula(engine, tenant_id: str = SCHOOL_A) -> None:
+    """ADR-044 Phase 1 (Q2): levels are created under curricula — seed a
+    Program + Curriculum pair (Level → Curriculum → Program)."""
+    from app.models.curriculum import Curriculum
     from app.models.program import Program
 
     suffix = "a" if tenant_id == SCHOOL_A else "b"
@@ -96,6 +101,12 @@ def _seed_programs(engine, tenant_id: str = SCHOOL_A) -> None:
                     id=f"prog-{suffix}", school_id=tenant_id,
                     tenant_id=tenant_id, version=1,
                     code=f"P{suffix.upper()}", name="Prog",
+                ),
+                Curriculum(
+                    id=f"cur-{suffix}", school_id=tenant_id,
+                    tenant_id=tenant_id, version=1,
+                    program_id=f"prog-{suffix}",
+                    code="CUR", name="Default",
                 ),
             ]
         )
@@ -131,7 +142,7 @@ class TestLevelsAuthorization:
         assert resp.status_code == 403
 
     def test_requires_update_permission(self, client, test_engine):
-        _seed_programs(test_engine)
+        _seed_curricula(test_engine)
         _provision_user(
             test_engine, "creator@example.com", "password1",
             tenant_id=SCHOOL_A, permission_codes=("levels.view", "levels.create"),
@@ -146,7 +157,7 @@ class TestLevelsAuthorization:
         assert resp.status_code == 403
 
     def test_requires_delete_permission(self, client, test_engine):
-        _seed_programs(test_engine)
+        _seed_curricula(test_engine)
         _provision_user(
             test_engine, "admin@example.com", "password1",
             tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
@@ -169,7 +180,7 @@ class TestLevelsAuthorization:
 class TestLevelsCrud:
     @pytest.fixture
     def admin_ctx(self, client, test_engine):
-        _seed_programs(test_engine)
+        _seed_curricula(test_engine)
         _provision_user(
             test_engine, "admin@example.com", "password1",
             tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
@@ -185,7 +196,7 @@ class TestLevelsCrud:
         assert resp.status_code == 201, resp.text
         body = resp.json()
         assert body["school_id"] == SCHOOL_A
-        assert body["program_id"] == "prog-a"
+        assert body["curriculum_id"] == "cur-a"
         assert body["code"] == "L-001"
         assert body["is_active"] is True
         lid = body["id"]
@@ -203,7 +214,19 @@ class TestLevelsCrud:
         )
         resp = client.get("/levels", headers=_auth(token))
         assert resp.status_code == 200
-        assert [l["code"] for l in resp.json()] == ["L-001", "L-002"]
+        assert [row["code"] for row in resp.json()] == ["L-001", "L-002"]
+
+    def test_list_filtered_by_curriculum(self, admin_ctx):
+        client, token = admin_ctx
+        client.post("/levels", json=LEVEL_PAYLOAD, headers=_auth(token))
+        client.post(
+            "/levels",
+            json={**LEVEL_PAYLOAD, "code": "L-002", "curriculum_id": "cur-a2"},
+            headers=_auth(token),
+        )
+        resp = client.get("/levels?curriculum_id=cur-a", headers=_auth(token))
+        assert resp.status_code == 200
+        assert [row["code"] for row in resp.json()] == ["L-001"]
 
     def test_update_details_and_is_active_toggle(self, admin_ctx):
         client, token = admin_ctx
@@ -222,27 +245,28 @@ class TestLevelsCrud:
         client, token = admin_ctx
         resp = client.post(
             "/levels",
-            json={**LEVEL_PAYLOAD, "program_id": "ghost"},
+            json={**LEVEL_PAYLOAD, "curriculum_id": "ghost"},
             headers=_auth(token),
         )
         assert resp.status_code == 400, resp.text
 
-    def test_duplicate_code_in_program_409(self, admin_ctx):
+    def test_duplicate_code_in_curriculum_409(self, admin_ctx):
         client, token = admin_ctx
         client.post("/levels", json=LEVEL_PAYLOAD, headers=_auth(token))
         resp = client.post("/levels", json=LEVEL_PAYLOAD, headers=_auth(token))
         assert resp.status_code == 409, resp.text
 
-    def test_same_code_other_program_allowed(self, admin_ctx, test_engine):
+    def test_same_code_other_curriculum_allowed(self, admin_ctx, test_engine):
         client, token = admin_ctx
         session = Session(test_engine)
         try:
-            from app.models.program import Program
+            from app.models.curriculum import Curriculum
 
             session.add(
-                Program(
-                    id="prog-a2", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
-                    version=1, code="PA2", name="Prog 2",
+                Curriculum(
+                    id="cur-a2", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
+                    version=1, program_id="prog-a",
+                    code="CUR2", name="Curr 2",
                 )
             )
             session.commit()
@@ -251,10 +275,35 @@ class TestLevelsCrud:
         a = client.post("/levels", json=LEVEL_PAYLOAD, headers=_auth(token))
         b = client.post(
             "/levels",
-            json={**LEVEL_PAYLOAD, "program_id": "prog-a2"},
+            json={**LEVEL_PAYLOAD, "curriculum_id": "cur-a2"},
             headers=_auth(token),
         )
         assert a.status_code == 201 and b.status_code == 201
+
+    def test_reparent_same_tenant_200(self, admin_ctx, test_engine):
+        client, token = admin_ctx
+        session = Session(test_engine)
+        try:
+            from app.models.curriculum import Curriculum
+
+            session.add(
+                Curriculum(
+                    id="cur-a2", school_id=SCHOOL_A, tenant_id=SCHOOL_A,
+                    version=1, program_id="prog-a",
+                    code="CUR2", name="Curr 2",
+                )
+            )
+            session.commit()
+        finally:
+            session.close()
+        lid = client.post("/levels", json=LEVEL_PAYLOAD, headers=_auth(token)).json()["id"]
+        resp = client.put(
+            f"/levels/{lid}",
+            json={"curriculum_id": "cur-a2"},
+            headers=_auth(token),
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["curriculum_id"] == "cur-a2"
 
     def test_delete_unreferenced_204_then_404(self, admin_ctx):
         client, token = admin_ctx
@@ -290,8 +339,8 @@ class TestLevelsCrud:
 class TestLevelsTenantIsolation:
     @pytest.fixture
     def two_tenants(self, client, test_engine):
-        _seed_programs(test_engine, SCHOOL_A)
-        _seed_programs(test_engine, SCHOOL_B)
+        _seed_curricula(test_engine, SCHOOL_A)
+        _seed_curricula(test_engine, SCHOOL_B)
         _provision_user(
             test_engine, "admin-a@example.com", "password1",
             tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
@@ -312,7 +361,7 @@ class TestLevelsTenantIsolation:
         client, token_a, token_b = two_tenants
         lid = client.post(
             "/levels",
-            json={"code": "L-001", "name": "One", "program_id": "prog-a"},
+            json={"code": "L-001", "name": "One", "curriculum_id": "cur-a"},
             headers=_auth(token_a),
         ).json()["id"]
         resp = client.get(f"/levels/{lid}", headers=_auth(token_b))
@@ -322,24 +371,24 @@ class TestLevelsTenantIsolation:
         client, token_a, token_b = two_tenants
         client.post(
             "/levels",
-            json={"code": "L-001", "name": "One", "program_id": "prog-a"},
+            json={"code": "L-001", "name": "One", "curriculum_id": "cur-a"},
             headers=_auth(token_a),
         )
         client.post(
             "/levels",
-            json={"code": "L-002", "name": "Two", "program_id": "prog-b"},
+            json={"code": "L-002", "name": "Two", "curriculum_id": "cur-b"},
             headers=_auth(token_b),
         )
         list_a = client.get("/levels", headers=_auth(token_a)).json()
         list_b = client.get("/levels", headers=_auth(token_b)).json()
-        assert [l["code"] for l in list_a] == ["L-001"]
-        assert [l["code"] for l in list_b] == ["L-002"]
+        assert [row["code"] for row in list_a] == ["L-001"]
+        assert [row["code"] for row in list_b] == ["L-002"]
 
     def test_cross_tenant_delete_403(self, two_tenants):
         client, token_a, token_b = two_tenants
         lid = client.post(
             "/levels",
-            json={"code": "L-001", "name": "One", "program_id": "prog-a"},
+            json={"code": "L-001", "name": "One", "curriculum_id": "cur-a"},
             headers=_auth(token_a),
         ).json()["id"]
         resp = client.delete(f"/levels/{lid}", headers=_auth(token_b))
@@ -347,24 +396,24 @@ class TestLevelsTenantIsolation:
 
     def test_cross_tenant_parent_400(self, two_tenants):
         client, token_a, token_b = two_tenants
-        # prog-a belongs to tenant A — creating a level under it as tenant B
+        # cur-a belongs to tenant A — creating a level under it as tenant B
         resp = client.post(
             "/levels",
-            json={"code": "L-001", "name": "One", "program_id": "prog-a"},
+            json={"code": "L-001", "name": "One", "curriculum_id": "cur-a"},
             headers=_auth(token_b),
         )
         assert resp.status_code == 400, resp.text
 
-    def test_reparent_to_other_tenant_program_400(self, two_tenants):
+    def test_reparent_to_other_tenant_curriculum_400(self, two_tenants):
         client, token_a, token_b = two_tenants
         lid = client.post(
             "/levels",
-            json={"code": "L-001", "name": "One", "program_id": "prog-a"},
+            json={"code": "L-001", "name": "One", "curriculum_id": "cur-a"},
             headers=_auth(token_a),
         ).json()["id"]
         resp = client.put(
             f"/levels/{lid}",
-            json={"program_id": "prog-b"},
+            json={"curriculum_id": "cur-b"},
             headers=_auth(token_a),
         )
         assert resp.status_code == 400, resp.text

@@ -1,0 +1,63 @@
+{
+  "startedAt": "2026-08-15T14:42:12.937Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "login": true
+    },
+    "B": {
+      "financeNav": true
+    },
+    "C": {
+      "contractsList": true,
+      "emptyState": true
+    },
+    "D": {
+      "contractCreated": true
+    },
+    "E": {
+      "contractDetail": true
+    },
+    "G": {
+      "invoiceIssued": true
+    },
+    "H": {
+      "invoicesList": true
+    },
+    "I": {
+      "invoiceDetail": true
+    },
+    "J": {
+      "paymentsVisible": true
+    },
+    "K": {
+      "paymentRecorded": true,
+      "invoiceStatus": "PAID"
+    },
+    "L": {
+      "refundRecorded": true
+    },
+    "M": {
+      "reloaded": true
+    },
+    "N": {
+      "reLoggedIn": true
+    },
+    "O": {
+      "persistedFromApi": true
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\130-fin-c-empty.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\131-fin-d-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\132-fin-e-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\133-fin-i-invoice.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\134-fin-k-paid.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\135-fin-l-refund.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\136-fin-o-persisted.png"
+  ],
+  "finishedAt": "2026-08-15T14:42:19.348Z"
+}

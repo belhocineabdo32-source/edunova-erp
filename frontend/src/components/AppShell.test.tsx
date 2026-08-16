@@ -1,0 +1,145 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { AuthProvider, useAuth } from '../auth/AuthContext'
+import AppShell from './AppShell'
+import { PermissionGate } from './ui'
+
+// Seed a fake backend so the AuthProvider can log in during tests.
+function seedBackend(permissions: string[]) {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ access_token: 'tok', refresh_token: 'rt', user_id: 'u1', username: 'admin' }),
+    } as Response)
+    .mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ user_id: 'u1', username: 'admin', roles: ['School Admin'], permissions, tenant_id: 't1' }),
+    } as Response),
+  )
+}
+
+function LoginHarness({ children }: { children: React.ReactNode }) {
+  const { login } = useAuth()
+  return (
+    <div>
+      <button data-testid="do-login" onClick={() => void login('admin', 'pw')}>login</button>
+      {children}
+    </div>
+  )
+}
+
+describe('AppShell (permission-aware navigation)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows nav items only for granted permissions and exposes logout', async () => {
+    seedBackend(['students.view', 'attendance.view']) // Teacher-like subset
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.getByText('Students')).toBeTruthy()
+    expect(screen.getByText('Attendance')).toBeTruthy()
+    // groups.view / teaching.view NOT granted -> hidden
+    expect(screen.queryByText('Groups')).toBeNull()
+    expect(screen.queryByText('Lessons')).toBeNull()
+  })
+
+  it('gates the academic configuration nav items (Subjects/Programs) by permission', async () => {
+    seedBackend(['subjects.view', 'programs.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.getByText('Subjects')).toBeTruthy()
+    expect(screen.getByText('Programs')).toBeTruthy()
+  })
+
+  it('hides Subjects/Programs nav items without their view permissions', async () => {
+    seedBackend([])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('EduNova')).toBeTruthy())
+    expect(screen.queryByText('Subjects')).toBeNull()
+    expect(screen.queryByText('Programs')).toBeNull()
+  })
+
+  it('renders the EduNova brand', async () => {
+    seedBackend([])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('EduNova')).toBeTruthy())
+  })
+})
+
+describe('PermissionGate', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows children when the authenticated user holds the permission', async () => {
+    seedBackend(['students.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <PermissionGate permission="students.view">
+              <span data-testid="visible">allowed</span>
+            </PermissionGate>
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByTestId('visible')).toBeTruthy())
+  })
+
+  it('hides children when the permission is missing', async () => {
+    seedBackend(['attendance.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <PermissionGate permission="students.view">
+              <span data-testid="visible">allowed</span>
+            </PermissionGate>
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.queryByTestId('visible')).toBeNull())
+  })
+})

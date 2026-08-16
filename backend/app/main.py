@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.academic_years import router as academic_years_router
 # BCMP-006 (Admission BC — ADR-033)
@@ -38,6 +39,16 @@ from app.api.v1.identity import (
 )
 from app.api.v1.lessons import router as lessons_router  # BCMP-001 (Teaching BC)
 from app.api.v1.levels import router as levels_router
+from app.api.v1.curricula import router as curricula_router  # ADR-044 Phase 1
+from app.api.v1.scopes import router as scopes_router  # ADR-044 Phase 1
+from app.api.v1.templates import router as templates_router  # ADR-045 T1
+from app.api.v1.reports import (
+    operational_forms_router,
+    reports_router,
+)  # ADR-045 T2
+from app.api.v1.documents import router as documents_router  # ADR-045 T3
+from app.api.v1.receipts import router as receipts_router  # ADR-045 T5
+from app.api.v1.certificates import router as certificates_router  # ADR-045 T4
 from app.api.v1.programs import (
     router as programs_router,
 )
@@ -52,6 +63,22 @@ app: FastAPI = FastAPI(
     version=settings.APP_VERSION,
 )
 
+# CORS — explicit allow-list (ADR-043). Origins come from the environment
+# (CORS_ORIGINS, comma-separated). Default: the local Vite dev origin only.
+# Never wildcard-with-credentials. No secrets in this configuration.
+_cors_origins = [
+    o.strip()
+    for o in (getattr(settings, "CORS_ORIGINS", None) or "http://localhost:5173").split(",")
+    if o.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # Register exception handlers
 register_exception_handlers(app)
 
@@ -63,8 +90,10 @@ app.include_router(students_router)
 app.include_router(teachers_router)
 app.include_router(academic_years_router)
 app.include_router(programs_router)
+app.include_router(curricula_router)  # ADR-044 Phase 1 (Q1)
 app.include_router(classes_router)
 app.include_router(levels_router)
+app.include_router(scopes_router)  # ADR-044 Phase 1 (Q3)
 app.include_router(groups_router)
 app.include_router(enrollments_router)
 app.include_router(attendance_router)
@@ -76,6 +105,12 @@ app.include_router(lessons_router)  # BCMP-001 (Teaching BC)
 app.include_router(finance_api.router)
 # BCMP-009 (Subjects BC — ADR-036)
 app.include_router(subjects_api.router)
+app.include_router(templates_router)  # ADR-045 T1 (Template Management + Preview)
+app.include_router(reports_router)  # ADR-045 T2 (Reports)
+app.include_router(operational_forms_router)  # ADR-045 T2 (Operational Forms)
+app.include_router(documents_router)  # ADR-045 T3 (Official Documents)
+app.include_router(receipts_router)  # ADR-045 T5 (Payment Receipts)
+app.include_router(certificates_router)  # ADR-045 T4 (Certificates/Attestations)
 # New Identity API (ID-006)
 app.include_router(identity_auth_router, prefix="/api/v1")
 app.include_router(identity_users_router, prefix="/api/v1")

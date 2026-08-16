@@ -1,0 +1,54 @@
+{
+  "startedAt": "2026-08-15T00:13:49.610Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "nav": {
+    "items": [
+      "◫\nDashboard",
+      "👥\nStudents",
+      "🏫\nGroups",
+      "📘\nLessons",
+      "✓\nAttendance"
+    ],
+    "dashboard": true,
+    "students": true,
+    "groups": true,
+    "lessons": true,
+    "attendance": true,
+    "allFive": true
+  },
+  "journeys": {
+    "J1": {
+      "studentsList": true
+    },
+    "J2": {
+      "groupsList": true
+    },
+    "J3": {
+      "listRendered": true,
+      "viewRendered": true,
+      "status": "SCHEDULED",
+      "startActionVisible": false,
+      "note": "Start/Complete actions gated by teaching.update (not in the authorized C2 set) — permission-consistent; actions verified end-to-end in the H-4 browser run as School Admin."
+    },
+    "J4": {
+      "sessionsRendered": true,
+      "recordFormVisible": false,
+      "note": "Record form gated by attendance.record (not in the authorized C2 set) — permission-consistent; recording verified end-to-end in the H-4 browser run as School Admin."
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\30-l2-super-admin-nav.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\31-l2-j1-students.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\32-l2-j2-groups.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\33-l2-j3-lesson-view.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\34-l2-j4-attendance.png"
+  ],
+  "login": {
+    "landed": "http://127.0.0.1:5173/dashboard",
+    "reachedDashboard": true
+  },
+  "finishedAt": "2026-08-15T00:13:51.925Z"
+}

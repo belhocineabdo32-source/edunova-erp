@@ -107,8 +107,11 @@ class Program(Base):
         back_populates="program",
         cascade="all, delete-orphan",
     )
-    levels = relationship(
-        "Level",
+    # ADR-044 Phase 1 (Q1): Program → 0..N Curriculum (new children).
+    # The legacy Program→Level relationship is superseded: Level is reached
+    # through Level → Curriculum → Program (Q2).
+    curricula = relationship(
+        "Curriculum",
         back_populates="program",
         cascade="all, delete-orphan",
     )

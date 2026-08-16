@@ -1,0 +1,150 @@
+{
+  "startedAt": "2026-08-15T15:04:21.503Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Content)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "pageErrors": [],
+  "modules": {
+    "nav": [
+      "◫\nDashboard",
+      "👥\nStudents",
+      "🏫\nGroups",
+      "📘\nLessons",
+      "✓\nAttendance",
+      "👩🏫\nTeachers",
+      "📅\nAcademic Years",
+      "🏷️\nClasses",
+      "📋\nAdmissions",
+      "📝\nAssessments",
+      "💰\nFinance"
+    ],
+    "Students": {
+      "h1": "Students",
+      "rows": 2,
+      "empty": false,
+      "error": false
+    },
+    "Groups": {
+      "h1": "Groups",
+      "rows": 1,
+      "empty": false,
+      "error": false
+    },
+    "Lessons": {
+      "h1": "Lessons",
+      "rows": 1,
+      "empty": false,
+      "error": false
+    },
+    "Attendance": {
+      "h1": "Attendance",
+      "rows": 1,
+      "empty": true,
+      "error": false
+    },
+    "Teachers": {
+      "h1": "Teachers",
+      "rows": 1,
+      "empty": false,
+      "error": false
+    },
+    "Academic Years": {
+      "h1": "Academic Years",
+      "rows": 1,
+      "empty": false,
+      "error": false
+    },
+    "Classes": {
+      "h1": "Classes",
+      "rows": 0,
+      "empty": true,
+      "error": false
+    },
+    "Admissions": {
+      "h1": "Admissions",
+      "rows": 0,
+      "empty": true,
+      "error": false
+    },
+    "Assessments": {
+      "h1": "Assessments",
+      "rows": 0,
+      "empty": true,
+      "error": false
+    },
+    "Finance": {
+      "h1": "Contracts",
+      "rows": 0,
+      "empty": true,
+      "error": false
+    }
+  },
+  "scenario": {
+    "studentCreated": true,
+    "admissionCreated": true,
+    "enrollmentCreated": true,
+    "activateAvailable": true
+  },
+  "responsive": {
+    "desktop": {
+      "bodyScrollWidth": 1920,
+      "innerWidth": 1920,
+      "horizontalOverflow": false,
+      "sidebarWidth": 240
+    },
+    "laptop": {
+      "bodyScrollWidth": 1366,
+      "innerWidth": 1366,
+      "horizontalOverflow": false,
+      "sidebarWidth": 240
+    },
+    "tablet": {
+      "bodyScrollWidth": 768,
+      "innerWidth": 768,
+      "horizontalOverflow": false,
+      "sidebarWidth": 60
+    },
+    "mobile": {
+      "bodyScrollWidth": 390,
+      "innerWidth": 390,
+      "horizontalOverflow": false,
+      "sidebarWidth": 60
+    }
+  },
+  "roles": {
+    "Teacher": {
+      "nav": [
+        "◫\nDashboard",
+        "👥\nStudents",
+        "📘\nLessons",
+        "✓\nAttendance",
+        "👩🏫\nTeachers"
+      ],
+      "financeDirect": "Request failed (403)"
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-01-dashboard.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-students.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-groups.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-lessons.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-attendance.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-teachers.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-academic-years.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-classes.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-admissions.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-assessments.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-02-finance.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-03-student-created.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-04-desktop.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-04-laptop.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-04-tablet.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-04-mobile.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-05-teacher-nav.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\ux-06-teacher-forbidden.png"
+  ],
+  "finishedAt": "2026-08-15T15:05:02.927Z"
+}

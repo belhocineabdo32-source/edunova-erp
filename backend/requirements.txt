@@ -31,6 +31,33 @@ uvicorn==0.52.1
 pwdlib[argon2]
 pydantic[email]
 
+# ADR-045 T1 — Template + Rendering Engine (ratified TQ10 direction)
+# jinja2: BSD-3 — strict sandboxed HTML templating (SandboxedEnvironment,
+#   autoescape, StrictUndefined; no arbitrary code execution).
+# weasyprint: BSD-3 — HTML/CSS → PDF (CSS Paged Media: A4, headers/footers,
+#   page numbers, RTL/Arabic via Unicode fonts). Linux/Docker runtime
+#   requires native libs: pango, pangoft2, harfbuzz, cairo, fontconfig,
+#   gdk-pixbuf (e.g., Debian/Ubuntu apt packages). Windows dev requires the
+#   GTK/Pango runtime (documented in the T1 completion report); PDF is
+#   validated in a Linux container when the Windows runtime is absent.
+jinja2==3.1.6
+weasyprint==69.0
+pydyf==0.12.1
+cffi==2.1.0
+tinycss2==1.5.1
+cssselect2==0.9.0
+Pyphen==0.18.1
+fonttools==4.63.0
+Brotli==1.2.0
+zopfli==0.4.3
+
+# ADR-045 T2 — Structured Excel exporter (TQ11/TQ16)
+# openpyxl: MIT — typed structured XLSX generation (headers/rows/dates/
+#   currency/widths/multi-sheet). Formulas are CONTROLLED: only schema-
+#   declared functions over numeric fields (no arbitrary formula language).
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+
 # Testing / tooling
 pytest==9.1.1
 pytest-cov==6.2.1

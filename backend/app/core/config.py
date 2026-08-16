@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     JWT_ISSUER: str = "EduNova"
     JWT_AUDIENCE: str = "EduNovaAPI"
 
+    # CORS allow-list (comma-separated origins). Default = local Vite dev.
+    # ADR-043: explicit allow-list; never wildcard-with-credentials.
+    CORS_ORIGINS: str = "http://localhost:5173"
+
+    # ADR-045 T0 — Document Engine storage foundation: filesystem base path
+    # for generated document artifacts (Docker-volume-first direction).
+    # Keys are always tenant-scoped; never a user-controlled path.
+    DOCUMENT_STORAGE_PATH: str = "storage/documents"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         case_sensitive=False,

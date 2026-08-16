@@ -223,15 +223,17 @@ class TestProgramsCrud:
         assert resp.status_code == 204, resp.text
         assert client.get(f"/programs/{pid}", headers=_auth(token)).status_code == 404
 
-    def test_delete_referenced_by_level_409(self, admin_ctx, test_engine):
+    def test_delete_referenced_by_curriculum_409(self, admin_ctx, test_engine):
         client, token = admin_ctx
         pid = client.post("/programs", json=PROGRAM_PAYLOAD, headers=_auth(token)).json()["id"]
         with test_engine.begin() as conn:
+            # ADR-044 Phase 1 (Q2): levels reference curricula — the program
+            # delete guard now fires on curricula (Program → Curriculum → Level).
             conn.execute(
                 text(
-                    "INSERT INTO levels (id, school_id, program_id, code, name, "
+                    "INSERT INTO curricula (id, school_id, program_id, code, name, "
                     "display_order, is_active, created_at, updated_at, tenant_id, "
-                    "version) VALUES ('lvl-1', :tid, :pid, 'L1', 'L', 1, 1, "
+                    "version) VALUES ('cur-1', :tid, :pid, 'CUR', 'C', 1, 1, "
                     "'2026-01-01 00:00:00', '2026-01-01 00:00:00', :tid, 1)"
                 ),
                 {"tid": SCHOOL_A, "pid": pid},

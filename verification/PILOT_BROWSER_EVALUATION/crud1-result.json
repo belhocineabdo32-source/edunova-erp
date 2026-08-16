@@ -1,0 +1,46 @@
+{
+  "startedAt": "2026-08-15T00:49:46.436Z",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "pageErrors": [],
+  "steps": {
+    "A": {
+      "openStudents": true
+    },
+    "B": {
+      "created": true,
+      "code": "STU-CRUD-988488"
+    },
+    "D": {
+      "detailOpened": true,
+      "name": "Crud Demo"
+    },
+    "C": {
+      "appearsInList": true
+    },
+    "EF": {
+      "prefill": "Crud",
+      "edited": "CrudEdited",
+      "saved": true
+    },
+    "G": {
+      "reloaded": true,
+      "afterReloadUrl": "http://127.0.0.1:5173/login",
+      "reLoggedIn": true
+    },
+    "H": {
+      "persistedValueVerified": "CrudEdited Demo"
+    }
+  },
+  "screenshots": [
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\40-crud1-a-students-list.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\41-crud1-b-create-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\42-crud1-d-detail.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\43-crud1-c-list-contains.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\44-crud1-e-edit-form.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\45-crud1-f-saved.png",
+    "C:\\Users\\abdos\\OneDrive\\Desktop\\EduNova\\edunova-erp\\verification\\PILOT_BROWSER_EVALUATION\\46-crud1-h-persisted-after-refresh.png"
+  ],
+  "finishedAt": "2026-08-15T00:49:53.434Z"
+}
