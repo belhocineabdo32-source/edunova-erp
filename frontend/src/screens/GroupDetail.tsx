@@ -34,12 +34,19 @@ export default function GroupDetail() {
         return
       }
       setGroup(g.data)
+      // GET /lessons and GET /enrollments return list[...] JSON arrays
+      // (backend response_model). Array.isArray guards against any 200
+      // payload that is not the expected list (never crashes the screen —
+      // an unexpected shape degrades to "no rows").
       const l = await api.get<Lesson[]>('/api/v1/lessons', { group_id: groupId })
-      if (l.ok) setLessons(l.data ?? [])
+      if (l.ok) setLessons(Array.isArray(l.data) ? l.data : [])
       // Enrollments endpoint supports student_id/status filters but not group_id —
       // fetch all and filter client-side (bounded pilot data).
       const e = await api.get<Enrollment[]>('/api/v1/enrollments')
-      if (e.ok) setEnrollments((e.data ?? []).filter((enr) => enr.group_id === groupId || enr.current_group_id === groupId))
+      if (e.ok) {
+        const all = Array.isArray(e.data) ? e.data : []
+        setEnrollments(all.filter((enr) => enr.group_id === groupId || enr.current_group_id === groupId))
+      }
     }
     void load()
   }, [groupId])
