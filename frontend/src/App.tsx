@@ -58,6 +58,10 @@ import ReceiptDetail from './screens/ReceiptDetail'
 import CertificatesList from './screens/CertificatesList'
 import CertificateDetail from './screens/CertificateDetail'
 import CertificateEligibility from './screens/CertificateEligibility'
+import IdentityUsers from './screens/IdentityUsers'
+import IdentityUserDetail from './screens/IdentityUserDetail'
+import IdentityRoles from './screens/IdentityRoles'
+import IdentityPermissions from './screens/IdentityPermissions'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -156,6 +160,12 @@ export default function App() {
         <Route path="/certificates" element={<CertificatesList />} />
         <Route path="/certificates/eligibility" element={<CertificateEligibility />} />
         <Route path="/certificates/:certificateId" element={<CertificateDetail />} />
+        {/* Identity administration (super_admin — gated by the existing
+            system-role claim in AppShell nav; backend stays authoritative) */}
+        <Route path="/identity/users" element={<IdentityUsers />} />
+        <Route path="/identity/users/:userId" element={<IdentityUserDetail />} />
+        <Route path="/identity/roles" element={<IdentityRoles />} />
+        <Route path="/identity/permissions" element={<IdentityPermissions />} />
       </Route>
       <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />} />
     </Routes>

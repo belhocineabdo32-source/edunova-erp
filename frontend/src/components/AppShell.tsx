@@ -1,7 +1,19 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { api, type TenantMembership } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 
-const NAV_ITEMS = [
+interface NavItem {
+  to: string
+  label: string
+  icon: string
+  permission: string | null
+  // Identity-plane administration is gated by the EXISTING super_admin
+  // system role claim (no permission code exists for it — none invented).
+  systemRole?: string
+}
+
+const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: '◫', permission: null },
   { to: '/students', label: 'Students', icon: '👥', permission: 'students.view' },
   { to: '/groups', label: 'Groups', icon: '🏫', permission: 'groups.view' },
@@ -21,7 +33,79 @@ const NAV_ITEMS = [
   { to: '/admissions', label: 'Admissions', icon: '📋', permission: 'admission.view' },
   { to: '/assessments', label: 'Assessments', icon: '📝', permission: 'assessment.view' },
   { to: '/finance/contracts', label: 'Finance', icon: '💰', permission: 'finance.contract_view' },
+  { to: '/identity/users', label: 'Identity · Users', icon: '🛡️', permission: null, systemRole: 'super_admin' },
+  { to: '/identity/roles', label: 'Identity · Roles', icon: '🎖️', permission: null, systemRole: 'super_admin' },
+  { to: '/identity/permissions', label: 'Identity · Permissions', icon: '🔐', permission: null, systemRole: 'super_admin' },
 ]
+
+// Topbar tenant switcher — lazy: memberships are fetched from the existing
+// GET /api/v1/tenants on first open (never on mount), switching goes through
+// the backend POST /api/v1/tenants/switch (never a frontend-only filter).
+function TenantSwitcher() {
+  const { user, switchTenant } = useAuth()
+  const [open, setOpen] = useState(false)
+  const [memberships, setMemberships] = useState<TenantMembership[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open || memberships !== null) return
+    const load = async () => {
+      setError(null)
+      const r = await api.get<{ tenants: TenantMembership[] }>('/api/v1/tenants')
+      if (!r.ok) {
+        setError(r.error?.message ?? 'Failed to load tenants')
+        return
+      }
+      setMemberships(r.data?.tenants ?? [])
+    }
+    void load()
+  }, [open, memberships])
+
+  const pick = async (tenantId: string) => {
+    if (tenantId === (user?.tenant_id ?? null)) {
+      setOpen(false)
+      return
+    }
+    setBusy(true)
+    const r = await switchTenant(tenantId)
+    setBusy(false)
+    if (!r.ok) {
+      // keep the dropdown open so the failure is visible
+      setError(r.error ?? 'Tenant switch failed')
+      return
+    }
+    setError(null)
+    setOpen(false)
+  }
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="btn btn-secondary" disabled={busy} onClick={() => setOpen((v) => !v)}>
+        Tenant: {user?.tenant_id ?? '—'} {busy ? '…' : '⇄'}
+      </button>
+      {open ? (
+        <div className="card" style={{ position: 'absolute', right: 0, top: '110%', zIndex: 10, minWidth: 240, padding: 8 }}>
+          {error ? <div className="text-muted" style={{ color: 'var(--color-danger, #b00)' }}>{error}</div> : null}
+          {memberships === null && !error ? <div className="text-muted">Loading tenants…</div> : null}
+          {memberships && memberships.length === 0 ? <div className="text-muted">No tenant memberships</div> : null}
+          {(memberships ?? []).map((m) => (
+            <button
+              key={m.tenant_id}
+              className="btn btn-secondary"
+              style={{ display: 'block', width: '100%', marginTop: 4, textAlign: 'left' }}
+              disabled={busy}
+              onClick={() => void pick(m.tenant_id)}
+            >
+              {m.tenant_id === (user?.tenant_id ?? null) ? '✓ ' : ''}{m.tenant_id}
+              {m.role_names.length > 0 ? <span className="text-muted"> · {m.role_names.join(', ')}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 export default function AppShell() {
   const { user, logout } = useAuth()
@@ -33,7 +117,10 @@ export default function AppShell() {
   }
 
   const visibleItems = NAV_ITEMS.filter(
-    (item) => item.permission === null || (user?.permissions?.includes(item.permission) ?? false),
+    (item) =>
+      item.systemRole
+        ? (user?.roles?.includes(item.systemRole) ?? false)
+        : item.permission === null || (user?.permissions?.includes(item.permission) ?? false),
   )
 
   return (
@@ -65,12 +152,16 @@ export default function AppShell() {
               {user?.username ?? '—'}
               {user?.tenant_id ? ` · ${user.tenant_id}` : ''}
             </span>
+            <TenantSwitcher />
             <button className="btn btn-secondary" onClick={handleLogout}>
               Logout
             </button>
           </div>
         </header>
-        <main className="content">
+        {/* Keyed by active tenant: a successful tenant switch remounts the
+            current screen so tenant-sensitive data is refetched with the new
+            token/claims — switching is never a frontend-only filter. */}
+        <main className="content" key={user?.tenant_id ?? 'no-tenant'}>
           <Outlet />
         </main>
       </div>

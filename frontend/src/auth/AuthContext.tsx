@@ -4,7 +4,7 @@
 // come from the backend (login response + /users/me) — the frontend never
 // decides authorization.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { api, type CurrentUser, type LoginResponse } from '../api/client'
+import { api, type CurrentUser, type LoginResponse, type SwitchTenantResponse } from '../api/client'
 
 interface AuthState {
   user: CurrentUser | null
@@ -12,6 +12,7 @@ interface AuthState {
   login: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>
   logout: () => Promise<void>
   refreshCurrentUser: () => Promise<void>
+  switchTenant: (tenantId: string) => Promise<{ ok: boolean; error?: string }>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -50,6 +51,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const switchTenant = useCallback(async (tenantId: string) => {
+    // ADR-027 §7 Option C: the backend issues a FRESH access token carrying
+    // the new tenant claim (the refresh token / session carry forward — no
+    // new session). Replace the in-memory token, reload the current-user
+    // claims, and let consumers rebuild permission/tenant state from the
+    // refreshed context (frontend switching is never a filter).
+    const r = await api.post<SwitchTenantResponse>('/api/v1/tenants/switch', { tenant_id: tenantId })
+    if (!r.ok || !r.data) {
+      return { ok: false, error: r.error?.message ?? 'Tenant switch failed' }
+    }
+    api.setTokens(r.data.access_token, api.getRefreshToken() ?? '')
+    await refreshCurrentUser()
+    return { ok: true }
+  }, [refreshCurrentUser])
+
   const logout = useCallback(async () => {
     try {
       await api.post('/api/v1/auth/logout')
@@ -67,8 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       refreshCurrentUser,
+      switchTenant,
     }),
-    [user, login, logout, refreshCurrentUser],
+    [user, login, logout, refreshCurrentUser, switchTenant],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

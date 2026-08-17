@@ -451,6 +451,73 @@ export interface CurrentUser {
   tenant_id?: string | null
 }
 
+// --- Identity administration DTOs (existing backend contracts —
+// app/api/v1/identity/schemas.py; super_admin-gated writes per the identity
+// security hardening act) ---
+
+export interface IdentityUser {
+  id: string
+  email: string
+  username?: string | null
+  person_id?: string | null
+  status: string // PENDING / ACTIVE / SUSPENDED / LOCKED / TERMINATED
+  password_version: number
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface RoleInfo {
+  id: string
+  name: string
+  tenant_id?: string | null
+  description?: string | null
+  is_system: boolean
+  permissions: string[]
+  created_at?: string | null
+}
+
+export interface RoleListResponse {
+  roles: RoleInfo[]
+}
+
+export interface RoleAssignmentInfo {
+  id: string
+  user_id: string
+  role_id: string
+  tenant_id?: string | null
+  is_active: boolean
+  valid_from?: string | null
+  valid_until?: string | null
+  revoked_at?: string | null
+}
+
+// GET /api/v1/permissions — the CALLER's effective permissions (there is no
+// global permission-catalog endpoint; role definitions carry their codes).
+export interface EffectivePermissions {
+  user_id: string
+  tenant_id?: string | null
+  permissions: string[]
+}
+
+export interface TenantMembership {
+  tenant_id: string
+  role_ids: string[]
+  role_names: string[]
+}
+
+export interface TenantListResponse {
+  tenants: TenantMembership[]
+}
+
+export interface SwitchTenantResponse {
+  access_token: string
+  token_type: string
+  expires_in: number
+  tenant_id?: string | null
+  roles: string[]
+  permissions: string[]
+}
+
 export interface Student {
   id: string
   school_id?: string
