@@ -1,7 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { api, type TenantMembership } from '../api/client'
+import { api, type CurrentUser, type TenantMembership } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import QuickActions from './QuickActions'
+import TopbarSearch from './TopbarSearch'
 
 interface NavItem {
   to: string
@@ -13,29 +15,65 @@ interface NavItem {
   systemRole?: string
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: '◫', permission: null },
-  { to: '/students', label: 'Students', icon: '👥', permission: 'students.view' },
-  { to: '/groups', label: 'Groups', icon: '🏫', permission: 'groups.view' },
-  { to: '/lessons', label: 'Lessons', icon: '📘', permission: 'teaching.view' },
-  { to: '/attendance', label: 'Attendance', icon: '✓', permission: 'attendance.view' },
-  { to: '/teachers', label: 'Teachers', icon: '👩🏫', permission: 'teachers.view' },
-  { to: '/academic-years', label: 'Academic Years', icon: '📅', permission: 'academic_years.view' },
-  { to: '/classes', label: 'Classes', icon: '🏷️', permission: 'classes.view' },
-  { to: '/subjects', label: 'Subjects', icon: '📚', permission: 'subjects.view' },
-  { to: '/programs', label: 'Programs', icon: '🎓', permission: 'programs.view' },
-  { to: '/templates', label: 'Templates', icon: '🖨️', permission: 'template.view' },
-  { to: '/reports', label: 'Reports', icon: '📊', permission: 'report.view' },
-  { to: '/operational-forms', label: 'Operational Forms', icon: '📄', permission: 'operational_form.view' },
-  { to: '/documents', label: 'Documents', icon: '📜', permission: 'document.view' },
-  { to: '/receipts', label: 'Receipts', icon: '🧾', permission: 'receipt.view' },
-  { to: '/certificates', label: 'Certificates', icon: '🎓', permission: 'certificate.view' },
-  { to: '/admissions', label: 'Admissions', icon: '📋', permission: 'admission.view' },
-  { to: '/assessments', label: 'Assessments', icon: '📝', permission: 'assessment.view' },
-  { to: '/finance/contracts', label: 'Finance', icon: '💰', permission: 'finance.contract_view' },
-  { to: '/identity/users', label: 'Identity · Users', icon: '🛡️', permission: null, systemRole: 'super_admin' },
-  { to: '/identity/roles', label: 'Identity · Roles', icon: '🎖️', permission: null, systemRole: 'super_admin' },
-  { to: '/identity/permissions', label: 'Identity · Permissions', icon: '🔐', permission: null, systemRole: 'super_admin' },
+interface NavSection {
+  title: string
+  items: NavItem[]
+}
+
+// Grouped navigation (UX-01): every module stays reachable, but items are
+// organized around the work users do instead of one flat module list.
+// Labels/icons/permissions are unchanged — this is presentation only.
+const NAV_SECTIONS: NavSection[] = [
+  {
+    title: 'Overview',
+    items: [{ to: '/dashboard', label: 'Dashboard', icon: '◫', permission: null }],
+  },
+  {
+    title: 'People',
+    items: [
+      { to: '/students', label: 'Students', icon: '👥', permission: 'students.view' },
+      { to: '/admissions', label: 'Admissions', icon: '📋', permission: 'admission.view' },
+      { to: '/teachers', label: 'Teachers', icon: '👩🏫', permission: 'teachers.view' },
+    ],
+  },
+  {
+    title: 'Operations',
+    items: [
+      { to: '/groups', label: 'Groups', icon: '🏫', permission: 'groups.view' },
+      { to: '/lessons', label: 'Lessons', icon: '📘', permission: 'teaching.view' },
+      { to: '/attendance', label: 'Attendance', icon: '✓', permission: 'attendance.view' },
+      { to: '/assessments', label: 'Assessments', icon: '📝', permission: 'assessment.view' },
+      { to: '/finance/contracts', label: 'Finance', icon: '💰', permission: 'finance.contract_view' },
+    ],
+  },
+  {
+    title: 'Academics',
+    items: [
+      { to: '/academic-years', label: 'Academic Years', icon: '📅', permission: 'academic_years.view' },
+      { to: '/classes', label: 'Classes', icon: '🏷️', permission: 'classes.view' },
+      { to: '/subjects', label: 'Subjects', icon: '📚', permission: 'subjects.view' },
+      { to: '/programs', label: 'Programs', icon: '🎓', permission: 'programs.view' },
+    ],
+  },
+  {
+    title: 'Documents & Reports',
+    items: [
+      { to: '/templates', label: 'Templates', icon: '🖨️', permission: 'template.view' },
+      { to: '/reports', label: 'Reports', icon: '📊', permission: 'report.view' },
+      { to: '/operational-forms', label: 'Operational Forms', icon: '📄', permission: 'operational_form.view' },
+      { to: '/documents', label: 'Documents', icon: '📜', permission: 'document.view' },
+      { to: '/receipts', label: 'Receipts', icon: '🧾', permission: 'receipt.view' },
+      { to: '/certificates', label: 'Certificates', icon: '🎓', permission: 'certificate.view' },
+    ],
+  },
+  {
+    title: 'Administration',
+    items: [
+      { to: '/identity/users', label: 'Identity · Users', icon: '🛡️', permission: null, systemRole: 'super_admin' },
+      { to: '/identity/roles', label: 'Identity · Roles', icon: '🎖️', permission: null, systemRole: 'super_admin' },
+      { to: '/identity/permissions', label: 'Identity · Permissions', icon: '🔐', permission: null, systemRole: 'super_admin' },
+    ],
+  },
 ]
 
 // Topbar tenant switcher — lazy: memberships are fetched from the existing
@@ -116,12 +154,15 @@ export default function AppShell() {
     navigate('/login')
   }
 
-  const visibleItems = NAV_ITEMS.filter(
-    (item) =>
-      item.systemRole
-        ? (user?.roles?.includes(item.systemRole) ?? false)
-        : item.permission === null || (user?.permissions?.includes(item.permission) ?? false),
-  )
+  const isVisible = (item: NavItem, u: CurrentUser | null): boolean =>
+    item.systemRole
+      ? (u?.roles?.includes(item.systemRole) ?? false)
+      : item.permission === null || (u?.permissions?.includes(item.permission) ?? false)
+
+  const visibleSections = NAV_SECTIONS.map((section) => ({
+    title: section.title,
+    items: section.items.filter((item) => isVisible(item, user)),
+  })).filter((section) => section.items.length > 0)
 
   return (
     <div className="app-shell">
@@ -131,27 +172,35 @@ export default function AppShell() {
           <span className="brand-text">EduNova</span>
         </div>
         <nav role="navigation" aria-label="Main">
-          <div className="nav-section-title">Main</div>
-          {visibleItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-            >
-              <span aria-hidden="true">{item.icon}</span>
-              <span>{item.label}</span>
-            </NavLink>
+          {visibleSections.map((section) => (
+            <div key={section.title}>
+              <div className="nav-section-title">{section.title}</div>
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                >
+                  <span aria-hidden="true">{item.icon}</span>
+                  <span>{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
       <div className="main-area">
         <header className="topbar">
-          <div>{/* page title injected by routes */}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="topbar-title">{/* page title injected by routes */}</div>
+          <div className="topbar-center">
+            <TopbarSearch />
+          </div>
+          <div className="topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)' }}>
               {user?.username ?? '—'}
               {user?.tenant_id ? ` · ${user.tenant_id}` : ''}
             </span>
+            <QuickActions />
             <TenantSwitcher />
             <button className="btn btn-secondary" onClick={handleLogout}>
               Logout

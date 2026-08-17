@@ -102,6 +102,75 @@ describe('AppShell (permission-aware navigation)', () => {
     screen.getByTestId('do-login').click()
     await waitFor(() => expect(screen.getByText('EduNova')).toBeTruthy())
   })
+
+  it('groups the nav into sections and hides empty sections (UX-01)', async () => {
+    seedBackend(['students.view', 'groups.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.getByText('People')).toBeTruthy()
+    expect(screen.getByText('Operations')).toBeTruthy()
+    expect(screen.getByText('Students')).toBeTruthy()
+    expect(screen.getByText('Groups')).toBeTruthy()
+    // Sections with zero visible items must not render at all.
+    expect(screen.queryByText('Academics')).toBeNull()
+    expect(screen.queryByText('Administration')).toBeNull()
+  })
+
+  it('renders the topbar search only with students.view (UX-01)', async () => {
+    seedBackend(['students.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.getByLabelText('Find a student')).toBeTruthy()
+  })
+
+  it('hides the topbar search without students.view (UX-01)', async () => {
+    seedBackend(['attendance.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.queryByLabelText('Find a student')).toBeNull()
+  })
+
+  it('shows the quick-actions menu only for permitted create actions (UX-01)', async () => {
+    seedBackend(['students.view', 'students.create'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByRole('button', { name: /^New$/ })).toBeTruthy())
+  })
 })
 
 describe('PermissionGate', () => {
