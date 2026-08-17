@@ -171,6 +171,38 @@ describe('AppShell (permission-aware navigation)', () => {
     screen.getByTestId('do-login').click()
     await waitFor(() => expect(screen.getByRole('button', { name: /^New$/ })).toBeTruthy())
   })
+
+  it('shows the Reception nav when any reception-relevant permission is held (UX-03)', async () => {
+    seedBackend(['students.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.getByText('Reception')).toBeTruthy()
+  })
+
+  it('hides the Reception nav when no reception-relevant permission is held (UX-03)', async () => {
+    seedBackend(['certificate.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.queryByText('Reception')).toBeNull()
+  })
 })
 
 describe('PermissionGate', () => {

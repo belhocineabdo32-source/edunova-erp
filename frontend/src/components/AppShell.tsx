@@ -9,7 +9,10 @@ interface NavItem {
   to: string
   label: string
   icon: string
-  permission: string | null
+  permission?: string | null
+  // Any-of gate (UX-03 Reception): the item is visible if the user holds any
+  // of these permissions. Backend remains authoritative — this is UX only.
+  permissions?: string[]
   // Identity-plane administration is gated by the EXISTING super_admin
   // system role claim (no permission code exists for it — none invented).
   systemRole?: string
@@ -39,6 +42,13 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Operations',
     items: [
+      {
+        to: '/reception',
+        label: 'Reception',
+        icon: '🛎️',
+        // Shown to anyone with any reception-relevant operational capability.
+        permissions: ['students.view', 'enrollments.view', 'admission.view', 'attendance.view', 'teaching.view', 'finance.contract_view', 'finance.payment_view'],
+      },
       { to: '/groups', label: 'Groups', icon: '🏫', permission: 'groups.view' },
       { to: '/lessons', label: 'Lessons', icon: '📘', permission: 'teaching.view' },
       { to: '/attendance', label: 'Attendance', icon: '✓', permission: 'attendance.view' },
@@ -154,10 +164,13 @@ export default function AppShell() {
     navigate('/login')
   }
 
-  const isVisible = (item: NavItem, u: CurrentUser | null): boolean =>
-    item.systemRole
-      ? (u?.roles?.includes(item.systemRole) ?? false)
-      : item.permission === null || (u?.permissions?.includes(item.permission) ?? false)
+  const isVisible = (item: NavItem, u: CurrentUser | null): boolean => {
+    if (item.systemRole) return u?.roles?.includes(item.systemRole) ?? false
+    if (item.permissions && item.permissions.length > 0) {
+      return item.permissions.some((p) => u?.permissions?.includes(p))
+    }
+    return item.permission == null || (u?.permissions?.includes(item.permission) ?? false)
+  }
 
   const visibleSections = NAV_SECTIONS.map((section) => ({
     title: section.title,

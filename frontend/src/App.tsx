@@ -62,6 +62,7 @@ import IdentityUsers from './screens/IdentityUsers'
 import IdentityUserDetail from './screens/IdentityUserDetail'
 import IdentityRoles from './screens/IdentityRoles'
 import IdentityPermissions from './screens/IdentityPermissions'
+import ReceptionToday from './screens/ReceptionToday'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -83,6 +84,7 @@ export default function App() {
         }
       >
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/reception" element={<ReceptionToday />} />
         <Route path="/students" element={<StudentsList />} />
         <Route path="/students/new" element={<StudentForm />} />
         <Route path="/students/:studentId" element={<StudentDetail />} />

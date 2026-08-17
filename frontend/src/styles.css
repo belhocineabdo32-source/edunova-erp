@@ -686,3 +686,43 @@ h3 {
 .student-360 .table td {
   vertical-align: top;
 }
+
+/* ---------------------------------------------------------------------------
+ * EduNova Operational UX (UX-03) — Reception workspace.
+ * Compact operational cards; existing tokens only.
+ * ------------------------------------------------------------------------- */
+
+.reception-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.attention-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.attention-card {
+  padding: var(--space-4);
+}
+
+.attention-list {
+  list-style: none;
+  margin: var(--space-2) 0;
+  padding: 0;
+}
+
+.attention-list li {
+  padding: 2px 0;
+  font-size: var(--text-sm);
+}
+
+.attention-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
