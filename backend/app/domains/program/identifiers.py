@@ -31,3 +31,28 @@ class ScopeId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "ScopeId")
         super().__init__(value)
+
+
+class BookSourceBookId(Identifier[str]):
+    """ADR-044 Phase 2 — strongly typed publisher source-book identifier."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "BookSourceBookId")
+        super().__init__(value)
+
+
+class BookProductId(Identifier[str]):
+    """ADR-044 Phase 2 — operational book-product VERSION identifier (the
+    stable logical product is ``entity_id``; versions are the rows)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "BookProductId")
+        super().__init__(value)
+
+
+class BookPackageId(Identifier[str]):
+    """ADR-044 Phase 2 — book-package VERSION identifier."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "BookPackageId")
+        super().__init__(value)

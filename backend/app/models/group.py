@@ -79,6 +79,10 @@ class Group(Base):
     )
 
     code: Mapped[str] = mapped_column(String(20), nullable=False)
+    # RATIFIED identifier system (migration m8d3e5f7a9b1): canonical
+    # Educational Segment (K/T/S/GA) + historical/source-system code.
+    segment: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    legacy_source_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     branch: Mapped[str | None] = mapped_column(String(100), nullable=True)
     min_capacity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)

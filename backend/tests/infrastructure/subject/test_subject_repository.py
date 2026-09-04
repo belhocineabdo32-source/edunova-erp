@@ -196,3 +196,42 @@ class TestDeactivateGuardProbe:
         session.commit()
         repo = SqlAlchemySubjectRepository(session, tenant_id="school-1")
         assert repo.count_references("school-1", str(subject.id)) == 0
+
+class TestCanonicalToken:
+    """RATIFIED canonical Group-code Subject token (2026-08-19) — a
+    system-managed field distinct from ``code``/``name``; updating
+    code/name must never change it, and unratified Subjects default to
+    unresolved (NULL)."""
+
+    def test_token_roundtrip_and_update_preserves(self, session) -> None:
+        repo = SqlAlchemySubjectRepository(session, tenant_id="school-1")
+        subject = Subject.create(
+            tenant_id="school-1", code="Eng", name="English", token="EN",
+        )
+        repo.add(subject)
+        session.commit()
+
+        loaded = repo.get_by_id(subject.id)
+        assert loaded is not None
+        assert loaded.token == "EN"
+
+        loaded.update(code="EG1", name="English Advanced")
+        repo.update(loaded)
+        session.commit()
+
+        refreshed = repo.get_by_id(subject.id)
+        assert refreshed is not None
+        assert refreshed.code == "EG1"
+        assert refreshed.name == "English Advanced"
+        assert refreshed.token == "EN"
+
+    def test_token_defaults_to_unresolved(self, session) -> None:
+        repo = SqlAlchemySubjectRepository(session, tenant_id="school-1")
+        subject = Subject.create(
+            tenant_id="school-1", code="MATH", name="Mathematics",
+        )
+        repo.add(subject)
+        session.commit()
+        loaded = repo.get_by_id(subject.id)
+        assert loaded is not None
+        assert loaded.token is None

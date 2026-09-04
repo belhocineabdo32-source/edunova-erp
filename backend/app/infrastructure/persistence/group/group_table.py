@@ -44,6 +44,10 @@ group_table = Table(
     Column("program_id", String(36), nullable=False),
     Column("level_id", String(36), nullable=False),
     Column("code", String(20), nullable=False),
+    # RATIFIED identifier system (migration m8d3e5f7a9b1): canonical
+    # Educational Segment (K/T/S/GA) + historical/source-system code.
+    Column("segment", String(2), nullable=True),
+    Column("legacy_source_code", String(50), nullable=True),
     Column("name", String(100), nullable=False),
     Column("branch", String(100), nullable=True),
     Column("min_capacity", Integer, nullable=False),

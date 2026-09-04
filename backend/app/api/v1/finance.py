@@ -20,6 +20,15 @@ additive columns, zero data rewrite). Adds 10 ratified endpoints:
   GET  /finance/refunds/{id}                     (finance.refund_view + ownership probe)
   GET  /finance/invoices/{id}/refunds            (finance.refund_view + ownership probe)
   GET  /finance/contracts/{id}/refunds           (finance.refund_view + ownership probe)
+  GET  /finance/student-accounts                 (finance.contract_view
+                                                  + finance.invoice_view)
+
+ACT-11 adds the last route above: a READ-ONLY per-contract money
+aggregate, replacing a client-side join. It writes nothing and introduces
+no business rule; the prohibitions it operates under (no overdue/ageing/
+delinquency figure, no line items, no payer, no grain above the contract)
+are recorded in verification/ACT_11_ENGINEERING_AUTHORIZATION_STUDENT_
+ACCOUNT_AGGREGATE.md.
 
 BCMP-014 refund surface (ADR-040 §13): POST /finance/refunds records
 the money-out fact (idempotency-key replay -> 200 same record); NO
@@ -72,6 +81,7 @@ from app.application.finance.dtos import (
     InvoiceDTO,
     PaymentDTO,
     RefundDTO,
+    StudentAccountDTO,
 )
 from app.application.finance.handlers import (
     CancelContractHandler,
@@ -87,6 +97,7 @@ from app.application.finance.handlers import (
     ListPaymentsByInvoiceHandler,
     ListRefundsByContractHandler,
     ListRefundsByInvoiceHandler,
+    ListStudentAccountsHandler,
     RecordPaymentHandler,
     _FinanceReferenceValidator,
 )
@@ -101,6 +112,7 @@ from app.application.finance.queries import (
     ListPaymentsByInvoiceQuery,
     ListRefundsByContractQuery,
     ListRefundsByInvoiceQuery,
+    ListStudentAccountsQuery,
 )
 from app.db.session import get_db
 from app.domains.finance.identifiers import (
@@ -124,6 +136,9 @@ from app.infrastructure.persistence.finance.payment_repository import (
 from app.infrastructure.persistence.finance.refund_repository import (
     SqlAlchemyRefundRepository,
 )
+from app.infrastructure.persistence.finance.student_account_read_model import (
+    SqlAlchemyStudentAccountReadModel,
+)
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
 from app.schemas.finance import (
@@ -134,6 +149,7 @@ from app.schemas.finance import (
     PaymentResponse,
     RefundCreate,
     RefundResponse,
+    StudentAccountResponse,
 )
 
 router = APIRouter(tags=["Finance"])
@@ -205,6 +221,28 @@ def _to_contract_response(dto: ContractDTO) -> ContractResponse:
         status=dto.status.value,
         created_at=dto.created_at,
         invoices=[_to_invoice_response(i) for i in dto.invoices],
+    )
+
+
+def _to_student_account_response(
+    dto: StudentAccountDTO,
+) -> StudentAccountResponse:
+    """Schema boundary — ``school_id`` mirrors ``tenant_id`` (ADR-027);
+    the contract status is the enum name-token verbatim. No derived
+    financial status is emitted: that derivation belongs to the client
+    (ACT-11 authorization §3)."""
+    return StudentAccountResponse(
+        contract_id=dto.contract_id,
+        school_id=dto.tenant_id,
+        enrollment_id=dto.enrollment_id,
+        currency=dto.currency,
+        contract_status=dto.contract_status,
+        total_amount=dto.total_amount,
+        paid_amount=dto.paid_amount,
+        remaining_amount=dto.remaining_amount,
+        invoice_id=dto.invoice_id,
+        invoice_balance=dto.invoice_balance,
+        created_at=dto.created_at,
     )
 
 
@@ -585,6 +623,39 @@ def list_invoice_payments(
         ),
     )
     return [_to_payment_response(d) for d in dtos]
+
+
+@router.get(
+    "/finance/student-accounts",
+    response_model=list[StudentAccountResponse],
+)
+def list_student_accounts(
+    current_user: ICurrentUser = Depends(require_permission("finance.contract_view")),
+    _invoice_view: ICurrentUser = Depends(
+        require_permission("finance.invoice_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ACT-11 — per-contract money roll-up, aggregated in SQL.
+
+    One row per financial contract, carrying course price, paid and
+    remaining. The contract is the account because the obligation belongs
+    to the enrollment (F-2); there is no grain above it, so no family or
+    sibling total can be asked for here (OD-8).
+
+    Gated by BOTH ``finance.contract_view`` (the contract row) and
+    ``finance.invoice_view`` (the invoice-derived figures) — a total this
+    endpoint returns is never one the caller could not assemble from rows
+    it may already read (ADR-035 §10). Read-only: no unit of work, no
+    write, no event; Finance stays single-writer."""
+    dtos = _run_query(
+        ListStudentAccountsHandler(
+            SqlAlchemyStudentAccountReadModel(db),
+        ),
+        ListStudentAccountsQuery(tenant_id=tenant_id),
+    )
+    return [_to_student_account_response(d) for d in dtos]
 
 
 # ---------------------------------------------------------------------------

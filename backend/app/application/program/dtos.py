@@ -12,6 +12,11 @@ class ProgramDTO:
     display_order: int
     is_active: bool
     version: int
+    # ACT-23 (ADR-033 §20.6/§20.8): the one released Program column. Declared
+    # after ``version`` purely for dataclass field ordering — every producer
+    # and consumer uses keywords. Read with ``programs.view``, written with
+    # ``programs.update`` (§20.9 — zero new permission codes).
+    requires_placement_test: bool = False
     created_at: datetime | None = None
     created_by: str | None = None
     updated_at: datetime | None = None

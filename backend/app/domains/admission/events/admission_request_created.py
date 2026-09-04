@@ -25,3 +25,5 @@ class AdmissionRequestCreated(DomainEvent):
     guardian_name: str | None = None
     guardian_phone: str | None = None
     student_id: str | None = None
+    first_name_ar: str | None = None
+    last_name_ar: str | None = None

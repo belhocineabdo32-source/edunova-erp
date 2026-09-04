@@ -5,6 +5,10 @@ per-tenant program-code uniqueness (CONFLICT), per-program level-code
 uniqueness (CONFLICT), parent-program same-tenant validation (VALIDATION),
 unknown-field rejection (VALIDATION), version advance, and post-commit
 event publication.
+
+ACT-23 adds the ``requires_placement_test`` pass-through: one released column
+(ADR-033 §20.8), no new command, and the unknown-field rejection above is what
+keeps ``PlacementPolicy`` and the scoring vocabulary out.
 """
 
 from __future__ import annotations
@@ -285,6 +289,139 @@ class TestUpdateProgram:
         )
         assert res.is_failure
         assert res.error_or_none().code == "NOT_FOUND"
+
+
+class TestProgramRequiresPlacementTest:
+    """ACT-23 — ``requires_placement_test`` through the application layer.
+
+    ADR-033 §20.8 releases one column and **no command**: there is no
+    ``SetPlacementRequirement`` handler, because a boolean detail is written by
+    the existing create/update handlers under ``programs.update`` (§20.9).
+    """
+
+    def test_create_defaults_the_flag_to_false(self, app_layer):
+        res = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha"
+            )
+        )
+        assert res.is_success
+        assert res.unwrap().requires_placement_test is False
+
+    def test_create_honors_the_flag_and_persists_it(self, app_layer, session):
+        from app.application.program.handlers import GetProgramByIdHandler
+        from app.application.program.queries import GetProgramByIdQuery
+
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha",
+                requires_placement_test=True,
+            )
+        ).unwrap()
+        assert created.requires_placement_test is True
+        # Re-read through the query side: the flag round-trips the mapper, so
+        # it is stored rather than merely echoed back by the command handler.
+        fetched = GetProgramByIdHandler(
+            SqlAlchemyProgramRepository(session, tenant_id="tenant-a")
+        ).handle(GetProgramByIdQuery(ProgramId(created.id))).unwrap()
+        assert fetched.requires_placement_test is True
+
+    def test_created_event_carries_the_flag(self, app_layer, publisher):
+        from app.domains.program.events import ProgramCreated
+
+        captured = []
+        publisher.subscribe(ProgramCreated, captured.append)
+        app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha",
+                requires_placement_test=True,
+            )
+        )
+        assert len(captured) == 1
+        assert captured[0].requires_placement_test is True
+
+    def test_update_sets_and_clears_the_flag(self, app_layer):
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha"
+            )
+        ).unwrap()
+
+        turned_on = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(created.id), {"requires_placement_test": True}
+            )
+        )
+        assert turned_on.is_success
+        assert turned_on.unwrap().requires_placement_test is True
+        assert turned_on.unwrap().version == 2
+
+        # Clearing is unguarded (§20.2): any placement record already taken
+        # lives in Admission and is never rewritten from Program.
+        turned_off = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(created.id), {"requires_placement_test": False}
+            )
+        )
+        assert turned_off.is_success
+        assert turned_off.unwrap().requires_placement_test is False
+        assert turned_off.unwrap().version == 3
+
+    def test_update_leaves_the_flag_untouched_when_omitted(self, app_layer):
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha",
+                requires_placement_test=True,
+            )
+        ).unwrap()
+        res = app_layer["update_program"].handle(
+            app_layer["commands"]["update_program"](
+                ProgramId(created.id), {"name": "Beta"}
+            )
+        )
+        assert res.is_success
+        assert res.unwrap().requires_placement_test is True
+
+    def test_a_placement_policy_field_is_still_rejected(self, app_layer):
+        """§20.8: exactly one column is released and ``PlacementPolicy``
+        remains forbidden. The mutable-detail allowlist is the enforcement
+        point, so a policy-shaped field is a VALIDATION failure, not a silent
+        no-op."""
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha"
+            )
+        ).unwrap()
+        for forbidden in (
+            "placement_policy",
+            "placement_score",
+            "placement_band",
+            "placement_grade",
+            "recommended_level_id",
+            "placement_fee",
+        ):
+            res = app_layer["update_program"].handle(
+                app_layer["commands"]["update_program"](
+                    ProgramId(created.id), {forbidden: True}
+                )
+            )
+            assert res.is_failure, forbidden
+            assert res.error_or_none().code == "VALIDATION", forbidden
+
+    def test_the_flag_does_not_gate_deletion(self, app_layer):
+        """Plan ACT-23 field 12: the flag alone gates nothing. An unreferenced
+        program that requires a placement test still deletes — the gate §20.7
+        authorizes is on Admission's ``Confirm`` command (ACT-25), not here."""
+        created = app_layer["create_program"].handle(
+            app_layer["commands"]["create_program"](
+                tenant_id="tenant-a", code="P-1", name="Alpha",
+                requires_placement_test=True,
+            )
+        ).unwrap()
+        res = app_layer["delete_program"].handle(
+            app_layer["commands"]["delete_program"](ProgramId(created.id))
+        )
+        assert res.is_success
 
 
 class TestDeleteProgram:

@@ -16,6 +16,13 @@ from app.domains.shared.identifier import ProgramId
 # Ratified mutable attributes (ADR-031 §4.2 — legacy PUT parity surface).
 # There is NO status field: production state is boolean ``is_active`` only
 # (ADR-031 §5 — no status enum, no lifecycle transitions).
+#
+# ACT-23 adds exactly one member: ``requires_placement_test``. ADR-033 §20.8
+# (Amendment A2) releases that single column out of the ADR-031 §9 Program
+# vocabulary freeze and narrows ADR-044's re-affirmation identically. It is a
+# plain boolean detail on the same footing as ``is_active`` — set and cleared
+# by ``programs.update`` (§20.9), with no transition, no guard and no
+# side effect.
 _MUTABLE_DETAILS = frozenset(
     {
         "code",
@@ -23,6 +30,7 @@ _MUTABLE_DETAILS = frozenset(
         "description",
         "display_order",
         "is_active",
+        "requires_placement_test",
     }
 )
 
@@ -32,7 +40,15 @@ class Program(AggregateRoot[ProgramId]):
     """Production-anchored Program aggregate (ADR-031 §4.2) — 1:1 with the
     live ``programs`` table. No invented concepts: no status enum, no levels[]
     embedding (Level is a separate aggregate — ADR-031 §4.1), no book
-    packages / assessment plans (fabricated vocab — rejected)."""
+    packages / assessment plans (fabricated vocab — rejected).
+
+    ACT-23 / ADR-033 §20.2: the aggregate may *declare* that the program
+    requires a placement test. It declares **whether**, never **how** — the
+    ``PlacementPolicy`` object §20.8 keeps forbidden is what would decide how,
+    and deciding how belongs to Admission (§20.2), which owns the test record,
+    the result and the gate. So this flag has no companion: no scoring, no
+    band, no threshold, no level mapping and no fee lives on Program.
+    """
 
     tenant_id: str
     code: ProgramCode
@@ -40,6 +56,11 @@ class Program(AggregateRoot[ProgramId]):
     description: str | None = None
     display_order: int = 1
     is_active: bool = True
+    # ACT-23 (ADR-033 §20.6): ``BOOLEAN NOT NULL DEFAULT false``. The default
+    # is load-bearing, not cosmetic — defaulting to true would declare a
+    # placement requirement for every program that exists and, once ACT-25
+    # builds the gate, halt admissions across the board (plan ACT-23 field 15).
+    requires_placement_test: bool = False
     created_at: datetime | None = None
     created_by: str | None = None
     updated_at: datetime | None = None
@@ -54,6 +75,7 @@ class Program(AggregateRoot[ProgramId]):
         description: str | None = None,
         display_order: int = 1,
         is_active: bool = True,
+        requires_placement_test: bool = False,
         program_id: ProgramId | None = None,
     ) -> Program:
         program = Program(
@@ -64,6 +86,7 @@ class Program(AggregateRoot[ProgramId]):
             description=description,
             display_order=display_order,
             is_active=is_active,
+            requires_placement_test=requires_placement_test,
         )
         program.record_event(
             ProgramCreated(
@@ -76,6 +99,7 @@ class Program(AggregateRoot[ProgramId]):
                 description=description,
                 display_order=display_order,
                 is_active=is_active,
+                requires_placement_test=requires_placement_test,
             )
         )
         return program
@@ -83,7 +107,13 @@ class Program(AggregateRoot[ProgramId]):
     def apply_update(self, changes: dict[str, Any]) -> None:
         """Ratified detail updates (ADR-031 §5 — PUT parity surface).
         ``is_active`` is a plain togglable field (legacy parity) — NOT a
-        transition; there are no transitions (no status enum)."""
+        transition; there are no transitions (no status enum).
+
+        ``requires_placement_test`` (ACT-23) behaves identically: setting or
+        clearing it is a detail edit, and clearing it is deliberately not
+        guarded. A placement record already taken lives in Admission and is
+        never rewritten from here (ADR-033 §20.2) — the flag says what the
+        program requires from now on, not what any past applicant did."""
         unknown = set(changes) - _MUTABLE_DETAILS
         if unknown:
             raise InvalidProgramConfigurationError(

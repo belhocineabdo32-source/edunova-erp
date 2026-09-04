@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type LevelRef } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-044 Phase 1 (Q2) — Level create/edit form. Create anchors the level to
 // the Curriculum from the route (Curriculum → 0..N Level); curriculum_id is
@@ -45,7 +46,7 @@ export default function LevelForm() {
   }, [isEdit, levelId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} levels.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

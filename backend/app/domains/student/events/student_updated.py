@@ -17,6 +17,8 @@ class StudentUpdated(DomainEvent):
     student_code: str
     first_name: str
     last_name: str
+    first_name_ar: str | None = None
+    last_name_ar: str | None = None
     gender: str
     birth_date: object | None
     email: str | None

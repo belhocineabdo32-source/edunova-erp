@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Teacher, type TeacherPayload, type TeacherUpdatePayload } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Teacher create + edit form.
 // Create mirrors the certified TeacherCreate (extra=forbid): first_name,
@@ -68,7 +69,7 @@ export default function TeacherForm() {
   }, [isEdit, teacherId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} teachers.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const set = (key: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) =>

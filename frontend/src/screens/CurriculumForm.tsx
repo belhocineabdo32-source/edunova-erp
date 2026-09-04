@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Curriculum, type CurriculumPayload } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-044 Phase 1 (Q1) — Curriculum create/edit form. Create anchors the
 // curriculum to the Program from the route (Program → 0..N Curriculum);
@@ -46,7 +47,7 @@ export default function CurriculumForm() {
   }, [isEdit, curriculumId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} curricula.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

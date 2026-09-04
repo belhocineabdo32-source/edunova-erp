@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, type FinanceContract } from '../api/client'
+import { api, type Enrollment, type FinanceContract, type Student } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { studentDisplayName } from '../api/studentSearch'
+import { fmtDA, contractTotal, contractRemaining, contractPaid, financeStatus, financeStatusLabel, contractStatusLabel, invoiceStatusLabel } from '../api/financeFormat'
 
-// Contract detail — certified surface. ACTIVE → CANCELLED is the only
-// ratified transition (cancel guarded: no invoice may carry payments).
+// GATE 3 P0 — Contract header shows student + level (not enrollment UUID).
+
 
 export default function ContractDetail() {
   const { contractId } = useParams<{ contractId: string }>()
   const { user } = useAuth()
   const canCancel = user?.permissions?.includes('finance.contract_cancel') ?? false
+  const canViewStudents = user?.permissions?.includes('students.view') ?? false
+  const canViewEnrollments = user?.permissions?.includes('enrollments.view') ?? false
   const [contract, setContract] = useState<FinanceContract | null>(null)
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
+  const [student, setStudent] = useState<Student | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,6 +31,17 @@ export default function ContractDetail() {
       return
     }
     setContract(r.data)
+    // GATE 3: resolve student + level for human-readable header (no UUID primary).
+    if (canViewEnrollments) {
+      const er = await api.get<Enrollment>(`/api/v1/enrollments/${r.data.enrollment_id}`)
+      if (er.ok && er.data) {
+        setEnrollment(er.data)
+        if (canViewStudents) {
+          const sr = await api.get<Student>(`/api/v1/students/${er.data.student_id}`)
+          if (sr.ok && sr.data) setStudent(sr.data)
+        }
+      }
+    }
   }
 
   useEffect(() => {
@@ -53,15 +70,21 @@ export default function ContractDetail() {
     <div>
       <Link to="/finance/contracts">← Contracts</Link>
       <h1 style={{ marginTop: 8 }}>Contract</h1>
+      {student ? <p className="text-muted" style={{ marginTop: 4 }}>{studentDisplayName(student)} · {enrollment ? [enrollment.level_code, enrollment.level_name].filter(Boolean).join(' · ') : '—'} · <Link to={`/students/${student.id}`}>View student</Link></p> : null}
       {notice ? <div className="alert alert-success">{notice}</div> : null}
       <div className="card">
         <div className="detail-grid">
-          <DetailItem label="Status" value={<StatusBadge status={contract.status} />} />
-          <DetailItem label="Enrollment" value={contract.enrollment_id} />
+          <DetailItem label="Status" value={<StatusBadge status={contract.status} label={contractStatusLabel(contract.status)} />} />
+          <DetailItem label="Financial status" value={financeStatusLabel(financeStatus(contract))} />
+          <DetailItem label="Student" value={student ? <Link to={`/students/${student.id}`}>{studentDisplayName(student)}</Link> : '—'} />
+          <DetailItem label="Level" value={enrollment ? [enrollment.level_code, enrollment.level_name].filter(Boolean).join(' · ') || '—' : '—'} />
           <DetailItem label="Currency" value={contract.currency} />
-          <DetailItem label="Base amount" value={String(contract.base_amount)} />
-          <DetailItem label="Discount" value={String(contract.discount_amount)} />
-          <DetailItem label="Registration fee" value={String(contract.registration_fee)} />
+          <DetailItem label="Course price (base)" value={fmtDA(contract.base_amount)} />
+          <DetailItem label="Discount" value={fmtDA(contract.discount_amount)} />
+          <DetailItem label="Registration fee" value={fmtDA(contract.registration_fee)} />
+          <DetailItem label="Total" value={fmtDA(contractTotal(contract))} />
+          <DetailItem label="Paid" value={fmtDA(contractPaid(contract))} />
+          <DetailItem label="Remaining" value={fmtDA(contractRemaining(contract))} />
         </div>
         {canCancel && contract.status === 'ACTIVE' ? (
           <div className="toolbar" style={{ marginTop: 12, padding: 0 }}>
@@ -83,9 +106,9 @@ export default function ContractDetail() {
                 <tr key={inv.id}>
                   <td>{inv.number}</td>
                   <td>{inv.due_date}</td>
-                  <td>{inv.amount}</td>
-                  <td>{inv.balance}</td>
-                  <td><StatusBadge status={inv.status} /></td>
+                  <td>{fmtDA(inv.amount)}</td>
+                  <td>{fmtDA(inv.balance)}</td>
+                  <td><StatusBadge status={inv.status} label={invoiceStatusLabel(inv.status)} /></td>
                   <td><Link to={`/finance/invoices/${inv.id}`}>View invoice</Link></td>
                 </tr>
               ))}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.domains.enrollment.value_objects.enrollment_status import (
@@ -9,7 +9,10 @@ from app.domains.enrollment.value_objects.enrollment_status import (
 from app.domains.shared.exceptions import ConflictError
 from app.domains.student.entities.student import Student
 from app.domains.student.identifiers import StudentId
-from app.domains.student.repositories import StudentRepository
+from app.domains.student.repositories import (
+    StudentRepository,
+    StudentSearchRepository,
+)
 from app.infrastructure.persistence.admission.admission_requests_table import (
     admission_requests_table,
 )
@@ -32,7 +35,7 @@ from app.models.enrollment import Enrollment
 # assessment_results).
 
 
-class SqlAlchemyStudentRepository(StudentRepository):
+class SqlAlchemyStudentRepository(StudentRepository, StudentSearchRepository):
     """Tenant-scoped Student repository (ADR-037 §9, P3).
 
     - every query/write filtered by ``tenant_id`` (``_scoped``); unscoped
@@ -50,6 +53,9 @@ class SqlAlchemyStudentRepository(StudentRepository):
     - single writer: Students only writes ``students`` — the legacy
       ``school_id`` column is written from the aggregate tenant (ADR-027
       mirror — no drift; BCMP-004/008/009 precedent)
+    - CAP-01 ``search``: the paged read of ``StudentSearchRepository`` —
+      ILIKE contains-match + ``LIMIT``/``OFFSET`` in SQL, never a Python
+      slice over ``list_by_tenant``
     """
 
     def __init__(self, session: Session, tenant_id: str | None = None) -> None:
@@ -86,6 +92,62 @@ class SqlAlchemyStudentRepository(StudentRepository):
                 select(students_table)
                 .where(students_table.c.tenant_id == tenant_id)
                 .order_by(students_table.c.created_at.desc())
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_student(r) for r in rows]
+
+    def search(
+        self,
+        tenant_id: str,
+        term: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> list[Student]:
+        """CAP-01 — one page of the tenant's students, resolved in SQL.
+
+        The filter is a case-insensitive contains-match (``ILIKE`` on PG;
+        ``lower() LIKE lower()`` on sqlite) over the seven authorized
+        columns, and ``limit``/``offset`` are the statement's ``LIMIT``/
+        ``OFFSET``: the database decides which rows travel, so the whole
+        tenant is never materialized to be sliced afterwards.
+
+        ``term is None`` is the unfiltered page (``GET /students`` without
+        ``?q``); a term that is empty once stripped matches nothing rather
+        than everything (Guardian ``search`` precedent — ADR-037 §18.10
+        item 1's restraint). No normalisation, no fuzzy matching, no
+        ranking, no relevance score, no de-duplication and no merge: the
+        ``created_at`` desc + ``id`` order is a stable page order and
+        carries no "best match" meaning.
+        """
+        statement = select(students_table).where(
+            students_table.c.tenant_id == tenant_id
+        )
+        if term is not None:
+            needle = term.strip()
+            if not needle:
+                return []
+            pattern = f"%{needle}%"
+            statement = statement.where(
+                or_(
+                    students_table.c.first_name.ilike(pattern),
+                    students_table.c.last_name.ilike(pattern),
+                    students_table.c.first_name_ar.ilike(pattern),
+                    students_table.c.last_name_ar.ilike(pattern),
+                    students_table.c.student_code.ilike(pattern),
+                    students_table.c.phone.ilike(pattern),
+                    students_table.c.email.ilike(pattern),
+                )
+            )
+        rows = (
+            self._session.execute(
+                statement.order_by(
+                    students_table.c.created_at.desc(),
+                    students_table.c.id.asc(),
+                )
+                .limit(limit)
+                .offset(offset)
             )
             .mappings()
             .all()

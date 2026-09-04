@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import delete, insert, select, update
@@ -31,6 +32,32 @@ class SqlAlchemyLessonRepository(LessonRepository):
     def _scoped(self, query):
         if self._tenant_id is not None:
             return query.where(lesson_table.c.tenant_id == self._tenant_id)
+        return query
+
+    @staticmethod
+    def _in_date_range(query, date_from: date | None, date_to: date | None):
+        """ACT-09 (S-6): apply the optional calendar-date bounds in SQL.
+
+        Both bounds are INCLUSIVE. ``date_to`` is expanded to the start of the
+        following day so a lesson at any time on that day is inside the range
+        (the column is a timestamp, not a date). A lesson with no date is
+        excluded from any bounded range - an absent date is not a match.
+        """
+        if date_from is None and date_to is None:
+            return query
+        query = query.where(lesson_table.c.date.is_not(None))
+        if date_from is not None:
+            query = query.where(
+                lesson_table.c.date
+                >= datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+            )
+        if date_to is not None:
+            query = query.where(
+                lesson_table.c.date
+                < datetime.combine(
+                    date_to + timedelta(days=1), time.min, tzinfo=timezone.utc
+                )
+            )
         return query
 
     def next_id(self) -> str:
@@ -82,11 +109,19 @@ class SqlAlchemyLessonRepository(LessonRepository):
                 detail=f"Lesson {lesson.id} was modified by another transaction",
             )
 
-    def list_all(self) -> list[Lesson]:
+    def list_all(
+        self,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]:
         rows = (
             self._session.execute(
-                self._scoped(
-                    select(lesson_table).order_by(lesson_table.c.created_at)
+                self._in_date_range(
+                    self._scoped(
+                        select(lesson_table).order_by(lesson_table.c.created_at)
+                    ),
+                    date_from,
+                    date_to,
                 )
             )
             .mappings()
@@ -94,13 +129,22 @@ class SqlAlchemyLessonRepository(LessonRepository):
         )
         return [row_to_lesson(r) for r in rows]
 
-    def list_by_group(self, group_id: str) -> list[Lesson]:
+    def list_by_group(
+        self,
+        group_id: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]:
         rows = (
             self._session.execute(
-                self._scoped(
-                    select(lesson_table)
-                    .where(lesson_table.c.group_id == group_id)
-                    .order_by(lesson_table.c.created_at)
+                self._in_date_range(
+                    self._scoped(
+                        select(lesson_table)
+                        .where(lesson_table.c.group_id == group_id)
+                        .order_by(lesson_table.c.created_at)
+                    ),
+                    date_from,
+                    date_to,
                 )
             )
             .mappings()
@@ -108,13 +152,22 @@ class SqlAlchemyLessonRepository(LessonRepository):
         )
         return [row_to_lesson(r) for r in rows]
 
-    def list_by_teacher(self, teacher_id: str) -> list[Lesson]:
+    def list_by_teacher(
+        self,
+        teacher_id: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]:
         rows = (
             self._session.execute(
-                self._scoped(
-                    select(lesson_table)
-                    .where(lesson_table.c.teacher_id == teacher_id)
-                    .order_by(lesson_table.c.created_at)
+                self._in_date_range(
+                    self._scoped(
+                        select(lesson_table)
+                        .where(lesson_table.c.teacher_id == teacher_id)
+                        .order_by(lesson_table.c.created_at)
+                    ),
+                    date_from,
+                    date_to,
                 )
             )
             .mappings()
@@ -122,13 +175,22 @@ class SqlAlchemyLessonRepository(LessonRepository):
         )
         return [row_to_lesson(r) for r in rows]
 
-    def list_by_status(self, status: str) -> list[Lesson]:
+    def list_by_status(
+        self,
+        status: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]:
         rows = (
             self._session.execute(
-                self._scoped(
-                    select(lesson_table)
-                    .where(lesson_table.c.status == status)
-                    .order_by(lesson_table.c.created_at)
+                self._in_date_range(
+                    self._scoped(
+                        select(lesson_table)
+                        .where(lesson_table.c.status == status)
+                        .order_by(lesson_table.c.created_at)
+                    ),
+                    date_from,
+                    date_to,
                 )
             )
             .mappings()

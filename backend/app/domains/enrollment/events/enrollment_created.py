@@ -17,3 +17,5 @@ class EnrollmentCreated(DomainEvent):
     level_id: str = ""
     level_name: str = ""
     tenant_id: str = ""
+    # RATIFIED identifier system: ENR-YYYY-NNNNNN (additive default).
+    enrollment_number: str | None = None

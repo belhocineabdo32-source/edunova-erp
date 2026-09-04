@@ -15,5 +15,7 @@ class EnrollmentDTO:
     level_name: str
     status: str
     version: int
+    # RATIFIED identifier system — ENR-YYYY-NNNNNN (additive).
+    enrollment_number: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None

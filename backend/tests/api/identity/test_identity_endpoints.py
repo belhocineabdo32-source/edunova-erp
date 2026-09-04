@@ -927,3 +927,166 @@ class TestRoleManagementSecurity:
         )
         assert response.status_code == 400
         assert response.json()["code"] == "SYSTEM_ROLE_PROTECTED"
+
+
+class TestRolePermissionAdministration:
+    """OWNER DECISION 2026-08-28 — ``admission.decide`` must stay an ordinary
+    permission that is *grantable/revocable* for Receptionist or any other role
+    "through the existing role/permission administration mechanism".
+
+    Before this endpoint pair the platform could only set permissions at role
+    *creation*: there was no way to grant or revoke a capability on a role that
+    already existed, so "configurable for another role" was not actually true.
+    These tests paper the mechanism itself; the authorization consequence (a
+    role that holds the code can decide, one that does not gets 403) is papered
+    against the admission endpoints.
+    """
+
+    def _plain_token(self, client, seed_user):
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "test@example.com", "password": "correct horse battery staple"},
+        )
+        assert resp.status_code == 200
+        return resp.json()["access_token"]
+
+    def _make_role(self, client, token, name: str) -> str:
+        created = client.post(
+            "/api/v1/roles",
+            json={"name": name, "description": "Reception desk"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["permissions"] == []
+        return created.json()["id"]
+
+    def test_grant_admission_decide_to_a_receptionist_role(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        role_id = self._make_role(client, token, "Receptionist")
+
+        response = client.post(
+            f"/api/v1/roles/{role_id}/permissions",
+            json={"permission_code": "admission.decide"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["permissions"] == ["admission.decide"]
+
+        # Durable, not just echoed back.
+        fetched = client.get(
+            f"/api/v1/roles/{role_id}", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert fetched.json()["permissions"] == ["admission.decide"]
+
+    def test_revoke_admission_decide_again(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        role_id = self._make_role(client, token, "Receptionist")
+        client.post(
+            f"/api/v1/roles/{role_id}/permissions",
+            json={"permission_code": "admission.decide"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        response = client.delete(
+            f"/api/v1/roles/{role_id}/permissions/admission.decide",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["permissions"] == []
+
+    def test_granting_twice_is_a_conflict(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        role_id = self._make_role(client, token, "Receptionist")
+        body = {"permission_code": "admission.decide"}
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.post(f"/api/v1/roles/{role_id}/permissions", json=body, headers=headers).status_code == 200
+
+        response = client.post(f"/api/v1/roles/{role_id}/permissions", json=body, headers=headers)
+        assert response.status_code == 409
+        assert response.json()["code"] == "CONFLICT"
+
+    def test_revoking_what_the_role_does_not_hold_is_404(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        role_id = self._make_role(client, token, "Receptionist")
+
+        response = client.delete(
+            f"/api/v1/roles/{role_id}/permissions/admission.decide",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 404
+        assert response.json()["code"] == "NOT_FOUND"
+
+    def test_unknown_role_is_404(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        response = client.post(
+            "/api/v1/roles/00000000-0000-0000-0000-000000000000/permissions",
+            json={"permission_code": "admission.decide"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 404
+        assert response.json()["code"] == "NOT_FOUND"
+
+    def test_malformed_permission_code_is_rejected(self, client, seed_user, test_engine):
+        token = _super_admin_token(client, test_engine)
+        role_id = self._make_role(client, token, "Receptionist")
+
+        response = client.post(
+            f"/api/v1/roles/{role_id}/permissions",
+            json={"permission_code": "NotAPermission"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 400
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    def test_system_role_permissions_cannot_be_changed(self, client, seed_user, test_engine):
+        """The canonical seed owns system-role composition: a grant made here
+        would be pruned on the seed's next run, so the write is refused rather
+        than reported as durable."""
+        token = _super_admin_token(client, test_engine)
+        from sqlalchemy.orm import Session
+
+        from app.infrastructure.persistence.identity.role_repository import (
+            SqlAlchemyRoleRepository,
+        )
+
+        session = Session(test_engine)
+        try:
+            role = SqlAlchemyRoleRepository(session).get_by_name("super_admin")
+            assert role is not None and role.is_system is True
+            system_role_id = str(role.id)
+        finally:
+            session.close()
+
+        response = client.post(
+            f"/api/v1/roles/{system_role_id}/permissions",
+            json={"permission_code": "admission.decide"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "FORBIDDEN"
+
+    def test_grant_forbidden_for_plain_user(self, client, seed_user):
+        """A hidden button is not a security control: the endpoint itself is
+        gated, so a non-super-admin cannot self-grant ``admission.decide``."""
+        token = self._plain_token(client, seed_user)
+        response = client.post(
+            "/api/v1/roles/00000000-0000-0000-0000-000000000001/permissions",
+            json={"permission_code": "admission.decide"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 403
+
+    def test_revoke_forbidden_for_plain_user(self, client, seed_user):
+        token = self._plain_token(client, seed_user)
+        response = client.delete(
+            "/api/v1/roles/00000000-0000-0000-0000-000000000001/permissions/admission.decide",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 403
+
+    def test_grant_requires_authentication(self, client, seed_user):
+        response = client.post(
+            "/api/v1/roles/00000000-0000-0000-0000-000000000001/permissions",
+            json={"permission_code": "admission.decide"},
+        )
+        assert response.status_code == 401

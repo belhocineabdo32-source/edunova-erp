@@ -46,6 +46,11 @@ class StudentBase(BaseModel):
 
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
+    # GO — EXECUTE — Arabic Name Fields (2026-08-20): independent, optional
+    # Arabic identity attributes. Accepted as Unicode; never required, never
+    # derived from the Latin first_name/last_name. Missing -> explicit NULL.
+    first_name_ar: str | None = Field(default=None, max_length=100)
+    last_name_ar: str | None = Field(default=None, max_length=100)
     gender: Gender
     birth_date: date | None = None
     email: EmailStr | None = None
@@ -56,14 +61,17 @@ class StudentBase(BaseModel):
 
 
 class StudentCreate(StudentBase):
-    """Ratified create payload (ADR-037 §5) — legacy StudentCreate
-    parity (student_code required; no status — created students land
-    ACTIVE). ``enrollment_date`` defaults to today (legacy model
-    default)."""
+    """Ratified create payload (ADR-037 §5 — legacy parity) + RATIFIED
+    identifier system (2026-08-18): ``student_code`` is now OPTIONAL.
+    The server always generates the canonical ``STU-YYYY-NNNNNN``;
+    a provided ``student_code`` is treated as a historical/source-system
+    identifier and preserved separately as ``legacy_source_code``
+    (it can never override server generation). Created students land
+    ACTIVE; ``enrollment_date`` defaults to today."""
 
     model_config = ConfigDict(extra="forbid")
 
-    student_code: str = Field(min_length=1, max_length=30)
+    student_code: str | None = Field(default=None, min_length=1, max_length=30)
     enrollment_date: date | None = None
 
 
@@ -79,6 +87,9 @@ class StudentUpdate(BaseModel):
     student_code: str | None = Field(default=None, min_length=1, max_length=30)
     first_name: str | None = Field(default=None, min_length=1, max_length=100)
     last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    # GO — EXECUTE — Arabic Name Fields (2026-08-20): independent, optional.
+    first_name_ar: str | None = Field(default=None, max_length=100)
+    last_name_ar: str | None = Field(default=None, max_length=100)
     gender: Gender | None = None
     birth_date: date | None = None
     email: EmailStr | None = None
@@ -95,8 +106,12 @@ class StudentResponse(BaseModel):
     id: str
     school_id: str  # mirrors tenant_id — zero translation (ADR-027)
     student_code: str
+    legacy_source_code: str | None = None
     first_name: str
     last_name: str
+    # GO — EXECUTE — Arabic Name Fields (2026-08-20): optional, NULLABLE.
+    first_name_ar: str | None = None
+    last_name_ar: str | None = None
     gender: Gender
     birth_date: date | None = None
     email: EmailStr | None = None

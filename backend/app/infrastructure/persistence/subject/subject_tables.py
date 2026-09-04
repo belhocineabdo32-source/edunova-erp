@@ -34,6 +34,9 @@ subjects_table = Table(
     Column("school_id", String(36), nullable=False),
     Column("code", String(20), nullable=False),
     Column("name", String(100), nullable=False),
+    # RATIFIED canonical Group-code Subject Token (2026-08-19) —
+    # system-level; nullable = unresolved (Group generation rejected).
+    Column("token", String(4), nullable=True),
     Column("description", String(), nullable=True),
     Column("display_order", Integer, nullable=False),
     Column("color", String(20), nullable=True),

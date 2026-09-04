@@ -18,6 +18,7 @@ from app.api.v1.identity.schemas import (
     RoleAssignRequest,
     RoleCreateRequest,
     RoleListResponse,
+    RolePermissionGrantRequest,
     RoleResponse,
     RoleRevokeRequest,
 )
@@ -31,6 +32,10 @@ from app.application.identity.handlers import (
     RevokeRoleHandler,
 )
 from app.domains.identity.entities.role import Role
+from app.domains.identity.exceptions.identity_exceptions import (
+    DuplicatePermissionError,
+    PermissionNotFoundError,
+)
 from app.domains.identity.repositories.identity_repositories import (
     IRoleRepository,
 )
@@ -190,6 +195,112 @@ async def delete_role(
 
 
 @router.post(
+    "/{role_id}/permissions",
+    response_model=RoleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Grant a permission to an existing role",
+    description="""
+Grant one permission code to an existing role.
+
+This is the role/permission administration mechanism for capabilities that are
+granted after a role is created. Any well-formed `<module>.<action>` code may be
+granted: permissions are stored as grant rows, not as rows of a catalogue table,
+so no schema change is required to make a capability configurable for a role.
+
+System roles are managed by the canonical RBAC seed
+(`backend/scripts/seed_identity_roles.py`) and reject permission mutation: the
+seed's convergence pass would prune anything granted here on its next run, so
+allowing the write would report a durable grant that is not durable.
+    """,
+    responses={
+        200: {"description": "Permission granted; the updated role is returned"},
+        400: {"description": "Malformed permission code"},
+        401: {"description": "Authentication required"},
+        403: {"description": "Insufficient permissions or system role"},
+        404: {"description": "Role not found"},
+        409: {"description": "Role already holds the permission"},
+        422: {"description": "Validation error"},
+        500: {"description": "Internal server error"},
+    },
+)
+async def grant_role_permission(
+    role_id: str,
+    request: RolePermissionGrantRequest,
+    db: Session = Depends(get_db_session),
+    role_repo: IRoleRepository = Depends(get_role_repository),
+    current_user: ICurrentUser = Depends(require_system_role("super_admin")),
+) -> RoleResponse:
+    """Grant a permission to a role (super admin only — ID-008A F5)."""
+    role = _require_mutable_role(role_repo, role_id)
+    code = _parse_permission_code(request.permission_code)
+
+    try:
+        role.add_permission(code)
+    except DuplicatePermissionError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CONFLICT",
+                "message": f"Role '{role.name}' already holds permission '{code}'",
+            },
+        ) from None
+
+    role_repo.update(role)
+    db.commit()
+
+    return _role_to_response(role)
+
+
+@router.delete(
+    "/{role_id}/permissions/{permission_code}",
+    response_model=RoleResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Revoke a permission from an existing role",
+    description="""
+Revoke one permission code from an existing role.
+
+Symmetric with the grant endpoint: revocation is how a capability granted to a
+role is withdrawn without deleting the role. System roles reject the mutation
+for the same reason they reject grants.
+    """,
+    responses={
+        200: {"description": "Permission revoked; the updated role is returned"},
+        400: {"description": "Malformed permission code"},
+        401: {"description": "Authentication required"},
+        403: {"description": "Insufficient permissions or system role"},
+        404: {"description": "Role not found, or the role does not hold the permission"},
+        500: {"description": "Internal server error"},
+    },
+)
+async def revoke_role_permission(
+    role_id: str,
+    permission_code: str,
+    db: Session = Depends(get_db_session),
+    role_repo: IRoleRepository = Depends(get_role_repository),
+    current_user: ICurrentUser = Depends(require_system_role("super_admin")),
+) -> RoleResponse:
+    """Revoke a permission from a role (super admin only — ID-008A F5)."""
+    role = _require_mutable_role(role_repo, role_id)
+    code = _parse_permission_code(permission_code)
+
+    try:
+        role.remove_permission(code)
+    except PermissionNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "NOT_FOUND",
+                "message": f"Role '{role.name}' does not hold permission '{code}'",
+            },
+        ) from None
+
+    role_repo.update(role)
+    db.commit()
+
+    return _role_to_response(role)
+
+
+@router.post(
     "/assign",
     response_model=RoleAssignmentResponse,
     status_code=status.HTTP_201_CREATED,
@@ -279,6 +390,45 @@ async def revoke_role(
             detail={"code": failure.code, "message": failure.message},
         )
     return _assignment_dto_to_response(result.unwrap())
+
+
+def _require_mutable_role(role_repo: IRoleRepository, role_id: str) -> Role:
+    """Load a role whose permission set may be mutated over HTTP.
+
+    404 when the role does not exist; 403 when it is a system role. The
+    ``is_system`` guard lives here rather than on the entity because
+    ``Role.add_permission``/``remove_permission`` are deliberately unguarded —
+    the canonical seed mutates system roles through them.
+    """
+    role = role_repo.get_by_id(RoleId(role_id))
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_FOUND", "message": f"Role {role_id} not found"},
+        )
+    if role.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN",
+                "message": (
+                    f"System role '{role.name}' is managed by the canonical RBAC seed; "
+                    "its permissions cannot be changed over the API"
+                ),
+            },
+        )
+    return role
+
+
+def _parse_permission_code(raw: str) -> PermissionCode:
+    """Validate a client-supplied permission code, 400 on a malformed value."""
+    try:
+        return PermissionCode(value=raw)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "VALIDATION_ERROR", "message": str(exc)},
+        ) from exc
 
 
 def _role_to_response(role: Role) -> RoleResponse:

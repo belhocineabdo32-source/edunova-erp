@@ -98,6 +98,17 @@ function seedBackend(opts: MockOptions = {}) {
     if (u.endsWith('/roles/revoke')) return json({ id: 'asg-1', is_active: false, revoked_at: '2026-08-17T00:00:00Z' })
     if (/\/roles\/[^/]+$/.test(u) && init?.method === 'DELETE') return json(undefined, 200)
 
+    // Per-role permission administration (POST /roles/{id}/permissions,
+    // DELETE /roles/{id}/permissions/{code}). Must be matched BEFORE the
+    // effective-permissions branch below, which also ends in '/permissions'.
+    if (/\/roles\/[^/]+\/permissions$/.test(u) && init?.method === 'POST') {
+      const code = JSON.parse(String(init?.body ?? '{}')).permission_code as string
+      return json({ id: 'r-1', name: 'Receptionist', is_system: false, tenant_id: null, permissions: [code] })
+    }
+    if (/\/roles\/[^/]+\/permissions\/[^/]+$/.test(u) && init?.method === 'DELETE') {
+      return json({ id: 'r-1', name: 'Receptionist', is_system: false, tenant_id: null, permissions: [] })
+    }
+
     if (u.endsWith('/permissions')) return json(opts.effectivePermissions ?? { user_id: 'u1', tenant_id: 'tenant-a', permissions: ['students.view', 'groups.view'] })
 
     return json({})
@@ -202,7 +213,7 @@ describe('IdentityUsers screen', () => {
     renderAt('/identity/users', <IdentityUsers />)
     fireEvent.change(screen.getByLabelText('New user email'), { target: { value: 'new@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
-    await waitFor(() => expect(screen.getAllByText('PENDING').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText('Pending').length).toBeGreaterThan(0))
     expect(screen.getAllByText('View user →').length).toBeGreaterThan(0)
   })
 
@@ -227,13 +238,13 @@ describe('IdentityUserDetail screen', () => {
       sessionsByUser: { 'u-9': { sessions: [{ id: 's-1', user_id: 'u-9', issued_at: '2026-08-16T01:00:00Z', expires_at: '2026-08-16T02:00:00Z', is_active: true, ip_address: '10.0.0.9', auth_method: 'password' }] } },
     })
     await waitFor(() => expect(screen.getByText('pending@example.com')).toBeTruthy())
-    expect(screen.getByText('PENDING')).toBeTruthy()
+    expect(screen.getByText('Pending')).toBeTruthy()
     // sessions visible (super_admin view) — no revoke button exists
     await waitFor(() => expect(screen.getByText('10.0.0.9')).toBeTruthy())
     expect(screen.queryByRole('button', { name: /revoke/i })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Activate pending user/ }))
-    await waitFor(() => expect(screen.getByText('ACTIVE')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Active')).toBeTruthy())
   })
 
   it('surfaces 403 on sessions as unauthorized (owner-or-admin rule)', async () => {
@@ -297,6 +308,107 @@ describe('IdentityRoles screen', () => {
     fireEvent.change(screen.getByLabelText('Role name'), { target: { value: 'x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
     await waitFor(() => expect(screen.getByText(/Unauthorized — role management requires the super admin role/)).toBeTruthy())
+  })
+})
+
+// OWNER DECISION 2026-08-28 — `admission.decide` must stay grantable/revocable
+// for Receptionist or any other role "through the existing role/permission
+// administration mechanism". These cover the UI half of that; the backend gate
+// is covered by tests/api/identity/test_identity_endpoints.py.
+describe('IdentityRoles — per-role permission administration', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  const RECEPTION_ROLE = {
+    roleList: { roles: [
+      { id: 'r-1', name: 'Receptionist', is_system: false, permissions: [], tenant_id: null },
+      { id: 'r-sys', name: 'School Admin', is_system: true, permissions: ['admission.decide'], tenant_id: null },
+    ] },
+  }
+
+  it('grants admission.decide to a Receptionist role', async () => {
+    const calls = await renderAt('/identity/roles', <IdentityRoles />, RECEPTION_ROLE)
+    await waitFor(() => expect(screen.getByText('Receptionist')).toBeTruthy())
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Permissions' })[0])
+    fireEvent.change(screen.getByLabelText('Permission code to grant to Receptionist'), {
+      target: { value: 'admission.decide' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }))
+
+    await waitFor(() => expect(screen.getByText(/"admission.decide" granted to Receptionist/)).toBeTruthy())
+    expect(calls.some((c) => c.url.endsWith('/roles/r-1/permissions') && c.init?.method === 'POST')).toBe(true)
+  })
+
+  it('revokes a permission after confirmation', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const calls = await renderAt('/identity/roles', <IdentityRoles />, {
+      roleList: { roles: [
+        { id: 'r-1', name: 'Receptionist', is_system: false, permissions: ['admission.decide'], tenant_id: null },
+      ] },
+    })
+    await waitFor(() => expect(screen.getByText('Receptionist')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke admission.decide from Receptionist' }))
+
+    await waitFor(() => expect(screen.getByText(/"admission.decide" revoked from Receptionist/)).toBeTruthy())
+    expect(calls.some((c) => c.url.endsWith('/roles/r-1/permissions/admission.decide') && c.init?.method === 'DELETE')).toBe(true)
+  })
+
+  it('offers no grant or revoke control for a system role', async () => {
+    await renderAt('/identity/roles', <IdentityRoles />, RECEPTION_ROLE)
+    await waitFor(() => expect(screen.getByText('School Admin')).toBeTruthy())
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Permissions' })[1])
+
+    await waitFor(() => expect(screen.getByText(/composed by the RBAC seed/)).toBeTruthy())
+    expect(screen.queryByLabelText('Permission code to grant to School Admin')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Revoke admission.decide from School Admin' })).toBeNull()
+  })
+
+  it('labels which roles can make admission decisions', async () => {
+    await renderAt('/identity/roles', <IdentityRoles />, RECEPTION_ROLE)
+    await waitFor(() => expect(screen.getByText('can make admission decisions')).toBeTruthy())
+  })
+
+  it('surfaces 403 on a grant as unauthorized rather than silently failing', async () => {
+    await renderAt('/identity/roles', <IdentityRoles />, {
+      ...RECEPTION_ROLE,
+      denies: [{
+        match: (u) => /\/roles\/[^/]+\/permissions$/.test(u),
+        status: 403,
+        body: { detail: { code: 'FORBIDDEN', message: 'System role required: super_admin' } },
+      }],
+    })
+    await waitFor(() => expect(screen.getByText('Receptionist')).toBeTruthy())
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Permissions' })[0])
+    fireEvent.change(screen.getByLabelText('Permission code to grant to Receptionist'), {
+      target: { value: 'admission.decide' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }))
+
+    await waitFor(() => expect(screen.getByText(/Unauthorized — permission administration requires the super admin role/)).toBeTruthy())
+  })
+
+  it('explains a malformed permission code (400)', async () => {
+    await renderAt('/identity/roles', <IdentityRoles />, {
+      ...RECEPTION_ROLE,
+      denies: [{
+        match: (u) => /\/roles\/[^/]+\/permissions$/.test(u),
+        status: 400,
+        body: { detail: { code: 'VALIDATION_ERROR', message: 'bad code' } },
+      }],
+    })
+    await waitFor(() => expect(screen.getByText('Receptionist')).toBeTruthy())
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Permissions' })[0])
+    fireEvent.change(screen.getByLabelText('Permission code to grant to Receptionist'), {
+      target: { value: 'NotAPermission' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }))
+
+    await waitFor(() => expect(screen.getByText(/expected '<module>\.<action>'/)).toBeTruthy())
   })
 })
 

@@ -270,7 +270,7 @@ Single migration `bcmp007_assessment_greenfield` (new head; down_revision `a4e8c
 | `PLACEMENT`, `UNIT_TEST`, `PROGRESS_TEST`, `MID_PROGRAM_REVIEW`, `FINAL_ASSESSMENT`, `CERTIFICATE_EVALUATION` (assessment types) | 6 invented types — no production counterpart (Matrix 1/§4, R-3) |
 | `assessment_type` (column), `unit_number` | type/Unit concepts rejected (R-3) |
 | `skill`, `skill_result`, `skill_results`, `skill_score`, `skill_type`, `custom_rating`, `percent_score`, `pass_fail_level` | invented skill vocabulary — no production skill table exists (Matrix 1/§3.2, R-3) |
-| `assessment_definition`, `assessment_recommendation`, `placement_result`, `placement_test`, `retake` | fabricated entities (R-3) |
+| `assessment_definition`, `assessment_recommendation`, `placement_result`, `placement_test`, `retake` | fabricated entities (R-3) — **`placement_result` / `placement_test` NARROWED to the Assessment BC, 2026-08-24 (ADR-033 §20.8, act GOV-03); `assessment_definition`, `assessment_recommendation` and `retake` forbidden everywhere, unchanged** |
 | `AssessmentPlan` / `assessment_plans` | already forbidden by ADR-031 §9 (fabricated Program-BC vocab); re-affirmed here |
 | `AssessmentTriggerPolicy`, `GradeCalculationPolicy`, `PassFailPolicy`, `RecommendationPolicy`, `RetakePolicy` | fabricated policy machinery (R-3) |
 | `teacher_recommendation` | recommendation machinery rejected (R-3/§5.3) |
@@ -278,6 +278,19 @@ Single migration `bcmp007_assessment_greenfield` (new head; down_revision `a4e8c
 | the 28 dead events (full list in §10) | never referenced outside their own definition (E-14, R-5) |
 
 **Enforcement:** BCMP-007 implementation and every future ADR must use only approved terms. Violation = deviation requiring ADR amendment (A1 precedent).
+
+**Clarifying note — 2026-08-24 (act GOV-03; authority ADR-033 §20, Amendment A2).**
+
+The `placement_test` / `placement_result` prohibition above is **narrowed to this bounded context**. Read against **R-3**, its subject was always the rejection of folding placement into the *assessment* lifecycle, not a claim of ownership over placement as a concept. ADR-033 §20.2 rules placement **Admission-owned**; ADR-033 §20.6 names its tables with an `admission_placement_*` prefix precisely so that they fall outside this freeze by construction.
+
+**Nothing in the Assessment BC changes.** Specifically, and this list is exhaustive:
+
+- `assessment_type` stays forbidden. The six invented types, `PLACEMENT` among them, stay forbidden. R-3 stands in full.
+- No placement table, column, command, event, or status label may be added here, and `assessments` / `assessment_results` keep every invariant — including `assessment_results.student_id` NOT NULL and `assessments.level_id` NOT NULL, which are the structural facts ADR-033 §20.3 relies on to reach this ruling.
+- `retake` stays forbidden **everywhere**, in this context and in Admission's: retake semantics are undecided (ADR-033 §20.10).
+- ADR-044 reopened the Assessment *configuration* surface. That reopening is **not** relied on by ADR-033 §20 and is not extended by this note.
+
+A future act that wants placement inside the Assessment BC needs a redesign of this ADR, not an amendment to it — the reasoning is set out at ADR-033 §20.3 and should be checked against the code rather than taken on trust.
 
 ---
 

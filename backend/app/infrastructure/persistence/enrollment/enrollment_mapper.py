@@ -96,6 +96,7 @@ def enrollment_to_row(enrollment: Enrollment, tenant_id: str | None = None) -> d
         "current_group_id": enrollment.group_id,
         "level_code": enrollment.level_code,
         "level_name": enrollment.level_name,
+        "enrollment_number": enrollment.enrollment_number,
         "status": status_to_storage(enrollment.status),
         "version": enrollment.version,
     }
@@ -115,6 +116,7 @@ def row_to_enrollment(
         group_id=row["current_group_id"],
         level_code=row.get("level_code", "") or "",
         level_name=row.get("level_name", "") or "",
+        enrollment_number=row.get("enrollment_number"),
         status=status_from_storage(row["status"]),
         created_at=row.get("created_at"),
         updated_at=row.get("updated_at"),

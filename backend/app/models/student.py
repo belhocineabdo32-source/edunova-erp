@@ -53,6 +53,14 @@ class Student(Base):
         index=True,
     )
 
+    # RATIFIED identifier system (migration m8d3e5f7a9b1) — historical/
+    # source-system code preserved separately from the canonical
+    # generated STU-YYYY-NNNNNN (student_code).
+    legacy_source_code: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
     first_name: Mapped[str] = mapped_column(
         String(100),
         nullable=False,

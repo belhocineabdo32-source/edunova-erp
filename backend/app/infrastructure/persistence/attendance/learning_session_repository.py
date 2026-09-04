@@ -5,7 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.domains.attendance.entities.learning_session import LearningSession
 from app.domains.attendance.identifiers import LearningSessionId
-from app.domains.attendance.repositories import LearningSessionRepository
+from app.domains.attendance.repositories import (
+    LearningSessionPageRepository,
+    LearningSessionRepository,
+)
 from app.domains.shared.exceptions import ConflictError
 from app.infrastructure.persistence.attendance.learning_session_mapper import (
     learning_session_to_row,
@@ -16,7 +19,9 @@ from app.infrastructure.persistence.attendance.learning_session_table import (
 )
 
 
-class SqlAlchemyLearningSessionRepository(LearningSessionRepository):
+class SqlAlchemyLearningSessionRepository(
+    LearningSessionRepository, LearningSessionPageRepository
+):
     """Tenant-scoped LearningSession repository (ADR-032 §4/§8, P3).
 
     - every query/write filtered by ``tenant_id`` (``_scoped``); unscoped
@@ -27,6 +32,9 @@ class SqlAlchemyLearningSessionRepository(LearningSessionRepository):
       ``attendance_records.session_id`` references (raw COUNT —
       conservative non-tenant-scoped per BCMP-003 O-3 precedent) →
       ConflictError → 409
+    - CAP-02: also implements the segregated ``LearningSessionPageRepository``
+      read port, so the operational list is bounded by SQL
+      ``LIMIT``/``OFFSET`` instead of a Python slice over the whole tenant.
     """
 
     def __init__(self, session: Session, tenant_id: str | None = None) -> None:
@@ -60,6 +68,33 @@ class SqlAlchemyLearningSessionRepository(LearningSessionRepository):
             select(learning_session_table)
             .where(learning_session_table.c.tenant_id == tenant_id)
             .order_by(learning_session_table.c.starts_at.desc())
+        ).mappings().all()
+        return [row_to_learning_session(r) for r in rows]
+
+    def list_page_by_tenant(
+        self,
+        tenant_id: str,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> list[LearningSession]:
+        """CAP-02 — one page of the tenant's sessions, resolved in SQL.
+
+        Same tenant predicate and same ``starts_at`` desc order as
+        ``list_by_tenant``, with ``id`` asc as a tiebreaker so paging over
+        sessions sharing a ``starts_at`` neither repeats nor drops a row.
+        ``LIMIT``/``OFFSET`` are applied after the predicate, so no unbounded
+        tenant read happens and nothing is sliced in Python.
+        """
+        rows = self._session.execute(
+            select(learning_session_table)
+            .where(learning_session_table.c.tenant_id == tenant_id)
+            .order_by(
+                learning_session_table.c.starts_at.desc(),
+                learning_session_table.c.id.asc(),
+            )
+            .limit(limit)
+            .offset(offset)
         ).mappings().all()
         return [row_to_learning_session(r) for r in rows]
 

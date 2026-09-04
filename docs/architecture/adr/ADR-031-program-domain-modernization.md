@@ -200,6 +200,16 @@ Single migration `bcmp004_program_modernization` (down_revision `1f2e9a40c5d1`):
 
 **Enforcement:** the BCMP-004 implementation and every future ADR must use only approved terms. Violation = deviation requiring ADR amendment (A1 precedent).
 
+**Clarifying note — 2026-08-24 (act GOV-03; authority ADR-033 §20, Amendment A2).**
+
+**Exactly one column is released from this freeze:** `programs.requires_placement_test` (`BOOLEAN NOT NULL DEFAULT false`, additive, on `programs` — not on `levels`, and not on ADR-044's `curricula` or `scopes`). It joins the approved-terms list above. Authority: Product Truth §29 **OD-2**, which requires that whether a program needs a placement test be program configuration; the ownership split is ruled at ADR-033 §20.2.
+
+**`PlacementPolicy` remains forbidden,** and the distinction is the whole point of the ruling: a boolean flag *declares whether* a placement test is required, whereas a policy object would *decide how* placement is conducted or scored — and deciding how is not Program's. Everything else in row 198 (`PromotionPolicy`, `AcademicDomainService`) and every other row of this table is untouched. No Program table, command, event, query, or further column is released.
+
+**ADR-044**, which re-affirmed this freeze while adding Curriculum and Scope, is narrowed by exactly the same one column and no more; its configuration surface acquires no placement dimension.
+
+Program **reads** nothing placement-related: the flag is written and read through Program's own surface under the existing `programs.update` / `programs.view` permissions (no new permission code — ADR-033 §20.9), and Admission consults it through a Program-side query, never a direct table read.
+
 ---
 
 ## 10. Runtime (single writer)

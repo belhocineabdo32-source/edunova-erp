@@ -9,14 +9,25 @@ const now = new Date()
 const todayISO = now.toISOString()
 const yesterday = new Date(now.getTime() - 86400000).toISOString()
 
+// ACT-19: the calendar day this cockpit asks the server for, computed from
+// LOCAL parts exactly as the screen does. Never toISOString() — that is UTC and
+// would name the wrong business day either side of midnight.
+const LOCAL_TODAY = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
 // ---------------------------------------------------------------------------
 // Fixtures (today/yesterday dates are authoritative — used for honest
 // client-side date filtering)
+//
+// ACT-19: the admission fixture is now the FOLLOW-UP QUEUE — the rows the
+// server returns for ``due_on=<today>``. It is not a list of every request the
+// screen then filters, so every row here is by definition due today and the
+// screen renders all of them. ``next_follow_up_date`` is the stored projection
+// of the latest contact attempt (ADR-033 §19.5), read-only on this screen.
 // ---------------------------------------------------------------------------
-const ADMISSIONS: AdmissionRequest[] = [
-  { id: 'ad-1', first_name: 'Lina', last_name: 'Zidane', program_id: 'p1', level_id: 'l1', status: 'NEW', created_at: todayISO },
-  { id: 'ad-2', first_name: 'Omar', last_name: 'Said', program_id: 'p1', level_id: 'l1', status: 'ENROLLED', created_at: todayISO },
-  { id: 'ad-3', first_name: 'Yanis', last_name: 'Khelifi', program_id: 'p1', level_id: 'l1', status: 'NEW', created_at: yesterday },
+const FOLLOW_UPS: AdmissionRequest[] = [
+  { id: 'ad-1', first_name: 'Lina', last_name: 'Zidane', program_id: 'p1', level_id: 'l1', status: 'CONTACT_SCHEDULED', created_at: todayISO, next_follow_up_date: LOCAL_TODAY },
+  { id: 'ad-2', first_name: 'Omar', last_name: 'Said', program_id: 'p1', level_id: 'l1', status: 'CONTACTED', created_at: yesterday, next_follow_up_date: LOCAL_TODAY },
+  { id: 'ad-3', first_name: 'Yanis', last_name: 'Khelifi', program_id: 'p1', level_id: 'l1', status: 'CONTACT_SCHEDULED', created_at: yesterday, next_follow_up_date: LOCAL_TODAY },
 ]
 
 const ENROLLMENTS: Enrollment[] = [
@@ -78,7 +89,12 @@ function seedBackend(opts: SeedOptions): SeedResult {
     if (u.endsWith('/users/me')) {
       return ok({ user_id: 'u1', username: 'admin', roles: ['School Admin'], permissions: opts.permissions, tenant_id: 't1' })
     }
-    if (u.startsWith('/admission-requests')) return ok(ADMISSIONS)
+    // ACT-19: only the follow-up queue is a legitimate admission read here.
+    // Any other /admission-requests URL means the screen went back to fetching
+    // every request and filtering client-side, so make that fail loudly rather
+    // than pass quietly with the same fixture.
+    if (u.startsWith('/admission-requests/follow-ups')) return ok(FOLLOW_UPS)
+    if (u.startsWith('/admission-requests')) return fail('Reception must query the follow-up queue, not the whole list')
     if (u.startsWith('/enrollments')) return ok(ENROLLMENTS)
     if (u.startsWith('/finance/contracts')) {
       if (opts.failFinance) return fail('Finance backend failed')
@@ -155,27 +171,48 @@ describe('Reception Workspace', () => {
     await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
   })
 
-  it('lists NEW admission, pending enrollment and outstanding invoice under Needs attention', async () => {
+  it('lists today\'s follow-ups, pending enrollment and outstanding invoice under Needs attention', async () => {
     await renderReception({ permissions: FULL })
     await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
-    // NEW admissions (today + yesterday, both NEW)
+    // ACT-19: the card is the follow-up queue the server returned for today —
+    // every row is due today, whatever its created_at, and rows without an open
+    // follow-up never arrive at all.
+    expect(screen.getByText('Follow-ups today')).toBeTruthy()
     expect(screen.getAllByText('Lina Zidane').length).toBeGreaterThan(0)
-    expect(screen.getByText('Yanis Khelifi')).toBeTruthy() // NEW (yesterday + today)
+    expect(screen.getByText('Yanis Khelifi')).toBeTruthy() // created yesterday, due today
     // Pending enrollment
     expect(screen.getByText('A1')).toBeTruthy()
     // Outstanding invoices present (ct-1 and ct-3 both have a 5000 balance)
     expect(screen.getAllByText('DZD 5000 outstanding').length).toBeGreaterThan(0)
   })
 
-  it('filters today\'s schedule, registrations and payments by date', async () => {
+  it('asks the server for the follow-ups of the local business day', async () => {
+    const res = await renderReception({ permissions: FULL })
+    await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
+    const call = res.calls.find((c) => c.url.startsWith('/admission-requests/follow-ups'))
+    expect(call).toBeTruthy()
+    expect(call!.method).toBe('GET')
+    // The day is stated by the caller (ADR-033 §19.5 — the server refuses to
+    // guess a business day), and it is the LOCAL day, not the UTC one.
+    expect(call!.url).toBe(`/admission-requests/follow-ups?due_on=${LOCAL_TODAY}`)
+    // No Operations-Center vocabulary is smuggled into the query, and the
+    // screen never falls back to the unfiltered list.
+    const qs = call!.url.split('?')[1] ?? ''
+    expect(qs).not.toContain('overdue')
+    expect(qs).not.toContain('due_before')
+    expect(qs).not.toContain('status=')
+    expect(res.calls.filter((c) => c.url.startsWith('/admission-requests')).length).toBe(1)
+  })
+
+  it('filters today\'s schedule and payments by date', async () => {
     await renderReception({ permissions: FULL })
     await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
     // Schedule shows only today's lesson (ls-1)
     expect(screen.getByText('Lesson 1')).toBeTruthy()
     expect(screen.queryByText('Lesson 2')).toBeNull()
-    // Registrations today: ad-1 + ad-2 (created today); ad-3 (yesterday) excluded
-    expect(screen.getAllByText(/Zidane|Said/)).toBeTruthy()
-    expect(screen.queryByText('Yanis Khelifi')).toBeTruthy() // appears in New admissions
+    // ACT-19 removed the "Registrations today" card — a client-side created_at
+    // filter over every admission request. The follow-up queue replaced it.
+    expect(screen.queryByText('Registrations today')).toBeNull()
     // Payments today: only pay-1 (today). pay-2 (yesterday) excluded.
     expect(screen.getByText(/CASH · 8000/)).toBeTruthy()
     expect(screen.queryByText(/CASH · 0/)).toBeNull()
@@ -198,8 +235,16 @@ describe('Reception Workspace', () => {
   it('reuses TopbarSearch and QuickActions', async () => {
     await renderReception({ permissions: [...FULL, 'students.create'] })
     await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
-    expect(screen.getByLabelText('Find a student')).toBeTruthy() // TopbarSearch
-    expect(screen.getByRole('button', { name: /^New$/ })).toBeTruthy() // QuickActions
+    // D2 — Reception now owns its hot bar (New Registration / Find Student / Today's Classes / Payments / Attendance).
+    // TopbarSearch + QuickActions remain in AppShell's topbar (global), not duplicated inside Reception body.
+    // Two occurrences exist (hot bar card + footer note), so assert via getAll* + href where stable.
+    const registrationLinks = screen.getAllByRole('link', { name: 'New Registration' })
+    expect(registrationLinks.length).toBeGreaterThanOrEqual(1)
+    expect(registrationLinks.some((a) => a.getAttribute('href') === '/intake/new')).toBe(true)
+    const studentLinks = screen.getAllByRole('link', { name: 'Find Student' })
+    expect(studentLinks.some((a) => a.getAttribute('href') === '/students')).toBe(true)
+    const attendanceLinks = screen.getAllByRole('link', { name: 'Attendance' })
+    expect(attendanceLinks.some((a) => a.getAttribute('href') === '/attendance/workspace')).toBe(true)
   })
 
   it('does not fetch sections whose permission is missing', async () => {
@@ -211,7 +256,7 @@ describe('Reception Workspace', () => {
     expect(urls.some((u) => u.startsWith('/finance/contracts'))).toBe(false)
     expect(urls.some((u) => u.startsWith('/lessons'))).toBe(false)
     // No dead sections rendered either
-    expect(screen.queryByText('New admissions')).toBeNull()
+    expect(screen.queryByText('Follow-ups today')).toBeNull()
     expect(screen.queryByText('Today\'s schedule')).toBeNull()
   })
 
@@ -267,11 +312,14 @@ describe('Reception Workspace empty states', () => {
       </MemoryRouter>,
     )
     screen.getByTestId('do-login').click()
-    await waitFor(() => expect(screen.getByText('No new admissions')).toBeTruthy())
+    // ACT-19: an empty queue says so honestly — it does not fall back to
+    // showing every request, and there is no "overdue" bucket to spill into.
+    await waitFor(() => expect(screen.getByText('No follow-ups today')).toBeTruthy())
     expect(screen.getByText('No enrollments need attention')).toBeTruthy()
     expect(screen.getByText('No outstanding invoices')).toBeTruthy()
     expect(screen.getByText('No scheduled lessons today')).toBeTruthy()
-    expect(screen.getByText('No registrations found today')).toBeTruthy()
     expect(screen.getByText('No payments recorded today')).toBeTruthy()
+    expect(screen.queryByText('No registrations found today')).toBeNull()
+    expect(calls.some((u) => u.startsWith(`/admission-requests/follow-ups?due_on=${LOCAL_TODAY}`))).toBe(true)
   })
 })

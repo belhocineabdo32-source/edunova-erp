@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type TemplateVersionItem } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-045 T1 — Template Version form (schema-driven definition, TQ1).
 // JSON textareas for the structured parts; the backend re-validates the
@@ -67,7 +68,7 @@ export default function TemplateVersionForm() {
   }, [isEdit, number, templateId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to manage template versions.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

@@ -15,8 +15,10 @@ from app.application.enrollment.commands import (
 from app.application.enrollment.dtos import EnrollmentDTO
 from app.application.enrollment.queries import (
     GetEnrollmentByIdQuery,
+    ListEnrollmentsByGroupQuery,
     ListEnrollmentsByStatusQuery,
     ListEnrollmentsByStudentQuery,
+    ListEnrollmentsPageQuery,
     ListEnrollmentsQuery,
 )
 from app.application.event_publisher import EventPublisher
@@ -24,7 +26,10 @@ from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
 from app.domains.enrollment.entities.enrollment import Enrollment
 from app.domains.enrollment.exceptions import InvalidEnrollmentStateError
-from app.domains.enrollment.repositories import EnrollmentRepository
+from app.domains.enrollment.repositories import (
+    EnrollmentPageRepository,
+    EnrollmentRepository,
+)
 from app.domains.shared.result import Failure, Result
 
 
@@ -39,6 +44,7 @@ def _enrollment_to_dto(enrollment: Enrollment) -> EnrollmentDTO:
         group_id=enrollment.group_id,
         level_code=enrollment.level_code,
         level_name=enrollment.level_name,
+        enrollment_number=enrollment.enrollment_number,
         status=enrollment.status,
         version=enrollment.version,
         created_at=enrollment.created_at,
@@ -58,29 +64,270 @@ def _not_found(enrollment_id: object) -> Failure:
     )
 
 
+def _label(code: str | None, name: str | None, fallback: str) -> str:
+    """Human-readable reference label; never submit a bare UUID when a
+    code/name pair is available."""
+    if code and name:
+        return f"{code} · {name}"
+    if code:
+        return str(code)
+    if name:
+        return str(name)
+    return fallback
+
+
+def _ref_label(ref: object | None, fallback: str) -> str:
+    """``_label`` over an optional academic reference row."""
+    if ref is None:
+        return fallback
+    return _label(getattr(ref, "code", None), getattr(ref, "name", None), fallback)
+
+
+class _EnrollmentReferenceValidator:
+    """ACADEMIC-01 — enrollment academic-context integrity.
+
+    Enforces that an enrollment never combines unrelated academic entities
+    (ADR-030 §4 invariant 3 parity, extended to the full enrollment surface):
+
+    * student / subject / program / level must exist in the same tenant
+    * level must belong to the selected program (level → curriculum →
+      program resolution — same algorithm as the Group reference validator)
+    * the denormalized ``level_code`` / ``level_name`` must match the linked
+      level (no client-side spoofing of the stored snapshot)
+    * an optional group must belong to the same subject / program / level as
+      the enrollment (group is part of the same academic context)
+
+    Mirrors ``app.application.group.handlers._ReferenceValidator`` (legacy
+    read-only repositories); the backend is authoritative — frontend
+    filtering alone is never sufficient.
+    """
+
+    def __init__(
+        self,
+        students,
+        subjects,
+        programs,
+        levels,
+        curricula,
+        groups,
+    ) -> None:
+        self._students = students
+        self._subjects = subjects
+        self._programs = programs
+        self._levels = levels
+        self._curricula = curricula
+        self._groups = groups
+
+    def _tenant_failure(self, kind: str, label: str) -> Failure:
+        return Failure(
+            code="VALIDATION",
+            message=f"{kind} {label} not found in tenant",
+        )
+
+    def validate(
+        self,
+        tenant_id: str,
+        student_id: str,
+        subject_id: str,
+        program_id: str,
+        level_id: str,
+        level_code: str,
+        level_name: str,
+        group_id: str | None,
+    ) -> Failure | None:
+        student = self._students.get_by_id(student_id)
+        if student is None or student.school_id != tenant_id:
+            return self._tenant_failure("Student", student_id)
+
+        subject = self._subjects.get_by_id(subject_id)
+        if subject is None or subject.school_id != tenant_id:
+            return self._tenant_failure("Subject", subject_id)
+
+        program = self._programs.get_by_id(program_id)
+        if program is None or program.school_id != tenant_id:
+            return self._tenant_failure("Program", program_id)
+
+        level = self._levels.get_by_id(level_id)
+        if level is None or level.school_id != tenant_id:
+            return self._tenant_failure("Level", level_id)
+
+        # Level → Curriculum → Program resolution (ADR-044 Phase 1 Q2 parity).
+        curriculum = self._curricula.get_by_id(level.curriculum_id)
+        if curriculum is None or curriculum.school_id != tenant_id:
+            return self._tenant_failure("Curriculum", level.curriculum_id)
+        if curriculum.program_id != program_id:
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Level {_label(level.code, level.name, level_id)} does not "
+                    f"belong to program {_label(program.code, program.name, program_id)} "
+                    "(level↔program consistency via curriculum)"
+                ),
+            )
+
+        # The stored denormalized snapshot must reflect the linked level.
+        if (level.code or "") != (level_code or "") or (
+            level.name or ""
+        ) != (level_name or ""):
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Level code/name does not match the selected level "
+                    f"{_label(level.code, level.name, level_id)}"
+                ),
+            )
+
+        if group_id:
+            return self._check_group(
+                tenant_id,
+                group_id,
+                subject_id=subject_id,
+                program_id=program_id,
+                level_id=level_id,
+                subject=subject,
+                program=program,
+                level=level,
+            )
+        return None
+
+    def _check_group(
+        self,
+        tenant_id: str,
+        group_id: str,
+        *,
+        subject_id: str,
+        program_id: str,
+        level_id: str,
+        subject: object | None = None,
+        program: object | None = None,
+        level: object | None = None,
+    ) -> Failure | None:
+        """ACADEMIC-01 — a group reference must exist inside the tenant and
+        sit on the *same* academic coordinates as the enrollment.
+
+        ``subject`` / ``program`` / ``level`` are label-only hints: the create
+        path has already resolved them, the assignment path has not, so they
+        are fetched lazily and used solely to build a human-readable message
+        (never to widen or narrow the rule itself).
+        """
+        group = self._groups.get_by_id(group_id)
+        if group is None or group.school_id != tenant_id:
+            return self._tenant_failure("Group", group_id)
+        group_label = _label(group.code, group.name, group_id)
+
+        if group.subject_id != subject_id:
+            subject = subject or self._subjects.get_by_id(subject_id)
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Group {group_label} does not belong to subject "
+                    f"{_ref_label(subject, subject_id)}"
+                ),
+            )
+        if group.program_id != program_id:
+            program = program or self._programs.get_by_id(program_id)
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Group {group_label} does not belong to program "
+                    f"{_ref_label(program, program_id)}"
+                ),
+            )
+        if group.level_id != level_id:
+            level = level or self._levels.get_by_id(level_id)
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Group {group_label} does not belong to level "
+                    f"{_ref_label(level, level_id)}"
+                ),
+            )
+        return None
+
+    def validate_group_assignment(
+        self,
+        tenant_id: str,
+        group_id: str,
+        subject_id: str,
+        program_id: str,
+        level_id: str,
+    ) -> Failure | None:
+        """ACADEMIC-01 for ADR-029 §6.2 group assignment / reassignment.
+
+        The academic coordinates come from the *persisted* enrollment, never
+        from the request body, so a client cannot widen its own context to
+        make an incompatible group acceptable.
+        """
+        return self._check_group(
+            tenant_id,
+            group_id,
+            subject_id=subject_id,
+            program_id=program_id,
+            level_id=level_id,
+        )
+
+    def validate_group_exists(
+        self, tenant_id: str, group_id: str,
+    ) -> Failure | None:
+        """Existence + tenant ownership only.
+
+        Used by the ADR-029 §7.2 terminal transfer, whose destination group is
+        deliberately *not* constrained to the enrollment's own academic
+        coordinates: transferring a student onto a different subject/level is
+        the point of a terminal transfer, and no ratified rule restricts it.
+        A non-existent or cross-tenant destination is never valid, so that
+        much is enforced here.
+        """
+        group = self._groups.get_by_id(group_id)
+        if group is None or group.school_id != tenant_id:
+            return self._tenant_failure("Group", group_id)
+        return None
+
+
 class CreateEnrollmentHandler(
     CommandHandler[CreateEnrollmentCommand, Result[EnrollmentDTO, Failure]]
 ):
-    """Enforces the ADR-029 §6.5 open-enrollment invariant (409 semantics)."""
+    """Enforces the ADR-029 §6.5 open-enrollment invariant (409 semantics)
+    and the ACADEMIC-01 academic-context integrity rule (backend
+    authoritative)."""
 
     def __init__(
         self, repository: EnrollmentRepository,
         uow: UnitOfWork, event_publisher: EventPublisher,
+        validator: _EnrollmentReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
     def handle(
         self, command: CreateEnrollmentCommand,
     ) -> Result[EnrollmentDTO, Failure]:
+        integrity_failure = self._validator.validate(
+            tenant_id=command.tenant_id,
+            student_id=command.student_id,
+            subject_id=command.subject_id,
+            program_id=command.program_id,
+            level_id=command.level_id,
+            level_code=command.level_code,
+            level_name=command.level_name,
+            group_id=command.group_id,
+        )
+        if integrity_failure is not None:
+            return Result.failure(integrity_failure)
+
         if self._repository.has_open_for_student_subject(
             command.tenant_id, command.student_id, command.subject_id
         ):
             return Result.failure(
                 Failure(
                     code="CONFLICT",
-                    message="The student already has an open enrollment for this subject",
+                    message=(
+                        "This student is already enrolled in this academic "
+                        "program and subject. Close the current enrollment "
+                        "before creating a new one."
+                    ),
                 )
             )
         try:
@@ -95,6 +342,7 @@ class CreateEnrollmentHandler(
                 group_id=command.group_id,
                 initial_status=command.initial_status,
                 enrollment_id=command.enrollment_id,
+                enrollment_number=command.enrollment_number,
             )
         except InvalidEnrollmentStateError as e:
             return Result.failure(_handle_domain_error(e))
@@ -134,15 +382,23 @@ class ActivateEnrollmentHandler(
 class AssignGroupEnrollmentHandler(
     CommandHandler[AssignGroupEnrollmentCommand, Result[EnrollmentDTO, Failure]]
 ):
-    """ADR-029 §6.2 — stay-active group assignment/reassignment."""
+    """ADR-029 §6.2 — stay-active group assignment/reassignment.
+
+    ACADEMIC-01 — the destination group is validated server-side against the
+    *persisted* enrollment's academic coordinates (tenant + subject + program
+    + level). Frontend narrowing of the group picker is a convenience, never
+    the authorization or the business rule.
+    """
 
     def __init__(
         self, repository: EnrollmentRepository,
         uow: UnitOfWork, event_publisher: EventPublisher,
+        validator: _EnrollmentReferenceValidator | None = None,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
     def handle(
         self, command: AssignGroupEnrollmentCommand,
@@ -150,6 +406,16 @@ class AssignGroupEnrollmentHandler(
         enrollment = self._repository.get_by_id(command.enrollment_id)
         if enrollment is None:
             return Result.failure(_not_found(command.enrollment_id))
+        if self._validator is not None:
+            failure = self._validator.validate_group_assignment(
+                enrollment.tenant_id,
+                command.group_id,
+                enrollment.subject_id,
+                enrollment.program_id,
+                enrollment.level_id,
+            )
+            if failure is not None:
+                return Result.failure(failure)
         try:
             enrollment.assign_group(command.group_id)
         except InvalidEnrollmentStateError as e:
@@ -256,15 +522,22 @@ class TransferEnrollmentCommandHandler(
     No automatic re-enrollment: the aggregate ends in the terminal state and
     the new group reference travels in ``EnrollmentTransferred`` only.
     Stay-active transfers use AssignGroupEnrollmentCommand (ADR-029 §6.2).
+
+    ACADEMIC-01 boundary: the destination group must exist inside the tenant,
+    but its academic coordinates are deliberately NOT constrained to the
+    enrollment's own subject/program/level — a terminal transfer exists
+    precisely to move a student elsewhere, and no ratified rule narrows it.
     """
 
     def __init__(
         self, repository: EnrollmentRepository,
         uow: UnitOfWork, event_publisher: EventPublisher,
+        validator: _EnrollmentReferenceValidator | None = None,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._validator = validator
 
     def handle(
         self, command: TransferEnrollmentCommand,
@@ -272,6 +545,12 @@ class TransferEnrollmentCommandHandler(
         enrollment = self._repository.get_by_id(command.enrollment_id)
         if enrollment is None:
             return Result.failure(_not_found(command.enrollment_id))
+        if self._validator is not None and command.new_group_id:
+            failure = self._validator.validate_group_exists(
+                enrollment.tenant_id, command.new_group_id,
+            )
+            if failure is not None:
+                return Result.failure(failure)
         try:
             enrollment.transfer(new_group_id=command.new_group_id)
         except InvalidEnrollmentStateError as e:
@@ -441,6 +720,59 @@ class ListEnrollmentsByStudentHandler(
         self, query: ListEnrollmentsByStudentQuery,
     ) -> Result[list[EnrollmentDTO], Failure]:
         enrollments = self._repository.list_by_student(query.student_id)
+        return Result.success([_enrollment_to_dto(e) for e in enrollments])
+
+
+class ListEnrollmentsByGroupHandler(
+    QueryHandler[ListEnrollmentsByGroupQuery, Result[list[EnrollmentDTO], Failure]]
+):
+    """ACT-10 (E-5): a group roster as one bounded query.
+
+    Reads only; the repository is tenant-scoped (ID-008A F4), so a group
+    id belonging to another tenant simply matches nothing. Returning a
+    count from this list is NOT an occupancy check - group capacity and
+    demand thresholds are NOT_DECIDED (G-2, G-7).
+    """
+
+    def __init__(self, repository: EnrollmentRepository) -> None:
+        self._repository = repository
+
+    def handle(
+        self, query: ListEnrollmentsByGroupQuery,
+    ) -> Result[list[EnrollmentDTO], Failure]:
+        enrollments = self._repository.list_by_group(query.group_id)
+        return Result.success([_enrollment_to_dto(e) for e in enrollments])
+
+
+class ListEnrollmentsPageHandler(
+    QueryHandler[ListEnrollmentsPageQuery, Result[list[EnrollmentDTO], Failure]]
+):
+    """CAP-02 - ``GET /enrollments`` as one bounded page.
+
+    Takes the segregated ``EnrollmentPageRepository`` port so the paged read
+    stays out of the ratified aggregate contract (CAP-01 precedent). The three
+    optional predicates are the ones the route already resolves and carry the
+    same meanings; this handler adds no filter of its own, and in particular
+    ``group_id`` is the CURRENT group (ACT-10/E-5) - closed membership stays
+    history. A page length is NOT an occupancy or capacity signal (G-2, G-7).
+
+    Tenant scope is the repository's, resolved from the authenticated
+    principal (ADR-027), so it is deliberately absent from the query.
+    """
+
+    def __init__(self, repository: EnrollmentPageRepository) -> None:
+        self._repository = repository
+
+    def handle(
+        self, query: ListEnrollmentsPageQuery,
+    ) -> Result[list[EnrollmentDTO], Failure]:
+        enrollments = self._repository.list_page(
+            status=query.status,
+            student_id=query.student_id,
+            group_id=query.group_id,
+            limit=query.limit,
+            offset=query.offset,
+        )
         return Result.success([_enrollment_to_dto(e) for e in enrollments])
 
 

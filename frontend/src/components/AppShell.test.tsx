@@ -55,7 +55,9 @@ describe('AppShell (permission-aware navigation)', () => {
   })
 
   it('gates the academic configuration nav items (Subjects/Programs) by permission', async () => {
-    seedBackend(['subjects.view', 'programs.view'])
+    // D1 UX V2 — Academic structures are not in primary nav; they live inside
+    // Academic Catalog. Only the catalog item is gated on programs.view.
+    seedBackend(['programs.view'])
     render(
       <MemoryRouter>
         <AuthProvider>
@@ -67,11 +69,14 @@ describe('AppShell (permission-aware navigation)', () => {
     )
     screen.getByTestId('do-login').click()
     await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
-    expect(screen.getByText('Subjects')).toBeTruthy()
-    expect(screen.getByText('Programs')).toBeTruthy()
+    expect(screen.getByText('Academic Catalog')).toBeTruthy()
+    expect(screen.queryByText('Subjects')).toBeNull()
+    expect(screen.queryByText('Programs')).toBeNull()
   })
 
   it('hides Subjects/Programs nav items without their view permissions', async () => {
+    // D1 UX V2 — Subjects/Programs are no longer primary nav items (hidden inside Academic Catalog),
+    // so they are never in the nav regardless of permission.
     seedBackend([])
     render(
       <MemoryRouter>
@@ -120,8 +125,12 @@ describe('AppShell (permission-aware navigation)', () => {
     expect(screen.getByText('Operations')).toBeTruthy()
     expect(screen.getByText('Students')).toBeTruthy()
     expect(screen.getByText('Groups')).toBeTruthy()
-    // Sections with zero visible items must not render at all.
-    expect(screen.queryByText('Academics')).toBeNull()
+    // D1 UX V2: Student Progress lives under Academics with students.view,
+    // so Academics is visible when students.view is held. Empty sections
+    // that remain hidden: Registration (needs students.create/admission/enrollments),
+    // Administration (needs super_admin).
+    expect(screen.getByText('Academics')).toBeTruthy()
+    expect(screen.queryByText('Registration')).toBeNull()
     expect(screen.queryByText('Administration')).toBeNull()
   })
 

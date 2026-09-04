@@ -45,6 +45,11 @@ class Group(AggregateRoot[GroupId]):
     level_id: str
     code: str
     name: str
+    # RATIFIED identifier system: authoritative Educational Segment
+    # (K/T/S/GA) used by the group-code contract; legacy_source_code
+    # preserves a historical/source-system code separately.
+    segment: str | None = None
+    legacy_source_code: str | None = None
     branch: str | None = None
     min_capacity: int = 1
     max_capacity: int = 30
@@ -72,6 +77,8 @@ class Group(AggregateRoot[GroupId]):
         level_id: str,
         code: str,
         name: str,
+        segment: str | None = None,
+        legacy_source_code: str | None = None,
         branch: str | None = None,
         min_capacity: int = 1,
         max_capacity: int = 30,
@@ -85,6 +92,8 @@ class Group(AggregateRoot[GroupId]):
             program_id=program_id,
             level_id=level_id,
             code=code,
+            segment=segment,
+            legacy_source_code=legacy_source_code,
             name=name,
             branch=branch,
             min_capacity=min_capacity,
@@ -102,6 +111,8 @@ class Group(AggregateRoot[GroupId]):
                 program_id=program_id,
                 level_id=level_id,
                 code=code,
+                segment=segment,
+                legacy_source_code=legacy_source_code,
                 name=name,
                 branch=branch,
                 min_capacity=min_capacity,

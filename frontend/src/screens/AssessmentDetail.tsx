@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, type Assessment, type AssessmentResultPayload, type Student } from '../api/client'
+import { api, type Assessment, type AssessmentResultPayload, type LevelRef, type Program, type Student } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionRequiredNote } from '../auth/permissionMessages'
 
 // Assessment detail — the operational center.
 // Certified lifecycle (assessment_status.py):
@@ -18,8 +19,12 @@ export default function AssessmentDetail() {
   const canUpdate = user?.permissions?.includes('assessment.update') ?? false
   const canGrade = user?.permissions?.includes('assessment.grade') ?? false
   const canPublish = user?.permissions?.includes('assessment.result') ?? false
+  const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
+  const canViewLevels = user?.permissions?.includes('levels.view') ?? false
   const [assessment, setAssessment] = useState<Assessment | null>(null)
   const [students, setStudents] = useState<Student[]>([])
+  const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
+  const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
   const [gradeStudent, setGradeStudent] = useState('')
   const [score, setScore] = useState('')
   const [grade, setGrade] = useState('')
@@ -46,6 +51,21 @@ export default function AssessmentDetail() {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assessmentId])
+
+  const codeName = (code?: string | null, name?: string | null) => [code, name].filter(Boolean).join(' · ')
+
+  useEffect(() => {
+    if (!canViewPrograms) return
+    void api.get<Program[]>('/api/v1/programs').then((r) => {
+      if (r.ok && Array.isArray(r.data)) setProgramMap(new Map(r.data.map((p) => [p.id, codeName(p.code, p.name)])))
+    })
+  }, [canViewPrograms])
+  useEffect(() => {
+    if (!canViewLevels) return
+    void api.get<LevelRef[]>('/api/v1/levels').then((r) => {
+      if (r.ok && Array.isArray(r.data)) setLevelMap(new Map(r.data.map((l) => [l.id, codeName(l.code, l.name)])))
+    })
+  }, [canViewLevels])
 
   useEffect(() => {
     if (!canGrade) return
@@ -104,8 +124,8 @@ export default function AssessmentDetail() {
       <div className="card">
         <div className="detail-grid">
           <DetailItem label="Status" value={<StatusBadge status={assessment.status} />} />
-          <DetailItem label="Program" value={assessment.program_id} />
-          <DetailItem label="Level" value={assessment.level_id} />
+          <DetailItem label="Program" value={programMap.get(assessment.program_id) ?? (canViewPrograms ? '—' : `— ${permissionRequiredNote('programs.view')}`)} />
+          <DetailItem label="Level" value={levelMap.get(assessment.level_id) ?? (canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`)} />
           <DetailItem label="Group" value={assessment.group_id ?? '—'} />
           <DetailItem label="Scheduled" value={assessment.scheduled_date ?? '—'} />
         </div>
@@ -144,15 +164,18 @@ export default function AssessmentDetail() {
               <tr><th>Student</th><th>Score</th><th>Grade</th><th>Pass/Fail</th><th>Comments</th></tr>
             </thead>
             <tbody>
-              {assessment.results.map((r) => (
+              {assessment.results.map((r) => {
+                const studentLabel = students.find((s) => s.id === r.student_id) ? `${students.find((s) => s.id === r.student_id)!.student_code} · ${students.find((s) => s.id === r.student_id)!.first_name} ${students.find((s) => s.id === r.student_id)!.last_name}` : `— ${permissionRequiredNote('students.view')}`
+                return (
                 <tr key={r.id}>
-                  <td>{r.student_id.slice(0, 8)}</td>
+                  <td>{studentLabel}</td>
                   <td>{r.overall_score ?? '—'}</td>
                   <td>{r.overall_grade ?? '—'}</td>
                   <td><StatusBadge status={r.pass_fail ?? undefined} /></td>
                   <td>{r.teacher_comments ?? '—'}</td>
                 </tr>
-              ))}
+              )
+              })}
             </tbody>
           </table>
         )}

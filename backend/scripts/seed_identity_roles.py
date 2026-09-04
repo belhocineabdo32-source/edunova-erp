@@ -17,11 +17,19 @@ roles' permission sets (RELEASE HARDENING PHASE 2):
   (see migration b7e5c2a94d31);
 - idempotent: re-running against canonical state changes nothing.
 
-Baseline:
-- super_admin — system role, full platform access (27 canonical codes;
+Baseline (canonical matrix 93/93/6 after OWNER DECISION D-3B added
+``teachers.compensation.view`` to the shared operational matrix):
+- super_admin — system role, full platform access (93 canonical codes;
   informational rows only — BR-AUTHZ-07 bypass)
-- School Admin — full business module access (55 canonical codes)
-- Teacher — student + attendance access (8 canonical codes)
+- School Admin — full business module access (93 canonical codes)
+- Teacher — student + attendance VIEW access (6 canonical codes; NO
+  compensation — D-3B)
+
+Also declared: ``AUTHORIZED_UNASSIGNED_CODES`` — permission codes a governance
+source has authorized but no baseline role holds. Currently
+``admission.decide`` (ADR-033 §19.7, seeded by ACT-21). It is intentionally in
+no role spec, so it adds no ``identity_role_permissions`` row and leaves every
+canonical count unchanged; who holds it is GD-5's decision.
 """
 
 from collections.abc import Sequence
@@ -54,6 +62,19 @@ OPERATIONAL_CANONICAL_CODES: list[str] = [
     "teachers.view",
     "teachers.create",
     "teachers.update",
+    # OWNER DECISION D-3B (salary protection): compensation is a SEPARATE
+    # capability from ``teachers.view``. Reading a teacher's ``salary`` (at
+    # the API response boundary AND in the UI) now requires this canonical
+    # code — ``teachers.view`` alone no longer exposes it. It lives in the
+    # shared operational matrix, so super_admin enumerates it and School
+    # Admin holds it during the transition (the owner ruled School Admin
+    # RETAINS compensation visibility until a safe Director provisioning
+    # path exists). Teacher's 6-code spec below intentionally OMITS it, and
+    # ``_reconcile_permissions`` prunes any hand-grant to Teacher, so the
+    # Teacher=NO / Receptionist=NO defaults are enforced, not merely stated.
+    # No role-name branch is introduced anywhere — this is an ordinary
+    # permission checked by the same ``require_permission`` machinery.
+    "teachers.compensation.view",
     # BCMP-015 (Teacher BC — ADR-041 RT-1: deactivation replaces
     # delete — ``teachers.delete`` REMOVED)
     "academic_years.view",
@@ -81,6 +102,13 @@ OPERATIONAL_CANONICAL_CODES: list[str] = [
     "scopes.create",
     "scopes.update",
     "scopes.delete",
+    # ADR-044 Phase 2 (Books Configuration — Q-B8 RESOLVED by the
+    # Implementation Authorization Act): exactly books.view (read) +
+    # books.manage (all configuration operations). NO finer-grained write
+    # codes, NO books.delete; roles other than Super Admin / School Admin
+    # receive none of these codes.
+    "books.view",
+    "books.manage",
     # ADR-045 T1 (TQ18 — template management family): minimum permissions
     # for generic Template Management; certificate/document/report families
     # are NOT created (separate authorization per phase).
@@ -142,6 +170,12 @@ OPERATIONAL_CANONICAL_CODES: list[str] = [
     "admission.create",
     "admission.cancel",
     "admission.enroll",
+    # ADR-033 §19.7 — the ONE new code Amendment A1 authorized. The OWNER
+    # DECISION of 2026-08-28 settled the holder question GD-5 had left open:
+    # School Admin holds it by default. It lives in this canonical list rather
+    # than in a role-specific block precisely so it stays an ordinary
+    # permission — see the note above ``AUTHORIZED_UNASSIGNED_CODES``.
+    "admission.decide",
     # BCMP-007 (Assessment BC — ADR-034)
     "assessment.view",
     "assessment.create",
@@ -164,6 +198,46 @@ OPERATIONAL_CANONICAL_CODES: list[str] = [
     "teaching.create",
     "teaching.update",
 ]
+
+
+# ADR-033 §19.7 — the ONE new permission code the Amendment A1 admission
+# pipeline is allowed to introduce: "ACT-17 through ACT-22 may create **no**
+# permission code beyond ``admission.decide``". ACT-21 declared it here.
+#
+# 2026-08-28 — OWNER DECISION. This list is now EMPTY, and that is the change.
+# ``admission.decide`` moved into ``OPERATIONAL_CANONICAL_CODES`` above, so
+# **School Admin holds it by default** and super_admin enumerates it. The
+# holder question GD-5 owned is answered; the code's existence was already
+# authorized by §19.7, which named no holder.
+#
+# The owner's decision carries three constraints, and each is satisfied by
+# *where* the code was placed rather than by any new mechanism:
+#
+#   * ``admission.decide`` stays a NORMAL RBAC permission. It is one string in
+#     the same list as ``admission.view``, checked by the same
+#     ``require_permission`` dependency and the same ``policies.py`` subset
+#     test. There is no role-name branch anywhere: grep the backend for
+#     ``"School Admin"`` and it appears in this seed's baseline spec and
+#     nowhere in business logic;
+#   * it is GRANTABLE and REVOCABLE for Receptionist or any other role through
+#     the role administration surface — ``POST /roles/{id}/permissions`` and
+#     ``DELETE /roles/{id}/permissions/{code}``, added 2026-08-28 for exactly
+#     this requirement. ``PermissionCode`` is pattern-validated with no
+#     whitelist, so no catalogue needs updating to grant it;
+#   * TEACHER DOES NOT RECEIVE IT. The ``Teacher`` spec below enumerates six
+#     codes and this is not one of them. Because ``_reconcile_permissions``
+#     prunes any code absent from a baseline role's canonical matrix, a
+#     ``admission.decide`` row granted to ``Teacher`` by hand is removed the
+#     next time this seed runs — the default is enforced, not merely stated.
+#     Roles absent from ``BASELINE_ROLES`` (a Receptionist an operator
+#     creates) are never touched by the seed, so an operator grant there
+#     survives every re-run.
+#
+# The constant and the reporting loop in ``main()`` are retained deliberately:
+# they are the mechanism by which a future §19.7-style code can be declared
+# before its holder is decided, and emptying the list is the honest way to
+# record that this particular question is now closed.
+AUTHORIZED_UNASSIGNED_CODES: list[str] = []
 
 
 BASELINE_ROLES: list[dict[str, Any]] = [
@@ -257,6 +331,18 @@ def main(db: Session | None = None) -> None:
             _reconcile_permissions(role, spec, _canonical_codes(spec))
             repo.update(role)
             print(f"✓ Role '{spec['name']}' ready")
+
+        # ADR-033 §19.7 (ACT-21): report any authorized-but-unassigned code so
+        # an operator running the seed can see that the vocabulary exists and
+        # that no baseline role was granted it here. Empty since the
+        # 2026-08-28 owner decision assigned ``admission.decide``; the loop is
+        # retained for the next code declared ahead of its holder.
+        for code in AUTHORIZED_UNASSIGNED_CODES:
+            print(
+                f"ℹ Authorized permission code '{code}' is declared but "
+                "assigned to NO baseline role — naming a holder is a "
+                "role-composition decision, not this seed's"
+            )
 
         db.commit()
         print("Done.")

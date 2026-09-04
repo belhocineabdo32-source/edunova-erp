@@ -1,0 +1,163 @@
+{
+  "act": "GO - RESOLVE MAS ACADEMIC CONTENT RESEARCH GAPS - RESEARCH-ONLY - NO INGESTION (V3)",
+  "date": "2026-08-20",
+  "scope": "READ-ONLY research only. Resolve remaining gaps: Grammar Friends detail, Imagine 3-vs-6 conflict, learning objectives, assessment OWNER_SUPPLIED vs PUBLISHER_VERIFIED separation.",
+  "status_vocabulary": ["OWNER_SUPPLIED", "PUBLISHER_VERIFIED", "PARTIALLY_VERIFIED", "UNVERIFIED", "CONFLICT", "SOURCE_UNAVAILABLE"],
+  "publishers": {
+    "family_and_friends": {"publisher": "Oxford University Press", "verified": true, "source": "B-agent"},
+    "beehive": {"publisher": "Oxford University Press", "verified": true, "source": "B-agent"},
+    "grammar_friends": {"publisher": "Oxford University Press", "verified": true, "source": "V3-agent"},
+    "les_loustics": {"publisher": "Hachette Français Langue Étrangère", "verified": true, "source": "B-agent (CORRECTION PRESERVED)"},
+    "edito": {"publisher": "Didier (Didier FLE / Didier, RFI)", "verified": true, "source": "B-agent (CORRECTION PRESERVED)"},
+    "imagine": {"publisher": "Didier (Didier FLE / Didier, RFI)", "verified": true, "source": "B-agent (CORRECTION PRESERVED)"}
+  },
+  "series_count": 6,
+  "series_all_publishers_confirmed": true,
+  "grammar_friends": {
+    "publisher": "Oxford University Press",
+    "levels": 6,
+    "resource_type": "GRAMMAR_BOOK",
+    "verified": {
+      "titles": [
+        {"level": 1, "title": "Grammar Friends 1", "year": 2018, "isbn": "9780194780001", "pages": 80, "author": "Tim Ward"},
+        {"level": 2, "title": "Grammar Friends 2", "year": 2018, "pages": 88},
+        {"level": 3, "title": "Grammar Friends 3", "year": 2018},
+        {"level": 4, "title": "Grammar Friends 4", "year": 2018},
+        {"level": 5, "title": "Grammar Friends 5", "year": 2018},
+        {"level": 6, "title": "Grammar Friends 6", "year": 2018, "isbn": "9780194780056", "pages": 96, "author": "Eileen Flannigan"}
+      ],
+      "teachers_books": "Teacher's Books 1-6 (PDFs) confirmed",
+      "resource_formats": ["Student Book", "Teacher's Book", "Class Audio CD", "Online Practice", "Flashcards", "Assessment"]
+    },
+    "unverified_structure": {
+      "unit_count_per_level": "~15 (OWNER_SUPPLIED)",
+      "review_count_per_level": "~5 (OWNER_SUPPLIED)",
+      "pages_per_unit": "~4 (OWNER_SUPPLIED)",
+      "grammar_topics": "SOURCE_DATA_REQUIRED (OUP Oxford-ID login wall)",
+      "confidence": "OWNER_SUPPLIED"
+    }
+  },
+  "imagine_conflict": {
+    "description": "Sources disagree: Imagine has 3 units/level vs 6 units/level.",
+    "resolution": "EDITION DIFFERENCE, not error.",
+    "complete_edition": "Livre de l'élève + didierfle.app = 6 unités/level (all 4 levels)",
+    "abridged_edition": "livre + cahier / Pack numérique enseignant / certain Guides = 3 unités/level",
+    "constant": "3 leçons par unité (both editions)",
+    "canonical_for_kb": "6-unit complete edition",
+    "resolution_status": "RESOLVED",
+    "verified_elements": [
+      "Culture pages per unit",
+      "compétences-clés framing",
+      "DELF training within level",
+      "per-unit test",
+      "year-end bilan",
+      "mock DELF (épreuve blanche)",
+      "3 objectifs communicatifs par unité"
+    ],
+    "unverified": ["exact 'Fais le point' / 'Fais le bilan' wording"]
+  },
+  "learning_objectives": {
+    "status": "PARTIAL",
+    "verified_series": {
+      "edito": {
+        "level": "A1 (2022)",
+        "elements": ["10 unités", "grammaire guidée", "atelier de médiation par unité", "préparation progressive DELF/DALF", "deux bilans « l'essentiel » (milieu + fin d'unité)"],
+        "confidence": "PARTIALLY_VERIFIED",
+        "source": "V3-fetch (didierfle.com)"
+      },
+      "imagine": {
+        "elements": ["3 objectifs communicatifs par unité", "compétences-clés", "Culture", "DELF training"],
+        "confidence": "PARTIALLY_VERIFIED",
+        "source": "V3-agent (didierfle.com)"
+      }
+    },
+    "owner_supplied_only": ["family_and_friends", "beehive", "grammar_friends"],
+    "source_data_required": ["les_loustics (no explicit objectives published)"],
+    "db_rows_academic_learning_objective": 0
+  },
+  "assessments": {
+    "status": "PARTIAL",
+    "publisher_verified": {
+      "edito": ["DELF/DALF prep (progressive)", "per-unit bilan « l'essentiel » (mid+end)", "médiation atelier"],
+      "imagine": ["per-unit test", "year-end bilan", "mock DELF épreuve blanche", "DELF training", "Culture pages"]
+    },
+    "owner_supplied": {
+      "family_and_friends": "Tests/Class Audio claimed in OUP listing; structure behind login",
+      "beehive": "Tests claimed; structure behind login",
+      "grammar_friends": "Assessment (tests) in OUP listing; structure behind login",
+      "les_loustics": "projets / actionnelle approach; explicit bilan/scoring NOT published"
+    },
+    "db_rows": {"assessment_section": 20, "assessment_plan": 31, "assessment_mapping": 124}
+  },
+  "conflicts": [
+    {"id": "C1", "title": "Publisher attribution", "status": "RESOLVED (Act B, preserved)", "detail": "Édito & Imagine = Didier; Loustics = Hachette"},
+    {"id": "C2", "title": "Imagine 3-vs-6 units", "status": "RESOLVED (this act)", "detail": "edition difference; 6-unit complete = canonical"},
+    {"id": "C3", "title": "OUP content unavailable", "status": "OPEN", "detail": "F&F/Beehive/GF structure behind Oxford-ID login -> OWNER_SUPPLIED"}
+  ],
+  "unverified_gaps": [
+    "F&F / Beehive exact unit & lesson lists per level",
+    "Grammar Friends exact unit/review counts & per-level grammar topics",
+    "Les Loustics explicit objectives / competencies / bilan scoring",
+    "Per-book skill->lesson mapping for all 6 series",
+    "OUP assessment blueprints (F&F, Beehive, GF)",
+    "Exact 'Fais le point / Fais le bilan' wording for Imagine"
+  ],
+  "copyright": "No copyrighted text ingested. Only bibliographic metadata, owner-supplied blueprints (tagged OWNER_SUPPLIED), and provenance pointers. SOURCE_DATA_REQUIRED rows must not be populated with inferred copyrighted material.",
+  "safety": {
+    "git_branch": "feat/frontend-ux-01",
+    "git_head": "b506d9d",
+    "git_dirty_preexisting": 192,
+    "new_changes_this_act": "only 3 V3 research files",
+    "alembic_head": "s2a1b2c3d4e5_mas_academic_content_kb.py",
+    "db_counts_pre_equals_post": {
+      "academic_mas_level": 12,
+      "academic_book_level": 88,
+      "academic_unit": 150,
+      "academic_lesson": 900,
+      "academic_learning_objective": 0,
+      "academic_assessment_section": 20,
+      "academic_assessment_plan": 31,
+      "academic_assessment_mapping": 124,
+      "book_source_books": 58
+    },
+    "sql_executed": false,
+    "seed_modified": false,
+    "source_modified": false,
+    "migration_modified": false
+  },
+  "recommended_ingestion_plan": [
+    "Grammar Friends: ingest as GRAMMAR_BOOK; units/lessons/objectives = OWNER_SUPPLIED flagged source_data_required until OUP content obtained",
+    "Imagine: use 6-unit complete edition as canonical per MAS Level; 3-unit abridged as alternate",
+    "Édito/Imagine objectives & assessments: safe to ingest as PUBLISHER_VERIFIED (Didier)",
+    "F&F/Beehive/Loustics: ingest OWNER_SUPPLIED blueprints only; populate after source acquisition",
+    "Learning objectives: seed only Édito A1 + Imagine now; others await owner input"
+  ],
+  "ingestion_performed": false,
+  "files_created_this_act": [
+    "governance/MAS_ACADEMIC_CONTENT_RESEARCH_PACK_V3.md",
+    "verification/MAS_ACADEMIC_CONTENT_RESEARCH_V3_REPORT.md",
+    "research/mas_academic_content_research_v3.json"
+  ],
+  "v2_artifacts_modified": false,
+  "final_status": {
+    "RESEARCH": "COMPLETE",
+    "SERIES": "6/6",
+    "GRAMMAR_FRIENDS": "RESEARCHED",
+    "LEARNING_OBJECTIVES": "PARTIAL",
+    "ASSESSMENTS": "PARTIAL",
+    "IMAGINE_CONFLICT": "RESOLVED",
+    "DATABASE": "UNCHANGED BY THIS ACT",
+    "SOURCE_CODE": "UNCHANGED BY THIS ACT",
+    "SEED": "UNCHANGED BY THIS ACT",
+    "MIGRATION": "UNCHANGED BY THIS ACT",
+    "API": "UNCHANGED",
+    "FRONTEND": "UNCHANGED",
+    "RBAC": "UNCHANGED",
+    "TEACHER_ASSIGNMENT": "UNCHANGED",
+    "FNF": "UNCHANGED",
+    "MAS_IMPORT": "NOT PERFORMED",
+    "DRY_RUN_2": "NOT PERFORMED",
+    "COMMIT": "NONE",
+    "STOP": true
+  }
+}

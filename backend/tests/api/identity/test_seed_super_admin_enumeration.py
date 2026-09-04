@@ -114,10 +114,12 @@ class TestCanonicalEnumeration:
     def test_super_admin_equals_full_operational_matrix(self) -> None:
         # SUPER_ADMIN — FULL EXISTING PERMISSION ENUMERATION (governed act):
         # super_admin canonical set == School Admin canonical set == the
-        # complete existing operational matrix (89 codes).
+        # complete existing operational matrix (93 codes: 89 + ADR-044
+        # Phase 2 books.view + books.manage + ADR-033 §19.7 admission.decide
+        # + OWNER DECISION D-3B teachers.compensation.view, 2026-08-29).
         su = _spec_codes("super_admin")
         sa = _spec_codes("School Admin")
-        assert len(su) == 89
+        assert len(su) == 93
         assert su == sa
         assert sorted(su) == sorted(set(su)), "no duplicates in canonical list"
 
@@ -184,7 +186,7 @@ class TestFullEnumerationAct:
 
     def test_no_duplicates(self) -> None:
         # Test 3 — no duplicates in the canonical list (or the shared matrix).
-        assert len(_spec_codes("super_admin")) == 89
+        assert len(_spec_codes("super_admin")) == 93
 
     def test_expected_set_equality(self) -> None:
         # Test 4 — repository evidence: School Admin IS the complete
@@ -209,10 +211,10 @@ class TestFullEnumerationAct:
 
     def test_no_new_permission_definitions(self) -> None:
         # Test 7 — the distinct PermissionCode count across the canonical
-        # matrix grew to the 69-code operational matrix (+5 ADR-045 T1 template codes); no new
-        # codes introduced by any role spec).
+        # matrix equals the operational matrix; no role spec introduces a code
+        # absent from School Admin (which IS the full operational matrix).
         union = set()
         for spec in seed_mod.BASELINE_ROLES:
             union.update(_spec_codes(spec["name"]))
         assert union == _spec_codes("School Admin")
-        assert len(union) == 89
+        assert len(union) == 93

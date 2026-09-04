@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Student } from '../api/client'
 import { searchStudents, studentDisplayName } from '../api/studentSearch'
-import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
+import PageHeader from '../components/PageHeader'
+import DataTable, { type Column } from '../components/DataTable'
+import { FilterBar, FilterField } from '../components/FilterBar'
+import Pagination from '../components/Pagination'
+import { ErrorState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 
+// FRONTEND V2 §8, §24 PHASE 4 — the student directory.
+//
+// The redesign is the reference directory/table: header + one filter bar + one
+// table + one pager. What it does NOT gain is a program/level/group filter
+// column: `GET /students` accepts `limit`/`offset` only, so those would either
+// be decoration or a client-side filter over a paginated slice (§21). The
+// search stays the honest bounded client-side scan it already was, and says so.
 const PAGE_SIZE = 20
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -82,8 +93,7 @@ export default function StudentsList() {
     }
   }, [search])
 
-  const submitSearch = (e: React.FormEvent) => {
-    e.preventDefault()
+  const submitSearch = () => {
     if (search.trim() === '') {
       // Returning to browse mode: reset to the first page.
       setPage(0)
@@ -93,137 +103,131 @@ export default function StudentsList() {
   }
 
   const searchActive = search.trim() !== ''
-  const showSearchTable = searchActive && !searchBusy && searchResults !== null
+
+  // One column set for both modes: the browse table and the search table showed
+  // the same five columns before the redesign, and diverging them would make the
+  // search results look like a different entity.
+  const columns: Column<Student>[] = useMemo(
+    () => [
+      { key: 'code', header: 'Code', cell: (s) => s.student_code },
+      {
+        key: 'name',
+        header: 'Name',
+        cell: (s) => <Link to={`/students/${s.id}`}>{studentDisplayName(s)}</Link>,
+      },
+      { key: 'email', header: 'Email', cell: (s) => s.email ?? '—', secondary: true },
+      { key: 'status', header: 'Status', cell: (s) => <StatusBadge status={s.status} /> },
+      {
+        key: 'actions',
+        header: '',
+        align: 'end',
+        className: 'row-actions',
+        cell: (s) => (
+          <>
+            <Link to={`/students/${s.id}`}>View</Link>
+            {canUpdate ? (
+              <>
+                {' · '}
+                <Link to={`/students/${s.id}/edit`}>Edit</Link>
+              </>
+            ) : null}
+          </>
+        ),
+      },
+    ],
+    [canUpdate],
+  )
+
+  const header = (
+    <PageHeader
+      title="Students"
+      subtitle="Every student registered in this school"
+      actions={canCreate ? <Link className="btn btn-primary" to="/students/new">+ Add Student</Link> : null}
+    />
+  )
 
   return (
     <div>
-      <div className="card-header">
-        <h1>Students</h1>
-      </div>
-      <form className="toolbar" onSubmit={submitSearch}>
-        <input
-          className="input"
-          placeholder="Search by name, code, email, phone or guardian"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search students"
-        />
-        <button className="btn btn-secondary" type="submit">Search</button>
-        {canCreate ? (
-          <Link className="btn btn-primary" to="/students/new">+ Add Student</Link>
-        ) : null}
-      </form>
-      {searchActive ? (
-        <p className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>
-          Search matches are found across the existing student list API (client-side,
-          up to 500 students scanned).{' '}
-          {searchMeta?.truncated ? (
-            <span>Only the first {searchMeta.scanned} students were scanned — refine the search to reach the rest.</span>
-          ) : null}
-        </p>
-      ) : null}
+      {header}
+
+      <FilterBar
+        label="Student directory search"
+        onSubmit={submitSearch}
+        actions={<button className="btn btn-secondary" type="submit">Search</button>}
+      >
+        <FilterField
+          label="Search students"
+          wide
+          hint="Name, code, email, phone or guardian"
+        >
+          {(id) => (
+            <input
+              id={id}
+              className="input"
+              placeholder="Search by name, code, email, phone or guardian"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          )}
+        </FilterField>
+      </FilterBar>
+
       {error ? <ErrorState message={error} /> : null}
-      {searchActive && searchBusy && searchResults === null ? (
-        <LoadingState label="Searching students…" />
-      ) : null}
-      {searchActive && !searchBusy && searchResults !== null && searchResults.length === 0 ? (
-        <EmptyState
-          title={`No students match “${search.trim()}”`}
-          hint="Try a different name, code, email, phone or guardian name."
-        />
-      ) : null}
-      {showSearchTable && searchResults.length > 0 ? (
+
+      {searchActive ? (
         <>
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {searchResults.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.student_code}</td>
-                    <td>{studentDisplayName(s)}</td>
-                    <td>{s.email ?? '—'}</td>
-                    <td><StatusBadge status={s.status} /></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <Link to={`/students/${s.id}`}>View</Link>
-                      {canUpdate ? (
-                        <>
-                          {' · '}
-                          <Link to={`/students/${s.id}/edit`}>Edit</Link>
-                        </>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>
-            {searchResults.length} of {searchMeta?.scanned ?? 0} scanned students match
-            {searchMeta?.truncated ? ' (scan may continue beyond 500 — refine to be sure)' : ''}.
+          {/* §5/§21: say where the matches come from — this is a bounded local
+              scan of the list endpoint, not a server search. */}
+          <p className="text-muted text-sm">
+            Search matches are found across the existing student list API (client-side,
+            up to 500 students scanned).{' '}
+            {searchMeta?.truncated ? (
+              <span>Only the first {searchMeta.scanned} students were scanned — refine the search to reach the rest.</span>
+            ) : null}
           </p>
+          <div className="card card-flush">
+            <DataTable
+              rows={searchBusy ? null : searchResults}
+              rowKey={(s) => s.id}
+              columns={columns}
+              caption={`Students matching ${search.trim()}`}
+              loadingLabel="Searching students…"
+              emptyTitle={`No students match “${search.trim()}”`}
+              emptyHint="Try a different name, code, email, phone or guardian name."
+            />
+          </div>
+          {searchResults && searchResults.length > 0 ? (
+            <p className="text-muted text-sm">
+              {searchResults.length} of {searchMeta?.scanned ?? 0} scanned students match
+              {searchMeta?.truncated ? ' (scan may continue beyond 500 — refine to be sure)' : ''}.
+            </p>
+          ) : null}
         </>
-      ) : null}
-      {!searchActive ? (
+      ) : (
         <>
-          {!students && !error ? <LoadingState label="Loading students…" /> : null}
-          {students && students.length === 0 ? (
-            <EmptyState
-              title="No students found"
-              hint={canCreate ? 'Add a student to get started.' : 'No students are available.'}
+          <div className="card card-flush">
+            <DataTable
+              rows={students}
+              rowKey={(s) => s.id}
+              columns={columns}
+              caption="Students"
+              loadingLabel="Loading students…"
+              emptyTitle="No students found"
+              emptyHint={canCreate ? 'Add a student to get started.' : 'No students are available.'}
+            />
+          </div>
+          {total !== null ? (
+            <Pagination
+              page={page}
+              pageSize={PAGE_SIZE}
+              hasNext={students !== null && students.length >= PAGE_SIZE}
+              busy={students === null}
+              onChange={setPage}
+              label="Students pagination"
             />
           ) : null}
-          {students && students.length > 0 ? (
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Code</th>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Status</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {students.map((s) => (
-                    <tr key={s.id}>
-                      <td>{s.student_code}</td>
-                      <td>{studentDisplayName(s)}</td>
-                      <td>{s.email ?? '—'}</td>
-                      <td><StatusBadge status={s.status} /></td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <Link to={`/students/${s.id}`}>View</Link>
-                        {canUpdate ? (
-                          <>
-                            {' · '}
-                            <Link to={`/students/${s.id}/edit`}>Edit</Link>
-                          </>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-          {total !== null && total > PAGE_SIZE ? (
-            <div className="pagination">
-              <button className="btn btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Prev</button>
-              <span className="page-info">Page {page + 1}</span>
-              <button className="btn btn-secondary" disabled={students === null || students.length < PAGE_SIZE} onClick={() => setPage(page + 1)}>Next ›</button>
-            </div>
-          ) : null}
         </>
-      ) : null}
+      )}
     </div>
   )
 }

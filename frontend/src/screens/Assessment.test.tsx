@@ -120,7 +120,7 @@ describe('AssessmentsList', () => {
       </MemoryRouter>,
     )
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText('SCHEDULED')).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('Scheduled').length).toBeGreaterThan(0))
     expect(screen.getByRole('link', { name: 'View' })).toBeTruthy()
   })
 })
@@ -136,7 +136,7 @@ describe('AssessmentForm (create)', () => {
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Create assessment' }))
-    await waitFor(() => expect(screen.getByText('SCHEDULED')).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('Scheduled').length).toBeGreaterThan(0))
     const post = calls.filter((c) => c.url === '/assessments' && c.init?.method === 'POST')
     expect(post.length).toBe(1)
     const body = JSON.parse(String(post[0].init!.body))
@@ -207,7 +207,44 @@ describe('AssessmentDetail lifecycle', () => {
 
   it('hides lifecycle actions without permissions', async () => {
     renderAt(`/assessments/${ASSESSMENT}`, <AssessmentDetail />, ['assessment.view'])
-    await waitFor(() => expect(screen.getByText('SCHEDULED')).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText('Scheduled').length).toBeGreaterThan(0))
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+  })
+})
+
+describe('AssessmentDetail labels (ACT-02 / P-06 — no raw UUID as a primary label)', () => {
+  beforeEach(() => { vi.restoreAllMocks() })
+
+  it('grader without students.view sees honest placeholders, never a UUID fragment (AS-6)', async () => {
+    const foreignStudent = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    const withResults = assessmentRow({ results: [{ id: 'res-1', assessment_id: ASSESSMENT, student_id: foreignStudent, overall_score: '85.50', pass_fail: 'PASS' }] })
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo) => {
+      const u = String(url)
+      if (u.endsWith('/auth/login')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok', refresh_token: 'rt' }) } as Response
+      if (u.endsWith('/users/me')) return { ok: true, status: 200, json: async () => ({ user_id: 'u1', roles: ['SA'], permissions: ['assessment.view', 'assessment.grade'], tenant_id: 't1' }) } as Response
+      if (u.endsWith(`/assessments/${ASSESSMENT}`)) return { ok: true, status: 200, json: async () => withResults } as Response
+      // The grader lacks students.view — the roster call is refused.
+      if (u.endsWith('/students')) return { ok: false, status: 403, json: async () => ({ detail: 'forbidden' }) } as Response
+      return { ok: true, status: 200, json: async () => ([]) } as Response
+    }) as unknown as typeof fetch)
+    render(
+      <MemoryRouter initialEntries={[`/assessments/${ASSESSMENT}`]}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/assessments/:assessmentId" element={<AssessmentDetail />} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    // REPAIR-03: every placeholder names what is hidden and why, in words. The
+    // UUID is still withheld, and so now is the permission code.
+    await waitFor(() => expect(screen.getByText('— name hidden without permission to view students')).toBeTruthy())
+    expect(screen.getByText('— name hidden without permission to view programs')).toBeTruthy()
+    expect(screen.getByText('— name hidden without permission to view levels')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/students\.view|programs\.view|levels\.view/)
+    expect(screen.queryByText(/aaaaaaaa/)).toBeNull()
   })
 })

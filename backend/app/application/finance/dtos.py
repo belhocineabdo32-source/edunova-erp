@@ -79,6 +79,39 @@ class RefundDTO:
 
 
 @dataclass(frozen=True)
+class StudentAccountDTO:
+    """ACT-11 read model - the per-contract money roll-up the Student
+    Accounts screen used to assemble on the client.
+
+    The grain is the CONTRACT, because the financial obligation belongs
+    to the enrollment (F-2). There is deliberately no grain above it: no
+    per-student, per-guardian or per-family total exists, and none may be
+    added (GOV-02, GOV-10, OD-8).
+
+    Carries three figures and nothing derived from a date. ``due_date``
+    is not read at all - an overdue or aging column would implement one
+    side of GD-1, which GOV-04 leaves open. No status is carried either:
+    UNPAID/PARTIALLY_PAID/PAID stays a client presentation concern, not a
+    field this frozen context now owns.
+    """
+
+    contract_id: str
+    tenant_id: str
+    enrollment_id: str
+    currency: str
+    contract_status: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_amount: Decimal
+    # The invoice the payment action is recorded against - the contract's
+    # most recent, matching what the client previously read as
+    # ``contract.invoices[0]``. ``None`` when the contract has no invoice.
+    invoice_id: str | None = None
+    invoice_balance: Decimal | None = None
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class CreateRefundResult:
     """CreateRefund outcome — carries the ``replayed`` flag so the API
     can answer 200 (idempotency-key replay, ADR-040 §13) vs 201."""

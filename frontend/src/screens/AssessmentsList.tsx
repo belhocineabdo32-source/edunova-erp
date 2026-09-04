@@ -1,21 +1,34 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { api, type Assessment } from '../api/client'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, type Assessment, type Group, type LevelRef, type Program } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 
-// Assessments list — certified surface (GET /assessments, assessment.view).
+// P0 GATE 3 — human-readable program/level columns via bounded name maps (no UUID primary).
+const codeName = (code?: string | null, name?: string | null) => [code, name].filter(Boolean).join(' · ')
 
 export default function AssessmentsList() {
   const { user } = useAuth()
+  const [params] = useSearchParams()
+  // ACT-30 — the Group workspace hands off here with ?group_id=. The filter is
+  // applied by the server (GET /assessments?group_id=), not by scanning every
+  // assessment in the browser.
+  const groupId = params.get('group_id') ?? ''
   const canCreate = user?.permissions?.includes('assessment.create') ?? false
+  const canViewGroups = user?.permissions?.includes('groups.view') ?? false
+  const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
+  const canViewLevels = user?.permissions?.includes('levels.view') ?? false
   const [items, setItems] = useState<Assessment[] | null>(null)
+  const [groupLabel, setGroupLabel] = useState<string | null>(null)
+  const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
+  const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const load = async () => {
       setError(null)
-      const r = await api.listAssessments()
+      setItems(null)
+      const r = await api.listAssessments(groupId ? { group_id: groupId } : undefined)
       if (!r.ok) {
         setError(r.error?.message ?? 'Failed to load assessments')
         return
@@ -23,7 +36,32 @@ export default function AssessmentsList() {
       setItems(r.data ?? [])
     }
     void load()
-  }, [])
+  }, [groupId])
+
+  // The banner names the group in words; without `groups.view` there is no
+  // name to resolve, and the raw id is never printed as a label.
+  useEffect(() => {
+    if (!groupId || !canViewGroups) {
+      setGroupLabel(null)
+      return
+    }
+    void api.get<Group>(`/api/v1/groups/${groupId}`).then((r) => {
+      if (r.ok && r.data) setGroupLabel(codeName(r.data.code, r.data.name))
+    })
+  }, [groupId, canViewGroups])
+
+  useEffect(() => {
+    if (!canViewPrograms) return
+    void api.get<Program[]>('/api/v1/programs').then((r) => {
+      if (r.ok) setProgramMap(new Map((r.data ?? []).map((p) => [p.id, codeName(p.code, p.name)])))
+    })
+  }, [canViewPrograms])
+  useEffect(() => {
+    if (!canViewLevels) return
+    void api.get<LevelRef[]>('/api/v1/levels').then((r) => {
+      if (r.ok) setLevelMap(new Map((r.data ?? []).map((l) => [l.id, codeName(l.code, l.name)])))
+    })
+  }, [canViewLevels])
 
   return (
     <div>
@@ -35,9 +73,18 @@ export default function AssessmentsList() {
         ) : null}
       </div>
       {error ? <ErrorState message={error} /> : null}
+      {groupId ? (
+        <div className="toolbar" style={{ justifyContent: 'space-between' }}>
+          <span>Showing assessments for {groupLabel ?? 'the selected group'}.</span>
+          <Link to="/assessments">Show all assessments</Link>
+        </div>
+      ) : null}
       {!items && !error ? <LoadingState label="Loading assessments…" /> : null}
       {items && items.length === 0 ? (
-        <EmptyState title="No assessments" hint={canCreate ? 'Create an assessment to begin.' : undefined} />
+        <EmptyState
+          title={groupId ? 'No assessments for this group' : 'No assessments'}
+          hint={canCreate ? 'Create an assessment to begin.' : undefined}
+        />
       ) : null}
       {items && items.length > 0 ? (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -46,16 +93,22 @@ export default function AssessmentsList() {
               <tr><th>Program</th><th>Level</th><th>Status</th><th>Scheduled</th><th>Results</th><th></th></tr>
             </thead>
             <tbody>
-              {items.map((a) => (
+              {items.map((a) => {
+                // ACT-30 — an unresolved reference reads as an em dash. The
+                // previous truncated-UUID fallback was still a UUID on screen.
+                const programLabel = programMap.get(a.program_id) ?? '—'
+                const levelLabel = levelMap.get(a.level_id) ?? '—'
+                return (
                 <tr key={a.id}>
-                  <td>{a.program_id.slice(0, 8)}</td>
-                  <td>{a.level_id.slice(0, 8)}</td>
+                  <td>{programLabel}</td>
+                  <td>{levelLabel}</td>
                   <td><StatusBadge status={a.status} /></td>
                   <td>{a.scheduled_date ?? '—'}</td>
                   <td>{a.results.length}</td>
                   <td><Link to={`/assessments/${a.id}`}>View</Link></td>
                 </tr>
-              ))}
+              )
+              })}
             </tbody>
           </table>
         </div>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Scope, type ScopePayload } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-044 Phase 1 (Q3) — Scope/Unit create/edit form. Create anchors the
 // scope to the Level from the route (Level → 0..N Scope); level_id is never
@@ -47,7 +48,7 @@ export default function ScopeForm() {
   }, [isEdit, scopeId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} scopes.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

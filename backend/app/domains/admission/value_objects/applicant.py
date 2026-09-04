@@ -8,6 +8,7 @@ _FIRST_NAME_MAX = 100  # production `students.first_name` VARCHAR(100)
 _LAST_NAME_MAX = 100  # production `students.last_name` VARCHAR(100)
 _EMAIL_MAX = 255  # production `students.email` VARCHAR(255)
 _PHONE_MAX = 50  # production `students.phone` VARCHAR(50)
+_NAME_AR_MAX = 100  # mirrors students.first_name_ar/last_name_ar VARCHAR(100)
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,10 @@ class Applicant:
     last_name: str
     email: str | None = None
     phone: str | None = None
+    # ACT-04 (P-07): capture-only Unicode identity, never derived or
+    # transliterated from the Latin names (Student BC precedent).
+    first_name_ar: str | None = None
+    last_name_ar: str | None = None
 
     def __post_init__(self) -> None:
         if not self.first_name or not self.first_name.strip():
@@ -44,4 +49,18 @@ class Applicant:
         if self.phone is not None and len(self.phone) > _PHONE_MAX:
             raise InvalidAdmissionConfigurationError(
                 f"phone must be at most {_PHONE_MAX} characters"
+            )
+        if (
+            self.first_name_ar is not None
+            and len(self.first_name_ar) > _NAME_AR_MAX
+        ):
+            raise InvalidAdmissionConfigurationError(
+                f"first_name_ar must be at most {_NAME_AR_MAX} characters"
+            )
+        if (
+            self.last_name_ar is not None
+            and len(self.last_name_ar) > _NAME_AR_MAX
+        ):
+            raise InvalidAdmissionConfigurationError(
+                f"last_name_ar must be at most {_NAME_AR_MAX} characters"
             )

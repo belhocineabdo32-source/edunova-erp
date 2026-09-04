@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type FinanceInvoice, type FinancePaymentPayload, type FinanceRefund, type FinanceRefundPayload, type ReceiptItem } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { fmtDA, invoiceStatusLabel, METHOD_LABEL } from '../api/financeFormat'
 
 // Invoice detail — payments + refunds operational center.
 // PaymentCreate (extra=forbid): amount gt 0 (≤ balance; backend
@@ -129,10 +130,10 @@ export default function InvoiceDetail() {
       {notice ? <div className="alert alert-success">{notice}</div> : null}
       <div className="card">
         <div className="detail-grid">
-          <DetailItem label="Status" value={<StatusBadge status={invoice.status} />} />
+          <DetailItem label="Status" value={<StatusBadge status={invoice.status} label={invoiceStatusLabel(invoice.status)} />} />
           <DetailItem label="Due date" value={invoice.due_date} />
-          <DetailItem label="Amount" value={String(invoice.amount)} />
-          <DetailItem label="Balance" value={String(invoice.balance)} />
+          <DetailItem label="Amount" value={fmtDA(invoice.amount)} />
+          <DetailItem label="Balance" value={fmtDA(invoice.balance)} />
           <DetailItem label="Contract" value={<Link to={`/finance/contracts/${invoice.contract_id}`}>View contract</Link>} />
         </div>
       </div>
@@ -148,8 +149,8 @@ export default function InvoiceDetail() {
             <tbody>
               {invoice.payments.map((p) => (
                 <tr key={p.id}>
-                  <td>{p.amount}</td>
-                  <td>{p.method}</td>
+                  <td>{fmtDA(p.amount)}</td>
+                  <td>{METHOD_LABEL[p.method] ?? p.method}</td>
                   <td>{p.reference ?? '—'}</td>
                   <td>{p.paid_at ? new Date(p.paid_at).toLocaleString() : '—'}</td>
                   <td>{canReceipt ? (
@@ -174,7 +175,7 @@ export default function InvoiceDetail() {
                 <label className="label" htmlFor="pay_method">Method</label>
                 <select id="pay_method" className="select" style={{ width: '100%' }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
                   {PAYMENT_METHODS.map((m) => (
-                    <option key={m} value={m}>{m}</option>
+                    <option key={m} value={m}>{METHOD_LABEL[m] ?? m}</option>
                   ))}
                 </select>
               </div>
@@ -199,7 +200,7 @@ export default function InvoiceDetail() {
             <tbody>
               {refunds.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.amount}</td>
+                  <td>{fmtDA(r.amount)}</td>
                   <td>{r.reason}</td>
                   <td><StatusBadge status={r.status} /></td>
                   <td>{r.created_at ? new Date(r.created_at).toLocaleString() : '—'}</td>

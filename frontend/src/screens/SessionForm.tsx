@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type LearningSession, type ReferenceItem, type SessionPayload } from '../api/client'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Operational exposure — Learning session creation form.
 // Mirrors the certified LearningSessionCreate contract (extra=forbid):
@@ -37,7 +38,7 @@ export default function SessionForm() {
   }, [canLoadGroups])
 
   if (!canCreate) {
-    return <EmptyState title="No access" hint="You need attendance.create to create learning sessions." />
+    return <EmptyState title="No access" hint={permissionDenied('attendance.create', { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -68,17 +69,18 @@ export default function SessionForm() {
       setError(r.error?.message ?? 'Failed to create session')
       return
     }
-    navigate('/attendance', { replace: true })
+    navigate('/attendance/workspace', { replace: true })
   }
 
   return (
     <div>
-      <Link to="/attendance">← Attendance</Link>
+      <Link to="/attendance/workspace">← Attendance</Link>
       <h1 style={{ marginTop: 8 }}>New learning session</h1>
       {error ? <ErrorState message={error} /> : null}
       {!canLoadGroups ? (
         <div className="alert alert-info" role="note">
-          You need groups.view to load the session group list required by the backend contract.
+          {permissionDenied('groups.view')} A session is held by a group, so the
+          list cannot be offered without it.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>
@@ -121,7 +123,7 @@ export default function SessionForm() {
           <button className="btn btn-primary" type="submit" disabled={busy || !canLoadGroups}>
             {busy ? 'Saving…' : 'Create session'}
           </button>
-          <Link className="btn btn-secondary" to="/attendance">Cancel</Link>
+          <Link className="btn btn-secondary" to="/attendance/workspace">Cancel</Link>
         </div>
       </form>
     </div>

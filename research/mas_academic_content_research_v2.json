@@ -1,0 +1,143 @@
+{
+  "act": "GO - UPDATE RESEARCH PACK - MAS ACADEMIC CONTENT INCLUDING GRAMMAR FRIENDS",
+  "mode": "RESEARCH-ONLY",
+  "date": "2026-08-20",
+  "status_vocabulary": [
+    "OWNER_SUPPLIED",
+    "PUBLISHER_VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "UNVERIFIED",
+    "CONFLICT",
+    "SOURCE_UNAVAILABLE"
+  ],
+  "series": [
+    {
+      "name": "Family and Friends",
+      "publisher": "Oxford University Press",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "levels": "Starter + 1-6",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "detail_status": "SOURCE_UNAVAILABLE",
+      "mas_mapping_owner_supplied": "Book N -> MAS L(2N-1)/L(2N); odd Units 1-7, even Units 8-15",
+      "source_url": "https://elt.oup.com/student/familyandfriends/"
+    },
+    {
+      "name": "Grammar Friends",
+      "publisher": "Oxford University Press",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "levels": "1-6",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "detail_status": "OWNER_SUPPLIED",
+      "is_separate_grammar_resource": true,
+      "unit_structure_owner_supplied": "15 Units + 5 Reviews (after Units 1-3,4-6,7-9,10-12,13-15); ~4 pages/unit",
+      "assessment_blueprint_owner_supplied": {
+        "odd_mas": {"scope": "Units 1-7", "continuous": "Reviews 1&2", "unit_tests": 7, "review_tests": 2, "final": "1 Custom Mid-Level Test"},
+        "even_mas": {"scope": "Units 8-15", "continuous": "Reviews 3,4,5", "unit_tests": 8, "review_tests": 3, "final": "1 Official End-of-Book Exam"},
+        "scoring": {
+          "unit_test_max": 15, "unit_test_breakdown": {"grammar": 10, "vocab_in_context": 3, "writing_mechanics": 2},
+          "review_test_max": 25, "review_test_breakdown": {"grammar": 15, "vocab_in_context": 5, "writing_mechanics": 5},
+          "final_max": 50, "final_breakdown": {"grammar": 30, "vocab_in_context": 10, "writing_mechanics": 10}
+        }
+      },
+      "mas_mapping_owner_supplied": "Book N -> MAS L(2N-1)/L(2N); odd Units 1-7, even Units 8-15",
+      "resource_type": "GRAMMAR_BOOK",
+      "source_url": "https://elt.oup.com/student/grammarfriends/"
+    },
+    {
+      "name": "Beehive",
+      "publisher": "Oxford University Press",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "levels": "Starter + 1-6",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "detail_status": "SOURCE_UNAVAILABLE",
+      "mas_mapping_owner_supplied": "Book N -> MAS L(2N-1)/L(2N); odd Units 1-5, even Units 6-10",
+      "source_url": "https://elt.oup.com/student/beehive"
+    },
+    {
+      "name": "Les Loustics",
+      "publisher": "Hachette FLE",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "levels": "1-6",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "volume1_cefr": "A1.1",
+      "section_names_observed": ["Lecon", "Petit Doc", "Projet", "Bilan"],
+      "section_order_status": "UNVERIFIED",
+      "mas_mapping_owner_supplied": "Book N -> MAS L(N), N=1-6 (no L7-12)",
+      "source_url": "https://www.hachettefle.com/livres-collections-les-loustics/"
+    },
+    {
+      "name": "Edito",
+      "publisher": "Didier (Didier FLE / Didier, RFI)",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "publisher_note": "CORRECTED from Hachette (Act B). Preserved per Research Pack V2.",
+      "levels": "A1, A2, B1, B2, C1",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "components_verified": ["Documents", "Grammaire", "Vocabulaire", "Ateliers (mediation)", "L'essentiel (bilan)", "Culture/francophone"],
+      "dossier_counts": {"A1_2022": "10 unites (verified)", "others": "UNVERIFIED"},
+      "mas_mapping_owner_supplied": "A1->L1/2, A2->L3/4, B1->L5/6, B2->L7/8, C1->L9/10; L11/12 OPEN",
+      "source_url": "https://didierfle.com/categorie-produit/collections/edito/"
+    },
+    {
+      "name": "Imagine",
+      "publisher": "Didier FLE / Didier",
+      "publisher_status": "PUBLISHER_VERIFIED",
+      "publisher_note": "CORRECTED from Hachette (Act B). Preserved per Research Pack V2.",
+      "levels": "1-4",
+      "levels_status": "PUBLISHER_VERIFIED",
+      "source_cefr": {"1": "A1.1", "2": "A1.2", "3": "A2.1", "4": "A2.2"},
+      "verified_parts": ["3 lecons par unite", "Culture pages", "Bilan"],
+      "unverified_parts": ["Fais le point", "unit count 3 vs 6 conflict"],
+      "mas_mapping_owner_supplied": "Book N -> MAS L(N), N=1-4 (no L5-12)",
+      "source_url": "https://didierfle.com/categorie-produit/collections/imagine/"
+    }
+  ],
+  "resource_types": ["MAIN_COURSE_BOOK", "WORKBOOK", "GRAMMAR_BOOK", "SUPPLEMENTARY_BOOK", "ASSESSMENT_RESOURCE"],
+  "book_resource_model_example_mas_l1": {
+    "MAIN_COURSE_BOOK": "Family and Friends 1 Class Book",
+    "WORKBOOK": "Family and Friends 1 Workbook",
+    "GRAMMAR_BOOK": "Grammar Friends 1 Student's Book"
+  },
+  "conflicts": [
+    {
+      "id": "C1",
+      "topic": "Publisher of Edito/Imagine",
+      "source_a": "Act A foundation assumption: Hachette FLE",
+      "source_b": "Research (BnF + didierfle.com): Didier FLE / Didier, RFI",
+      "resolution": "Didier (PUBLISHER_VERIFIED); applied in Act B; preserved",
+      "status": "RESOLVED"
+    },
+    {
+      "id": "C2",
+      "topic": "Imagine unit count",
+      "source_a": "Didier packs: 3 unites",
+      "source_b": "Didier Livre edition: 6 unites, 3 lecons/unite",
+      "resolution": "UNRESOLVED - do not seed Imagine units/lessons",
+      "status": "UNRESOLVED"
+    },
+    {
+      "id": "C3",
+      "topic": "OUP detailed structure (F&F/Beehive)",
+      "source_a": "Owner blueprint (Act A seed)",
+      "source_b": "OUP official (login-walled / outage this session)",
+      "resolution": "SOURCE_UNAVAILABLE - F&F/Beehive detail stays OWNER_SUPPLIED",
+      "status": "UNRESOLVED"
+    }
+  ],
+  "learning_objectives": {"verified": 0, "invented": 0, "status": "OPEN / SOURCE_DATA_REQUIRED"},
+  "kb_counts_baseline": {
+    "academic_mas_level": 12, "academic_age_group": 12, "academic_book_level": 88,
+    "academic_unit": 150, "academic_lesson": 900, "academic_skill": 11,
+    "academic_learning_objective": 0, "academic_assessment_section": 20,
+    "academic_assessment_plan": 31, "academic_assessment_mapping": 124,
+    "book_source_books": 58
+  },
+  "safety_exception": {
+    "note": "This RESEARCH-ONLY act wrote nothing. The dev DB, seed script, and app/ source were already modified by the prior GO - RESEARCH & INGEST (Act B) act (Edito/Imagine -> Didier publisher correction). DATABASE/SEED/SOURCE CODE are therefore CHANGED relative to the original baseline, not by this act.",
+    "database": "CHANGED (Act B)", "seed": "CHANGED (Act B)", "source_code": "CHANGED (Act B)"
+  },
+  "artifacts": [
+    "governance/MAS_ACADEMIC_CONTENT_RESEARCH_PACK_V2.md",
+    "verification/MAS_ACADEMIC_CONTENT_RESEARCH_V2_REPORT.md",
+    "research/mas_academic_content_research_v2.json"
+  ]
+}

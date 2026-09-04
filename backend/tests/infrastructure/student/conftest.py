@@ -23,6 +23,10 @@ def engine():
     from app.infrastructure.persistence.assessment.assessment_tables import (
         assessment_results_table,
     )
+    from app.infrastructure.persistence.student.guardian_tables import (
+        guardians_table,
+        student_guardians_table,
+    )
     from app.infrastructure.persistence.student.student_tables import (
         students_table,
     )
@@ -38,7 +42,14 @@ def engine():
     Enrollment.__table__.create(engine)
     admission_requests_table.create(engine)
     assessment_results_table.create(engine)
+    # ACT-26 (ADR-037 §18.5) — the two guardian tables, with
+    # ``uq_student_guardian_pair`` inlined for sqlite (BCMP-006/007
+    # precedent). Created after ``students``; dropped before it.
+    guardians_table.create(engine)
+    student_guardians_table.create(engine)
     yield engine
+    student_guardians_table.drop(engine)
+    guardians_table.drop(engine)
     assessment_results_table.drop(engine)
     admission_requests_table.drop(engine)
     Enrollment.__table__.drop(engine)

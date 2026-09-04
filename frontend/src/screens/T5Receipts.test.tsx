@@ -88,8 +88,10 @@ describe('ReceiptsList', () => {
       </MemoryRouter>,
     )
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText(/rc-1/)).toBeTruthy())
-    expect(screen.getByText('pay-1')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText(/Receipt — /)).toBeTruthy())
+    // Raw receipt/payment UUIDs must not be user-facing labels.
+    expect(screen.queryByText(/rc-1/)).toBeNull()
+    expect(screen.queryByText('pay-1')).toBeNull()
     expect(screen.getByText('GENERATED')).toBeTruthy()
     expect(screen.getByText('Receipt configuration')).toBeTruthy()
     expect(screen.getByText(/numbering disabled/)).toBeTruthy()
@@ -136,9 +138,8 @@ describe('ReceiptDetail', () => {
       </MemoryRouter>,
     )
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText('Payment')).toBeTruthy())
-    expect(screen.getByText('pay-1')).toBeTruthy()
-    expect(screen.getByText(/bbbbbbbbbbbb/)).toBeTruthy()
+    await waitFor(() => expect(screen.getByText(/bbbbbbbbbbbb/)).toBeTruthy())
+    expect(screen.queryByText('pay-1')).toBeNull()
     expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy()
     expect(screen.getByText(/manual browser action and never modifies the payment/)).toBeTruthy()

@@ -1,19 +1,28 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { api, type RoleAssignmentInfo, type RoleInfo } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 
 // Identity Administration — Roles (super_admin console).
-// List is available to authenticated users; create/delete/assign/revoke are
-// super_admin-gated BY THE BACKEND (existing gate — 403s surfaced). Role
-// assignments cannot be listed per user by the current API: revoke needs an
-// assignment id, so the screen keeps assignments made in this session and
-// also accepts a known assignment id explicitly.
+// List is available to authenticated users; create/delete/assign/revoke and
+// per-role permission grant/revoke are super_admin-gated BY THE BACKEND
+// (existing gate — 403s surfaced). Role assignments cannot be listed per user
+// by the current API: revoke needs an assignment id, so the screen keeps
+// assignments made in this session and also accepts a known assignment id
+// explicitly.
+//
+// Permission administration (OWNER DECISION 2026-08-28): a capability such as
+// `admission.decide` is an ordinary permission code, so it is granted and
+// revoked here per role rather than hard-coded to a role name anywhere. System
+// roles are composed by the canonical RBAC seed and the backend refuses to
+// mutate them (403), so this screen offers the controls only for custom roles.
 export default function IdentityRoles() {
   const [roles, setRoles] = useState<RoleInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [assignments, setAssignments] = useState<RoleAssignmentInfo[]>([])
+  const [managingRoleId, setManagingRoleId] = useState<string | null>(null)
+  const [grantCode, setGrantCode] = useState('')
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -95,6 +104,44 @@ export default function IdentityRoles() {
     setAssignTenantId('')
   }
 
+  const permissionError = (status: number | undefined, fallback: string) => {
+    if (status === 403) return 'Unauthorized — permission administration requires the super admin role, and system roles are managed by the RBAC seed'
+    if (status === 409) return 'That role already holds this permission'
+    if (status === 404) return 'That role does not hold this permission'
+    if (status === 400) return "Not a valid permission code — expected '<module>.<action>', e.g. admission.decide"
+    return fallback
+  }
+
+  const grantPermission = async (role: RoleInfo, code: string) => {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    const r = await api.post<RoleInfo>(`/api/v1/roles/${role.id}/permissions`, { permission_code: code })
+    setBusy(false)
+    if (!r.ok) {
+      setError(permissionError(r.status, r.error?.message ?? 'Failed to grant permission'))
+      return
+    }
+    setNotice(`"${code}" granted to ${role.name}`)
+    setGrantCode('')
+    void load()
+  }
+
+  const revokePermission = async (role: RoleInfo, code: string) => {
+    if (!window.confirm(`Revoke "${code}" from role "${role.name}"? Users holding this role lose the capability immediately.`)) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    const r = await api.delete(`/api/v1/roles/${role.id}/permissions/${encodeURIComponent(code)}`)
+    setBusy(false)
+    if (!r.ok) {
+      setError(permissionError(r.status, r.error?.message ?? 'Failed to revoke permission'))
+      return
+    }
+    setNotice(`"${code}" revoked from ${role.name}`)
+    void load()
+  }
+
   const revokeAssignment = async (assignmentId: string) => {
     setBusy(true)
     setError(null)
@@ -126,17 +173,47 @@ export default function IdentityRoles() {
             </thead>
             <tbody>
               {roles.map((r) => (
-                <tr key={r.id}>
-                  <td title={r.id}><strong>{r.name}</strong>{r.description ? <div className="text-muted">{r.description}</div> : null}</td>
-                  <td>{r.tenant_id ?? 'global'}</td>
-                  <td>{r.is_system ? '🔒 system' : <StatusBadge status="CUSTOM" />}</td>
-                  <td title={(r.permissions ?? []).join(', ')}>{(r.permissions ?? []).length} codes</td>
-                  <td>
-                    {!r.is_system ? (
-                      <button className="btn btn-secondary" disabled={busy} onClick={() => void deleteRole(r)}>Delete</button>
-                    ) : null}
-                  </td>
-                </tr>
+                <Fragment key={r.id}>
+                  <tr>
+                    <td title={r.id}><strong>{r.name}</strong>{r.description ? <div className="text-muted">{r.description}</div> : null}</td>
+                    <td>{r.tenant_id ?? 'global'}</td>
+                    <td>{r.is_system ? '🔒 system' : <StatusBadge status="CUSTOM" />}</td>
+                    <td title={(r.permissions ?? []).join(', ')}>
+                      {(r.permissions ?? []).length} codes
+                      {(r.permissions ?? []).includes('admission.decide') ? (
+                        <div className="text-muted">can make admission decisions</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      <div className="toolbar" style={{ padding: 0, gap: 6, justifyContent: 'flex-end' }}>
+                        <button
+                          className="btn btn-secondary"
+                          aria-expanded={managingRoleId === r.id}
+                          onClick={() => { setManagingRoleId(managingRoleId === r.id ? null : r.id); setGrantCode('') }}
+                        >
+                          {managingRoleId === r.id ? 'Close' : 'Permissions'}
+                        </button>
+                        {!r.is_system ? (
+                          <button className="btn btn-secondary" disabled={busy} onClick={() => void deleteRole(r)}>Delete</button>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                  {managingRoleId === r.id ? (
+                    <tr>
+                      <td colSpan={5} style={{ background: 'var(--surface-2, #fafafa)' }}>
+                        <RolePermissionPanel
+                          role={r}
+                          busy={busy}
+                          grantCode={grantCode}
+                          onGrantCodeChange={setGrantCode}
+                          onGrant={(code) => void grantPermission(r, code)}
+                          onRevoke={(code) => void revokePermission(r, code)}
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -192,6 +269,99 @@ export default function IdentityRoles() {
           <button className="btn btn-secondary" disabled={busy}>Revoke by ID</button>
         </form>
       </div>
+    </div>
+  )
+}
+
+// Suggested capabilities. Not a catalogue (the API exposes none) and not a
+// restriction: the input accepts any '<module>.<action>' code the backend
+// validates. These are the codes an operator most often re-composes by hand.
+const SUGGESTED_CODES: { code: string; label: string }[] = [
+  { code: 'admission.decide', label: 'Make admission decisions (confirm / defer / decline / level override)' },
+  { code: 'admission.view', label: 'View admission applications' },
+  { code: 'admission.create', label: 'Register new applications' },
+  { code: 'admission.enroll', label: 'Request enrollment for a confirmed application' },
+  { code: 'students.view', label: 'View students and guardians' },
+]
+
+function RolePermissionPanel({
+  role,
+  busy,
+  grantCode,
+  onGrantCodeChange,
+  onGrant,
+  onRevoke,
+}: {
+  role: RoleInfo
+  busy: boolean
+  grantCode: string
+  onGrantCodeChange: (value: string) => void
+  onGrant: (code: string) => void
+  onRevoke: (code: string) => void
+}) {
+  const held = [...(role.permissions ?? [])].sort((a, b) => a.localeCompare(b))
+  const suggestions = SUGGESTED_CODES.filter((s) => !held.includes(s.code))
+
+  return (
+    <div style={{ display: 'grid', gap: 10, padding: '4px 0' }}>
+      <div>
+        <strong>Permissions of “{role.name}”</strong>
+        {role.is_system ? (
+          <p className="text-muted" style={{ margin: '4px 0 0' }}>
+            This is a system role: its permissions are composed by the RBAC seed and cannot be changed here.
+          </p>
+        ) : null}
+      </div>
+
+      {held.length === 0 ? (
+        <p className="text-muted" style={{ margin: 0 }}>This role holds no permissions yet.</p>
+      ) : (
+        <ul style={{ display: 'grid', gap: 4, listStyle: 'none', margin: 0, padding: 0 }}>
+          {held.map((code) => (
+            <li key={code} className="toolbar" style={{ padding: 0, gap: 8, justifyContent: 'flex-start' }}>
+              <code>{code}</code>
+              <span className="text-muted">
+                {SUGGESTED_CODES.find((s) => s.code === code)?.label ?? ''}
+              </span>
+              {!role.is_system ? (
+                <button
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  aria-label={`Revoke ${code} from ${role.name}`}
+                  onClick={() => onRevoke(code)}
+                >
+                  Revoke
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!role.is_system ? (
+        <form
+          onSubmit={(e) => { e.preventDefault(); const code = grantCode.trim(); if (code) onGrant(code) }}
+          className="toolbar"
+          style={{ padding: 0, gap: 8 }}
+        >
+          <input
+            type="text"
+            list={`suggested-codes-${role.id}`}
+            placeholder="Permission code, e.g. admission.decide"
+            aria-label={`Permission code to grant to ${role.name}`}
+            value={grantCode}
+            onChange={(e) => onGrantCodeChange(e.target.value)}
+          />
+          <datalist id={`suggested-codes-${role.id}`}>
+            {suggestions.map((s) => (
+              <option key={s.code} value={s.code}>{s.label}</option>
+            ))}
+          </datalist>
+          <button className="btn btn-primary" disabled={busy || !grantCode.trim()}>
+            {busy ? 'Working…' : 'Grant'}
+          </button>
+        </form>
+      ) : null}
     </div>
   )
 }

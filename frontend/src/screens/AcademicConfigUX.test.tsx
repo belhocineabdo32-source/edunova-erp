@@ -25,7 +25,7 @@ interface FetchCall {
 const SUBJ_PERMS = ['subjects.view', 'subjects.create', 'subjects.update']
 const PROG_PERMS = ['programs.view', 'programs.create', 'programs.update', 'programs.delete', 'curriculum.view']
 
-function seedBackend(permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string }) {
+function seedBackend(permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string; requiresPlacementTest?: boolean }) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -58,7 +58,7 @@ function seedBackend(permissions: string[], opts?: { deleteStatus?: number; dele
       const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
       return {
         ok: true, status: 200,
-        json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: body.is_active ?? true, created_at: '2026-01-01', updated_at: '2026-01-02' }),
+        json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: body.is_active ?? true, requires_placement_test: body.requires_placement_test ?? (opts?.requiresPlacementTest ?? false), created_at: '2026-01-01', updated_at: '2026-01-02' }),
       } as Response
     }
     if (u.endsWith(`/programs/${PROGRAM}`) && init?.method === 'DELETE') {
@@ -68,13 +68,13 @@ function seedBackend(permissions: string[], opts?: { deleteStatus?: number; dele
       } as Response
     }
     if (u.endsWith(`/programs/${PROGRAM}`)) {
-      return { ok: true, status: 200, json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
+      return { ok: true, status: 200, json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
     }
     if (u.endsWith('/programs') && init?.method === 'POST') {
-      return { ok: true, status: 201, json: async () => ({ id: 'prg-new', school_id: 't1', code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
+      return { ok: true, status: 201, json: async () => ({ id: 'prg-new', school_id: 't1', code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, requires_placement_test: false, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
     }
     if (u.endsWith('/programs')) {
-      return { ok: true, status: 200, json: async () => ([{ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01' }]) } as Response
+      return { ok: true, status: 200, json: async () => ([{ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, created_at: '2026-01-01', updated_at: '2026-01-01' }]) } as Response
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response
   })
@@ -92,7 +92,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   )
 }
 
-function renderScreen(path: string, permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string }) {
+function renderScreen(path: string, permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string; requiresPlacementTest?: boolean }) {
   seedBackend(permissions, opts)
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -213,7 +213,10 @@ describe('ProgramsList / ProgramForm', () => {
     const post = calls.find((c) => c.url.endsWith('/programs') && c.init?.method === 'POST')
     expect(post).toBeTruthy()
     const body = JSON.parse(String(post?.init?.body ?? '{}'))
-    expect(body).toEqual({ code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true })
+    // ACT-23 (ADR-033 §20.6) added exactly one field to this payload:
+    // ``requires_placement_test``, defaulting to false. No policy object, no
+    // score, no band and no fee ride along with it.
+    expect(body).toEqual({ code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, requires_placement_test: false })
     expect(body.tenant_id).toBeUndefined()
   })
 
@@ -242,6 +245,110 @@ describe('ProgramsList / ProgramForm', () => {
     const body = JSON.parse(String(put?.init?.body ?? '{}'))
     expect(body.is_active).toBe(false)
     expect(body.name).toBe('Family and Friends 2nd Ed')
+  })
+
+  // ------------------------------------------------------------------
+  // ACT-23 — ``requires_placement_test`` on Program (ADR-033 §20, A2).
+  // The control declares *whether* a placement test is required, never
+  // *how* it is scored. The flag gates nothing here: the gate is ACT-25.
+  // ------------------------------------------------------------------
+
+  it('defaults the placement-test control to "Not required" on a new program', async () => {
+    seedBackend(PROG_PERMS)
+    render(
+      <MemoryRouter initialEntries={['/programs/new']}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/programs/new" element={<ProgramForm />} />
+              <Route path="/programs" element={<div>back</div>} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByLabelText('Code')).toBeTruthy())
+    const select = screen.getByLabelText('Placement test') as HTMLSelectElement
+    expect(select.value).toBe('false')
+    // ACT-23 field 14: the form declares the requirement and nothing else —
+    // no score, no band, no threshold, no fee input rides along.
+    expect(screen.queryByLabelText(/score/i)).toBeNull()
+    expect(screen.queryByLabelText(/band/i)).toBeNull()
+    expect(screen.queryByLabelText(/threshold/i)).toBeNull()
+    expect(screen.queryByLabelText(/fee/i)).toBeNull()
+  })
+
+  it('creates a program that requires a placement test', async () => {
+    const calls = seedBackend(PROG_PERMS)
+    render(
+      <MemoryRouter initialEntries={['/programs/new']}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/programs/new" element={<ProgramForm />} />
+              <Route path="/programs" element={<div>back</div>} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByLabelText('Code')).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'BEH' } })
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Beehive' } })
+    fireEvent.change(screen.getByLabelText('Placement test'), { target: { value: 'true' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const post = calls.find((c) => c.url.endsWith('/programs') && c.init?.method === 'POST')
+    const body = JSON.parse(String(post?.init?.body ?? '{}')) as Record<string, unknown>
+    expect(body.requires_placement_test).toBe(true)
+    // Exactly one placement key crosses the wire (A2 §20.8).
+    expect(Object.keys(body).filter((k) => k.includes('placement'))).toEqual(['requires_placement_test'])
+  })
+
+  it('loads the placement-test flag when editing and can clear it', async () => {
+    const calls = seedBackend(PROG_PERMS, { requiresPlacementTest: true })
+    render(
+      <MemoryRouter initialEntries={[`/programs/${PROGRAM}/edit`]}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/programs/:programId/edit" element={<ProgramForm />} />
+              <Route path="/programs" element={<div>back</div>} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('FNF'))
+    // The saved requirement round-trips into the control.
+    expect((screen.getByLabelText('Placement test') as HTMLSelectElement).value).toBe('true')
+    fireEvent.change(screen.getByLabelText('Placement test'), { target: { value: 'false' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    const body = JSON.parse(String(put?.init?.body ?? '{}')) as Record<string, unknown>
+    // Clearing is unguarded — no placement result exists yet to strand.
+    expect(body.requires_placement_test).toBe(false)
+  })
+
+  it('shows the placement-test column on the programs list', async () => {
+    renderScreen('/programs', PROG_PERMS, { requiresPlacementTest: true })
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByText('FNF')).toBeTruthy())
+    expect(screen.getByText('Placement test')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+  })
+
+  it('renders a dash on the programs list when no placement test is required', async () => {
+    renderScreen('/programs', PROG_PERMS, { requiresPlacementTest: false })
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByText('FNF')).toBeTruthy())
+    expect(screen.getByText('Placement test')).toBeTruthy()
+    expect(screen.queryByText('Required')).toBeNull()
+    expect(screen.getByText('—')).toBeTruthy()
   })
 
   it('surfaces the backend 409 delete guard message without bypassing it', async () => {

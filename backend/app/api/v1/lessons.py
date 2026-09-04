@@ -10,7 +10,7 @@ patterns:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -178,21 +178,56 @@ def list_lessons(
     status_filter: str | None = Query(default=None, alias="status"),
     group_id: str | None = None,
     teacher_id: str | None = None,
+    date_from: date | None = Query(
+        default=None,
+        alias="from",
+        description=(
+            "ACT-09: optional calendar-date lower bound (YYYY-MM-DD), "
+            "INCLUSIVE - a lesson on this day is returned."
+        ),
+    ),
+    date_to: date | None = Query(
+        default=None,
+        alias="to",
+        description=(
+            "ACT-09: optional calendar-date upper bound (YYYY-MM-DD), "
+            "INCLUSIVE - a lesson at any time on this day is returned."
+        ),
+    ),
     current_user=Depends(require_permission("teaching.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
     limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
     offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
+    """List lessons for the authenticated tenant.
+
+    ``from``/``to`` are optional calendar-date bounds, INCLUSIVE at both ends,
+    applied in SQL (ACT-09 / S-6). Omitting both preserves the previous
+    unfiltered contract exactly; a lesson with no date is never inside a
+    bounded range. The bounds narrow the result - they never widen tenant
+    scope, which stays enforced by the repository (ID-008A F4).
+    """
     repo = _repo(db, tenant_id)
     if status_filter is not None:
-        dtos = _run_query(ListLessonsByStatusHandler(repo), ListLessonsByStatusQuery(status_filter))
+        dtos = _run_query(
+            ListLessonsByStatusHandler(repo),
+            ListLessonsByStatusQuery(status_filter, date_from, date_to),
+        )
     elif group_id is not None:
-        dtos = _run_query(ListLessonsByGroupHandler(repo), ListLessonsByGroupQuery(group_id))
+        dtos = _run_query(
+            ListLessonsByGroupHandler(repo),
+            ListLessonsByGroupQuery(group_id, date_from, date_to),
+        )
     elif teacher_id is not None:
-        dtos = _run_query(ListLessonsByTeacherHandler(repo), ListLessonsByTeacherQuery(teacher_id))
+        dtos = _run_query(
+            ListLessonsByTeacherHandler(repo),
+            ListLessonsByTeacherQuery(teacher_id, date_from, date_to),
+        )
     else:
-        dtos = _run_query(ListLessonsHandler(repo), ListLessonsQuery())
+        dtos = _run_query(
+            ListLessonsHandler(repo), ListLessonsQuery(date_from, date_to)
+        )
     return dtos[offset : offset + limit]
 
 

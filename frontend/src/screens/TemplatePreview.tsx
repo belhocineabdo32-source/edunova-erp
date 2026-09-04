@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, type TemplateVersionItem } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-045 T1 — Template Preview.
 // Renders the SAME sandboxed pipeline as production output, but preview
@@ -42,7 +43,7 @@ export default function TemplatePreview() {
   }, [templateId, number])
 
   if (!canView) {
-    return <EmptyState title="No access" hint="You need template.view to preview templates." />
+    return <EmptyState title="No access" hint={permissionDenied('template.view', { contact: true })} />
   }
 
   const render = async () => {

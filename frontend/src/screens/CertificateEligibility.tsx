@@ -175,8 +175,8 @@ export default function CertificateEligibility() {
           </ul>
           {policies.length === 0 && (
             <p className="mt-3 text-xs text-slate-500">
-              No completion policies configured yet — create one on the Certificates page (needs
-              certificate.issue permission).
+              No completion policies configured yet — create one on the Certificates page.
+              That needs permission to issue certificates.
             </p>
           )}
         </section>

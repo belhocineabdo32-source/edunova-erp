@@ -20,6 +20,9 @@ def row_to_program(row) -> Program:
         description=row["description"],
         display_order=row["display_order"],
         is_active=row["is_active"],
+        # ACT-23: the DB column is NOT NULL, so ``bool()`` here only normalizes
+        # SQLite's 0/1 storage — it is not a nullable-column fallback.
+        requires_placement_test=bool(row["requires_placement_test"]),
         created_at=row["created_at"],
         created_by=row["created_by"],
         updated_at=row["updated_at"],
@@ -46,6 +49,9 @@ def program_to_row(program: Program, *, tenant_id: str) -> dict:
         "description": program.description,
         "display_order": program.display_order,
         "is_active": program.is_active,
+        # ACT-23 (ADR-033 §20.6) — written on every insert and update, so the
+        # column is never left to its server default by this writer.
+        "requires_placement_test": program.requires_placement_test,
         "created_at": program.created_at or now,
         "created_by": program.created_by,
         "updated_at": program.updated_at or now,

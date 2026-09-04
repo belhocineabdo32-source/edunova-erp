@@ -5,6 +5,10 @@ Covers: aggregate creation (events, defaults), detail update surface (no
 status field — boolean is_active only), code value-object validation,
 rejected fields, delete flow, and the ratified event payloads (tenant_id /
 curriculum_id present (ADR-044 Phase 1 Q2); no fabricated concepts).
+
+ACT-23 adds ``requires_placement_test`` — the single Program column ADR-033
+§20.8 (Amendment A2) releases from the §9 freeze, with the guard that keeps it
+single: ``PlacementPolicy`` and the whole scoring vocabulary stay forbidden.
 """
 
 from __future__ import annotations
@@ -142,6 +146,126 @@ class TestProgramUpdate:
         p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
         with pytest.raises(InvalidProgramConfigurationError):
             p.apply_update({"status": "ARCHIVED"})
+
+
+class TestProgramRequiresPlacementTest:
+    """ACT-23 — the single column ADR-033 §20.8 (Amendment A2) releases out of
+    the ADR-031 §9 Program vocabulary freeze.
+
+    §20.2 rules the capability Program's: "Whether a placement test is
+    required — the ``requires_placement_test`` flag | **Program**". The flag
+    declares *whether*; deciding *how* is Admission's, which is why no policy
+    object accompanies it here."""
+
+    def test_defaults_to_false(self) -> None:
+        # Plan ACT-23 field 15 / §20.6: the default is the risk control.
+        # Defaulting to true would declare a requirement for every program.
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        assert p.requires_placement_test is False
+
+    def test_create_honors_an_explicit_true(self) -> None:
+        p = Program.create(
+            tenant_id="t-1", code="P-1", name="Alpha",
+            requires_placement_test=True,
+        )
+        assert p.requires_placement_test is True
+
+    def test_create_event_carries_the_flag(self) -> None:
+        # §20.8 releases a column, not a new Program event: the flag rides the
+        # existing v1 ProgramCreated payload.
+        p = Program.create(
+            tenant_id="t-1", code="P-1", name="Alpha",
+            requires_placement_test=True,
+        )
+        ev = p.pull_events()[0]
+        assert isinstance(ev, ProgramCreated)
+        assert ev.requires_placement_test is True
+
+    def test_create_event_carries_false_by_default(self) -> None:
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        ev = p.pull_events()[0]
+        assert ev.requires_placement_test is False
+
+    def test_update_sets_the_flag_and_versions(self) -> None:
+        # §20.9: set/clear is ``programs.update`` — a plain detail edit on the
+        # same footing as is_active, not a transition.
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        p.pull_events()
+        p.apply_update({"requires_placement_test": True})
+        assert p.requires_placement_test is True
+        assert p.version == 2
+        ev = p.pull_events()[0]
+        assert isinstance(ev, ProgramUpdated)
+        assert ev.changed == {"requires_placement_test": (False, True)}
+
+    def test_update_clears_the_flag_unguarded(self) -> None:
+        # Clearing is deliberately not guarded: a placement record already
+        # taken lives in Admission (§20.2) and is never rewritten from here.
+        # The flag states what the program requires from now on.
+        p = Program.create(
+            tenant_id="t-1", code="P-1", name="Alpha",
+            requires_placement_test=True,
+        )
+        p.pull_events()
+        p.apply_update({"requires_placement_test": False})
+        assert p.requires_placement_test is False
+        assert p.version == 2
+
+    def test_setting_the_same_value_is_a_noop(self) -> None:
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        p.pull_events()
+        p.apply_update({"requires_placement_test": False})
+        assert p.version == 1
+        assert p.pull_events() == []
+
+    def test_the_flag_gates_nothing_on_the_aggregate(self) -> None:
+        """Plan ACT-23 field 12: "the flag alone gates nothing yet, since the
+        gate is ACT-25". §20.7 puts the gate on Admission's own ``Confirm``
+        command, so setting the flag must not restrict anything Program does —
+        the program still deactivates and still deletes."""
+        p = Program.create(
+            tenant_id="t-1", code="P-1", name="Alpha",
+            requires_placement_test=True,
+        )
+        p.pull_events()
+        p.apply_update({"is_active": False})
+        assert p.is_active is False
+        assert p.requires_placement_test is True
+        p.pull_events()
+        p.mark_deleted()
+        assert isinstance(p.pull_events()[0], ProgramDeleted)
+
+    def test_no_placement_policy_and_no_scoring_vocabulary(self) -> None:
+        """§20.8: ``PlacementPolicy`` stays forbidden, and so do
+        ``placement_score`` / ``placement_band`` / ``placement_grade`` /
+        ``PlacementScoring`` and any mapping name. §20.10 leaves scoring,
+        retake semantics and per-level variation undecided, and the released
+        list is complete — "A placement term absent from it is still
+        forbidden"."""
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        for forbidden in (
+            "placement_policy",
+            "policy",
+            "placement_score",
+            "placement_band",
+            "placement_grade",
+            "placement_test",
+            "placement_result",
+            "recommended_level_id",
+            "retake",
+            "placement_fee",
+        ):
+            assert not hasattr(p, forbidden), forbidden
+
+    def test_the_flag_is_the_only_placement_attribute(self) -> None:
+        # A stronger form of the guard above: exactly one placement-shaped
+        # attribute exists on the aggregate, so a later act cannot quietly add
+        # a second one without this test noticing.
+        p = Program.create(tenant_id="t-1", code="P-1", name="Alpha")
+        placement_attrs = {
+            name for name in vars(p) if "placement" in name.lower()
+        }
+        assert placement_attrs == {"requires_placement_test"}
 
 
 class TestProgramDelete:

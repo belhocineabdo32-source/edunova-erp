@@ -213,3 +213,20 @@ The frontend covers 100% of the certified backend operational surface; the core 
 - **No UX findings were fixed. No implementation was performed.**
 
 **STOP.** The next implementation Act is decided only after review of this audit.
+
+---
+
+## Post-act correction — 2026-08-27 (ACT-15, authorized by GOV-12)
+
+Nothing above this line has been edited. This report remains the record of what was audited on its own date; the correction is appended. Authority: `governance/EDUNOVA_GOV_12_DOCUMENTATION_SYNCHRONIZATION_AUTHORIZATION_ACT.md` §5–§6; Product Truth V3 §25 PT-C5, §27/§30 safe-list item 10.
+
+**The permission count.** Line 122 reads **"SUPER_ADMIN / SCHOOL_ADMIN (56 codes):"**. That figure was correct when this audit ran. The live seed now holds **91** canonical codes in `OPERATIONAL_CANONICAL_CODES` (`backend/scripts/seed_identity_roles.py:54–179`), across **23** families, all unique — plus exactly one authorized-but-deliberately-**unassigned** code, `admission.decide`, in the separate `AUTHORIZED_UNASSIGNED_CODES` constant, held by no baseline role pending GD-5. Read "56 codes" as "91 codes" wherever this report states a full-permission role's size.
+
+**Why the number moved.** The count grew through subsequent authorized acts that each seeded their own codes; no code was renamed or removed, so every permission this audit exercised still exists under the same name. The audit's *findings* about RBAC behaviour therefore stand — only the cardinality is stale. In particular, no `guardians.*` family exists: ACT-26 and ACT-27 added zero permission codes, as ADR-037 §18.9 required.
+
+**Capabilities that have since shipped.** Four surfaces this report treats as absent now exist, so a reader should not use this audit as evidence of their absence: **books configuration** (`backend/app/api/v1/books.py`, migrations `c3d4e5f6a7b8` and `l6a1b2c3d8e9`, and eight-plus screens including `BookProductsList` and `BookPackagesList`); the **registration wizard** (`frontend/src/screens/RegistrationWizard.tsx`, `RegistrationConfirm.tsx`); the **schedule screen** (`frontend/src/screens/Schedule.tsx`); and the **student finance hub** (`frontend/src/screens/StudentAccounts.tsx` over `backend/app/infrastructure/persistence/finance/student_account_read_model.py`). What shipped for books is **configuration only** — book sale, price and purchase history remain absent, as this report says.
+
+**Platform figures as of this act (verified at the close of ACT-27, 2026-08-27):** single Alembic head `b8c9d0e1f2a3`; OpenAPI surface 167 paths / 226 methods; backend suite 4270 passed / 4 skipped; frontend suite 43 files / 428 tests passed. The git-audit figures in the Audit-State Declaration above describe that act's working tree and are **not** re-verified here; they are historical.
+
+**What this correction does not do.** It re-runs no audit, closes no UX finding, and changes no priority. Every finding above keeps its original ID, severity and wording.
+

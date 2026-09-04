@@ -13,6 +13,8 @@ export default function LevelsList() {
   const canUpdate = user?.permissions?.includes('levels.update') ?? false
   const canDelete = user?.permissions?.includes('levels.delete') ?? false
   const canViewScopes = user?.permissions?.includes('scopes.view') ?? false
+  // ADR-044 Phase 2 — per-Level Books Configuration drill-downs.
+  const canViewBooks = user?.permissions?.includes('books.view') ?? false
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -72,6 +74,10 @@ export default function LevelsList() {
                   <td><StatusBadge status={(l as { is_active?: boolean }).is_active === false ? 'INACTIVE' : 'ACTIVE'} /></td>
                   <td>
                     {canViewScopes ? <Link to={`/levels/${l.id}/scopes`}>Scopes →</Link> : null}
+                    {canViewBooks ? <span className="sep"> · </span> : null}
+                    {canViewBooks ? <Link to={`/levels/${l.id}/books`}>Books →</Link> : null}
+                    {canViewBooks ? <span className="sep"> · </span> : null}
+                    {canViewBooks ? <Link to={`/levels/${l.id}/book-packages`}>Packages →</Link> : null}
                     {canUpdate ? <span className="sep"> · </span> : null}
                     {canUpdate ? <Link to={`/levels/${l.id}/edit`}>Edit</Link> : null}
                     {canDelete ? <span className="sep"> · </span> : null}

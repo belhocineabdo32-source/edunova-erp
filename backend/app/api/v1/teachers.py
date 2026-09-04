@@ -127,6 +127,23 @@ router = APIRouter(
     tags=["Teachers"],
 )
 
+# OWNER DECISION D-3B — the canonical compensation-read permission. Holding
+# ``teachers.view`` does NOT imply it; the salary field is stripped from
+# every teacher response unless the authenticated principal holds this code.
+COMPENSATION_VIEW_CODE = "teachers.compensation.view"
+
+
+def _can_view_compensation(current_user: ICurrentUser) -> bool:
+    """D-3B gate — ordinary permission check on the authenticated principal.
+
+    ``has_permission`` is True for a system principal (BR-AUTHZ-07 super_admin
+    bypass) and otherwise iff the login-time claims snapshot enumerates
+    ``teachers.compensation.view`` (School Admin does during the transition;
+    Teacher/Receptionist do not). NO role-name branch — the boundary reads a
+    permission, never a role.
+    """
+    return current_user.has_permission(COMPENSATION_VIEW_CODE)
+
 
 class _TeacherAnchor:
     """Legacy anchor persistence for the Teacher table (TECH-004, BCMP-015).
@@ -186,15 +203,26 @@ class _TeacherAnchor:
 # ---------------------------------------------------------------------------
 
 
-def _to_teacher_response(dto: TeacherDTO) -> TeacherResponse:
+def _to_teacher_response(
+    dto: TeacherDTO, *, can_view_compensation: bool
+) -> TeacherResponse:
     """Schema boundary — response shape legacy-parity (ADR-041 §9): the
     profile/business fields now come from the TEACHER row (RT-4/RT-6 —
     Teacher BC owns the profile representation; ``is_active`` is the
     authoritative reporting source); ``user_id`` stays the legacy anchor
     FK; no ``version`` exposed (ADR-028 P4). ``salary`` is normalized to
     the legacy 2-decimal display (Numeric(10,2) parity — sqlite lacks
-    the PG scale, so the boundary re-quantizes)."""
-    salary = dto.salary
+    the PG scale, so the boundary re-quantizes).
+
+    OWNER DECISION D-3B (salary protection): ``salary`` is COMPENSATION.
+    The backend is the security boundary — the field is emitted as
+    ``None`` unless the caller holds ``teachers.compensation.view``
+    (``teachers.view`` alone no longer exposes it). super_admin enumerates
+    that code (BR-AUTHZ-07 aside) and School Admin holds it during the
+    transition; Teacher/Receptionist do not. The gate is an ordinary
+    permission check on the authenticated principal — NO role-name branch.
+    """
+    salary = dto.salary if can_view_compensation else None
     if salary is not None:
         salary = salary.quantize(Decimal("0.01"))
     return TeacherResponse(
@@ -432,7 +460,9 @@ def create_teacher(
             salary=data.salary,
         ),
     )
-    return _to_teacher_response(dto)
+    return _to_teacher_response(
+        dto, can_view_compensation=_can_view_compensation(current_user)
+    )
 
 
 @router.get("/{teacher_id}", response_model=TeacherResponse)
@@ -447,7 +477,9 @@ def get_teacher(
         GetTeacherByIdHandler(_teacher_repo(db, tenant_id)),
         GetTeacherByIdQuery(tenant_id=tenant_id, teacher_id=teacher_id),
     )
-    return _to_teacher_response(dto)
+    return _to_teacher_response(
+        dto, can_view_compensation=_can_view_compensation(current_user)
+    )
 
 
 @router.get("/", response_model=TeacherListResponse)
@@ -468,8 +500,12 @@ def list_teachers(
             search=search,
         ),
     )
+    can_view_compensation = _can_view_compensation(current_user)
     return TeacherListResponse(
-        items=[_to_teacher_response(d) for d in dtos],
+        items=[
+            _to_teacher_response(d, can_view_compensation=can_view_compensation)
+            for d in dtos
+        ],
         page=page,
         page_size=page_size,
         total=total,
@@ -531,4 +567,6 @@ def update_teacher(
             is_active=data.is_active,
         ),
     )
-    return _to_teacher_response(dto)
+    return _to_teacher_response(
+        dto, can_view_compensation=_can_view_compensation(current_user)
+    )

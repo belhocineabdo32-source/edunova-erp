@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type AcademicYear, type AcademicYearPayload } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Academic Year create/edit form — mirrors the certified
 // AcademicYearCreate/AcademicYearUpdate contracts (extra=forbid):
@@ -46,7 +47,7 @@ export default function AcademicYearForm() {
   }, [isEdit, yearId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} academic years.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

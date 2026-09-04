@@ -11,6 +11,11 @@ import { useAuth } from '../auth/AuthContext'
 // program referenced by curricula/enrollments/groups returns 409 and the
 // backend error is surfaced as-is (no cascade, no bypass).
 // Each program drills into its Curricula (Phase 1: Program → 0..N Curriculum).
+//
+// ACT-23 (ADR-033 §20.6/§20.8): the Placement test column displays the one
+// released Program flag. It is a declaration, not a gate — a program that
+// requires a placement test still deactivates and still deletes here, because
+// §20.7 puts the only authorized gate on Admission's own Confirm command.
 export default function ProgramsList() {
   const { user } = useAuth()
   const canCreate = user?.permissions?.includes('programs.create') ?? false
@@ -77,7 +82,7 @@ export default function ProgramsList() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>Code</th><th>Name</th><th>Order</th><th>Status</th><th></th></tr>
+              <tr><th>Code</th><th>Name</th><th>Order</th><th>Status</th><th>Placement test</th><th></th></tr>
             </thead>
             <tbody>
               {programs.map((p) => (
@@ -86,6 +91,7 @@ export default function ProgramsList() {
                   <td>{p.name}</td>
                   <td>{p.display_order}</td>
                   <td><StatusBadge status={p.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
+                  <td>{p.requires_placement_test ? 'Required' : '—'}</td>
                   <td>
                     {canViewCurricula ? <Link to={`/programs/${p.id}/curricula`}>Curricula →</Link> : null}
                     {canUpdate ? <span className="sep"> · </span> : null}

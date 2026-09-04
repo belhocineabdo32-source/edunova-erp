@@ -40,3 +40,19 @@ graphify-out/
 # OS
 .DS_Store
 Thumbs.db
+
+# Agent/hook tooling state (matches .mimosa/ at any depth:
+# root, backend/, frontend/src/, backend/alembic/versions/)
+.mimosa/
+
+# Document-engine runtime output (ADR-045) — generated receipts,
+# certificates and official documents under live tenant ids
+backend/storage/
+
+# TypeScript incremental build artifact
+*.tsbuildinfo
+
+# Local transcript/source-of-truth files carrying live credentials —
+# must never be staged or pushed (see verification/ safety baseline)
+/chat.html
+/تعلم البرمجة باستخدام AI.txt

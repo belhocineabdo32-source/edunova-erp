@@ -1,0 +1,4 @@
+from app.domains.teacher_assignment.repositories.assignment_repository import GroupTeacherAssignmentRepository
+from app.domains.teacher_assignment.repositories.capability_repository import TeacherSubjectCapabilityRepository
+
+__all__ = ["GroupTeacherAssignmentRepository", "TeacherSubjectCapabilityRepository"]

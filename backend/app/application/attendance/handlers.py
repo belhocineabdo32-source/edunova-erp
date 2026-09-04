@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.application.attendance.commands import (
     CreateLearningSessionCommand,
+    RecordAttendanceBatchCommand,
     RecordAttendanceCommand,
 )
 from app.application.attendance.dtos import (
@@ -10,6 +11,7 @@ from app.application.attendance.dtos import (
 )
 from app.application.attendance.queries import (
     ListEnrollmentAttendanceQuery,
+    ListLearningSessionsPageQuery,
     ListLearningSessionsQuery,
 )
 from app.application.command import CommandHandler
@@ -25,6 +27,7 @@ from app.domains.attendance.exceptions import (
 from app.domains.attendance.identifiers import LearningSessionId
 from app.domains.attendance.repositories import (
     AttendanceRecordRepository,
+    LearningSessionPageRepository,
     LearningSessionRepository,
 )
 from app.domains.shared.result import Failure, Result
@@ -254,6 +257,112 @@ class RecordAttendanceHandler(
         return Result.success(_attendance_record_dto(record))
 
 
+class RecordAttendanceBatchHandler(
+    CommandHandler[
+        RecordAttendanceBatchCommand, Result[list[AttendanceRecordDTO], Failure]
+    ]
+):
+    """ACT-12 (A-6) - one atomic bulk write for the roster of one session.
+
+    The whole roster is validated BEFORE anything is written, and the single
+    ``commit`` happens only once every entry has passed. Any failure - a
+    validation refusal, a domain error, or a database constraint firing under
+    a concurrent writer - rolls back, so a partial register is not
+    representable. That is the entire point of the act: a bulk-shaped route
+    that could half-succeed would be worse than the honest per-student loop it
+    replaces.
+
+    Adds no rule. The invariants, their order and their failure codes are the
+    single-record ones (ADR-032 4.4). An already-recorded (enrollment,
+    session) pair is a CONFLICT, never an update: attendance corrections are
+    rejected vocabulary (A-3).
+    """
+
+    def __init__(
+        self,
+        repository: AttendanceRecordRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        validator: _AttendanceRecordValidator,
+    ) -> None:
+        self._repository = repository
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._validator = validator
+
+    def handle(
+        self, command: RecordAttendanceBatchCommand
+    ) -> Result[list[AttendanceRecordDTO], Failure]:
+        if not command.entries:
+            return Result.failure(
+                Failure(code="VALIDATION", message="The roster is empty")
+            )
+        # A repeated enrollment inside one payload would breach the
+        # per-(enrollment, session) uniqueness invariant mid-batch. Refused
+        # here so the batch fails before any write, with the same CONFLICT
+        # code the duplicate invariant already uses.
+        seen: set[str] = set()
+        for entry in command.entries:
+            if entry.enrollment_id in seen:
+                return Result.failure(
+                    Failure(
+                        code="CONFLICT",
+                        message=(
+                            f"Enrollment {entry.enrollment_id} appears more "
+                            "than once in the roster"
+                        ),
+                    )
+                )
+            seen.add(entry.enrollment_id)
+
+        # Validate the whole roster first - in payload order, so the reported
+        # failure is deterministic - and only then write.
+        for entry in command.entries:
+            failure = self._validator.validate(
+                command.tenant_id, entry.enrollment_id, command.session_id
+            )
+            if failure is not None:
+                return Result.failure(
+                    Failure(
+                        code=failure.code,
+                        message=(
+                            f"{failure.message} (enrollment "
+                            f"{entry.enrollment_id}); no attendance was saved"
+                        ),
+                    )
+                )
+
+        records: list[AttendanceRecord] = []
+        try:
+            for entry in command.entries:
+                records.append(
+                    AttendanceRecord.create(
+                        tenant_id=command.tenant_id,
+                        enrollment_id=entry.enrollment_id,
+                        session_id=command.session_id,
+                        status=entry.status,
+                        notes=entry.notes,
+                        recorded_by=command.recorded_by,
+                    )
+                )
+        except (InvalidAttendanceConfigurationError, ValueError) as e:
+            return Result.failure(_handle_domain_error(e))
+
+        try:
+            for record in records:
+                self._repository.add(record)
+            self._uow.commit()
+        except Exception:
+            # Nothing partially written may survive - including a unique
+            # constraint firing between the probe above and the insert.
+            self._uow.rollback()
+            raise
+
+        for record in records:
+            self._event_publisher.publish_many(record.pull_events())
+        return Result.success([_attendance_record_dto(r) for r in records])
+
+
 class ListLearningSessionsHandler(
     QueryHandler[ListLearningSessionsQuery, Result[list[LearningSessionDTO], Failure]]
 ):
@@ -264,6 +373,33 @@ class ListLearningSessionsHandler(
         self, query: ListLearningSessionsQuery
     ) -> Result[list[LearningSessionDTO], Failure]:
         sessions = self._repository.list_by_tenant(query.tenant_id)
+        return Result.success([_learning_session_dto(s) for s in sessions])
+
+
+class ListLearningSessionsPageHandler(
+    QueryHandler[
+        ListLearningSessionsPageQuery, Result[list[LearningSessionDTO], Failure]
+    ]
+):
+    """CAP-02 — ``GET /sessions`` as one bounded page.
+
+    Takes the segregated ``LearningSessionPageRepository`` port so the paged
+    read stays out of the ratified aggregate contract (CAP-01 precedent). Same
+    tenant list and same ``starts_at`` desc order as
+    ``ListLearningSessionsHandler``; the only change is that the bound travels
+    to SQL instead of being a slice applied after an unbounded read. No filter,
+    no scheduling rule and no attendance semantics are added here.
+    """
+
+    def __init__(self, repository: LearningSessionPageRepository) -> None:
+        self._repository = repository
+
+    def handle(
+        self, query: ListLearningSessionsPageQuery
+    ) -> Result[list[LearningSessionDTO], Failure]:
+        sessions = self._repository.list_page_by_tenant(
+            query.tenant_id, limit=query.limit, offset=query.offset
+        )
         return Result.success([_learning_session_dto(s) for s in sessions])
 
 

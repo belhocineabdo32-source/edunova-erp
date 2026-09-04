@@ -162,7 +162,7 @@ describe('TemplateVersionsList', () => {
   it('shows draft lifecycle actions and preview', async () => {
     renderAt(`/templates/${TEMPLATE}`, TEMPLATE_PERMS)
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText('DRAFT')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Draft')).toBeTruthy())
     expect(screen.getByText('Preview')).toBeTruthy()
     expect(screen.getByText('Edit')).toBeTruthy()
     expect(screen.getByText('Publish')).toBeTruthy()
@@ -172,7 +172,7 @@ describe('TemplateVersionsList', () => {
   it('publishes a draft (confirm flow) and shows Retire for published versions', async () => {
     renderAt(`/templates/${TEMPLATE}`, TEMPLATE_PERMS, { published: true })
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText('PUBLISHED')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Published')).toBeTruthy())
     expect(screen.getByText('Retire')).toBeTruthy()
     expect(screen.queryByText('Edit')).toBeNull() // published = immutable
     expect(screen.queryByText('Publish')).toBeNull()

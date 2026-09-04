@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.domains.admission.entities.admission_request import AdmissionRequest
 from app.domains.admission.identifiers import AdmissionRequestId
 from app.domains.admission.repositories import AdmissionRequestRepository
+from app.domains.admission.value_objects.admission_status import AdmissionStatus
 from app.domains.shared.exceptions import ConflictError
 from app.infrastructure.persistence.admission.admission_notes_table import (
     admission_notes_table,
@@ -76,6 +79,85 @@ class SqlAlchemyAdmissionRequestRepository(AdmissionRequestRepository):
             .all()
         )
         return [row_to_admission_request(r) for r in rows]
+
+    def list_by_follow_up_date(
+        self, tenant_id: str, due_on: date
+    ) -> list[AdmissionRequest]:
+        """The reception follow-up queue (ACT-19, ADR-033 §19.5).
+
+        One indexed equality on ``next_follow_up_date`` — served by
+        ``ix_admission_requests_next_follow_up_date`` — instead of
+        aggregating the append-only attempt history per request, which is
+        the defect ACT-09/ACT-10 exist to remove.
+
+        **Equality, deliberately not ``<=``.** "Due on or before" is the
+        overdue concept, and overdue is Operations Center vocabulary that
+        §19.6 keeps forbidden. A request whose date has passed is not
+        surfaced here by a rule this act invented; it is surfaced by
+        whichever date the caller asks for.
+
+        A NULL ``next_follow_up_date`` never matches, so a request with no
+        open follow-up is absent rather than defaulted into the queue.
+        Ordering is ``created_at`` asc, ``id`` asc — the longest-waiting
+        applicant first, with a deterministic tie-break."""
+        rows = (
+            self._session.execute(
+                select(admission_requests_table)
+                .where(admission_requests_table.c.tenant_id == tenant_id)
+                .where(
+                    admission_requests_table.c.next_follow_up_date == due_on
+                )
+                .order_by(
+                    admission_requests_table.c.created_at.asc(),
+                    admission_requests_table.c.id.asc(),
+                )
+            )
+            .mappings()
+            .all()
+        )
+        return [row_to_admission_request(r) for r in rows]
+
+    # The four pre-decision states (ADR-033 §19.3). CONFIRMED and DEFERRED are
+    # excluded because each is already a decided outcome, and the three terminal
+    # states (ENROLLED, DECLINED, CANCELLED) are excluded because they are
+    # closed. Named as a class-level constant so the set is inspectable by a
+    # test rather than buried in a query.
+    _PENDING_DEMAND_STATUSES = (
+        AdmissionStatus.NEW.value,
+        AdmissionStatus.WAITING.value,
+        AdmissionStatus.CONTACT_SCHEDULED.value,
+        AdmissionStatus.CONTACTED.value,
+    )
+
+    def count_pending_demand(
+        self, tenant_id: str, program_id: str, level_id: str
+    ) -> int:
+        """The pre-decision pool size for one program/level pair (ACT-21).
+
+        One COUNT over ``admission_requests`` — the demand context §19.5 says a
+        management decision records. It is a **count and nothing else**: no
+        threshold is applied and no label is derived, because §19.8 refuses the
+        recommendation table and ACT-20 still owns aggregation. Returning an
+        integer is what keeps this act inside its boundary.
+
+        Served by ``ix_admission_requests_tenant_id`` plus the program/level
+        equality; no new index is created, because §19.5 authorizes tenant
+        indexes on the three new tables and nothing on this one beyond ACT-19's
+        follow-up index."""
+        return int(
+            self._session.execute(
+                select(func.count())
+                .select_from(admission_requests_table)
+                .where(admission_requests_table.c.tenant_id == tenant_id)
+                .where(admission_requests_table.c.program_id == program_id)
+                .where(admission_requests_table.c.level_id == level_id)
+                .where(
+                    admission_requests_table.c.status.in_(
+                        self._PENDING_DEMAND_STATUSES
+                    )
+                )
+            ).scalar_one()
+        )
 
     # ---- writes (all refuse unscoped repositories — ADR-028 §9) ----------
 

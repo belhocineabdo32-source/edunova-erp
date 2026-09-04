@@ -81,6 +81,19 @@ class Subject(Base):
         nullable=False,
     )
 
+    # ---------------------------------
+    # Canonical Token
+    # ---------------------------------
+
+    # RATIFIED canonical Group-code Subject Token (2026-08-19) — e.g.
+    # English -> EN. System-level, NOT tenant-configurable, distinct from
+    # ``code`` (Subject.code != Subject.token). NULL = unresolved: Group
+    # operational-code generation is rejected for such Subjects.
+    token: Mapped[str | None] = mapped_column(
+        String(4),
+        nullable=True,
+    )
+
     description: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,

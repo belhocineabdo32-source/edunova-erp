@@ -413,3 +413,117 @@ class TestLessonsTenantIsolation:
         resp_b = client.get("/lessons", headers=_auth(token_b))
         assert [l["lesson_number"] for l in resp_a.json()] == [1]
         assert [l["lesson_number"] for l in resp_b.json()] == [2]
+class TestLessonsDateRange:
+    """ACT-09 (S-6): optional ``from``/``to`` calendar-date bounds on the
+    lessons list. Both are INCLUSIVE; omitting them preserves the previous
+    unfiltered contract exactly; the bounds narrow the result and never
+    widen tenant scope."""
+
+    @pytest.fixture
+    def admin_ctx(self, client, test_engine):
+        _provision_user(
+            test_engine, "range-admin@example.com", "password1",
+            tenant_id=SCHOOL_A,
+            permission_codes=("teaching.view", "teaching.create", "teaching.update"),
+        )
+        token = _login(client, "range-admin@example.com", "password1")
+        token = _switch(client, token, SCHOOL_A)
+        return client, token
+
+    def _create_on(self, client, token, lesson_number, day):
+        payload = {**LESSON_PAYLOAD, "lesson_number": lesson_number}
+        if day is not None:
+            payload["date"] = f"{day}T09:00:00+00:00"
+        resp = client.post("/lessons", json=payload, headers=_auth(token))
+        assert resp.status_code == 201, resp.text
+        return resp.json()
+
+    def _seed_week(self, client, token):
+        # Saturday-first Algerian week: 2026-08-22 .. 2026-08-28.
+        self._create_on(client, token, 1, "2026-08-21")  # day before the week
+        self._create_on(client, token, 2, "2026-08-22")  # first day (boundary)
+        self._create_on(client, token, 3, "2026-08-25")  # mid-week
+        self._create_on(client, token, 4, "2026-08-28")  # last day (boundary)
+        self._create_on(client, token, 5, "2026-08-29")  # day after the week
+        self._create_on(client, token, 6, None)          # no date at all
+
+    def _numbers(self, resp):
+        assert resp.status_code == 200, resp.text
+        return sorted(lesson["lesson_number"] for lesson in resp.json())
+
+    def test_unfiltered_contract_is_unchanged(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        resp = client.get("/lessons", headers=_auth(token))
+        # Every lesson is returned, including the one with no date.
+        assert self._numbers(resp) == [1, 2, 3, 4, 5, 6]
+
+    def test_from_only_is_inclusive(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        resp = client.get("/lessons?from=2026-08-25", headers=_auth(token))
+        assert self._numbers(resp) == [3, 4, 5]
+
+    def test_to_only_is_inclusive(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        resp = client.get("/lessons?to=2026-08-25", headers=_auth(token))
+        assert self._numbers(resp) == [1, 2, 3]
+
+    def test_both_bounds_select_the_week(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        resp = client.get(
+            "/lessons?from=2026-08-22&to=2026-08-28", headers=_auth(token)
+        )
+        # Both edges are inside; the surrounding days and the undated lesson
+        # are outside.
+        assert self._numbers(resp) == [2, 3, 4]
+
+    def test_boundary_inclusivity_at_both_ends(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        # A single-day range returns exactly that day's lesson, proving the
+        # upper bound covers the whole day rather than only midnight.
+        first = client.get(
+            "/lessons?from=2026-08-22&to=2026-08-22", headers=_auth(token)
+        )
+        assert self._numbers(first) == [2]
+        last = client.get(
+            "/lessons?from=2026-08-28&to=2026-08-28", headers=_auth(token)
+        )
+        assert self._numbers(last) == [4]
+
+    def test_range_combines_with_the_existing_filters(self, admin_ctx):
+        client, token = admin_ctx
+        self._seed_week(client, token)
+        resp = client.get(
+            "/lessons?group_id=group-1&from=2026-08-22&to=2026-08-28",
+            headers=_auth(token),
+        )
+        assert self._numbers(resp) == [2, 3, 4]
+
+    def test_invalid_date_is_rejected(self, admin_ctx):
+        client, token = admin_ctx
+        resp = client.get("/lessons?from=not-a-date", headers=_auth(token))
+        assert resp.status_code == 422
+
+    def test_range_never_widens_tenant_scope(self, client, test_engine):
+        _provision_user(
+            test_engine, "range-a@example.com", "password1",
+            tenant_id=SCHOOL_A,
+            permission_codes=("teaching.view", "teaching.create", "teaching.update"),
+        )
+        _provision_user(
+            test_engine, "range-b@example.com", "password1",
+            tenant_id=SCHOOL_B,
+            permission_codes=("teaching.view", "teaching.create", "teaching.update"),
+        )
+        token_a = _switch(client, _login(client, "range-a@example.com", "password1"), SCHOOL_A)
+        token_b = _switch(client, _login(client, "range-b@example.com", "password1"), SCHOOL_B)
+        self._create_on(client, token_a, 1, "2026-08-25")
+        self._create_on(client, token_b, 2, "2026-08-25")
+        window = "?from=2026-08-22&to=2026-08-28"
+        assert self._numbers(client.get(f"/lessons{window}", headers=_auth(token_a))) == [1]
+        assert self._numbers(client.get(f"/lessons{window}", headers=_auth(token_b))) == [2]
+

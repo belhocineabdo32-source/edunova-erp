@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import date
 
 from app.domains.shared.read_repository import IReadRepository
 from app.domains.shared.repository import Repository
@@ -23,17 +24,41 @@ class LessonRepository(Repository["Lesson"], IReadRepository[Lesson, str]):
     @abstractmethod
     def update(self, lesson: Lesson) -> None: ...
 
-    @abstractmethod
-    def list_all(self) -> list[Lesson]: ...
+    # ACT-09 (S-6): ``date_from``/``date_to`` are OPTIONAL calendar-date
+    # bounds, INCLUSIVE at both ends, applied in SQL against the lesson date.
+    # Omitting both preserves the previous unfiltered contract exactly. A
+    # lesson with no date is never inside a bounded range.
 
     @abstractmethod
-    def list_by_group(self, group_id: str) -> list[Lesson]: ...
+    def list_all(
+        self,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]: ...
 
     @abstractmethod
-    def list_by_teacher(self, teacher_id: str) -> list[Lesson]: ...
+    def list_by_group(
+        self,
+        group_id: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]: ...
 
     @abstractmethod
-    def list_by_status(self, status: str) -> list[Lesson]: ...
+    def list_by_teacher(
+        self,
+        teacher_id: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]: ...
+
+    @abstractmethod
+    def list_by_status(
+        self,
+        status: str,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Lesson]: ...
 
     @abstractmethod
     def count_completed_in_level(

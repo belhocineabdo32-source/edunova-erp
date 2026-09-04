@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type Group, type GroupPayload, type LevelRef } from '../api/client'
+import { api, type EducationalSegmentValue, type Group, type GroupPayload, type LevelRef } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Operational CRUD Phase 1 · Sprint 2 — Groups form (create + edit).
 // Uses the certified GroupCreate / GroupUpdate contract
@@ -11,8 +12,15 @@ import { useAuth } from '../auth/AuthContext'
 // The form NEVER sends tenant_id — the backend resolves it server-side.
 // Create requires subject/program/level references (loaded from the
 // existing reference APIs when the user holds the view permissions).
+//
+// Registration UX-01: an optional Educational Segment (K/T/S/GA) is
+// explicit on the Group (RATIFIED — never derived). Choosing a Segment
+// makes the Group operational: the server generates the immutable code
+// (e.g. EN-K-L2-G01) and preserves any Code entered as legacy_source_code.
+// The final code is always server-authoritative.
 
 const GROUP_STATUSES = ['PLANNING', 'OPEN', 'ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED']
+const GROUP_SEGMENTS: EducationalSegmentValue[] = ['K', 'T', 'S', 'GA']
 
 const EMPTY = {
   code: '',
@@ -22,6 +30,7 @@ const EMPTY = {
   max_capacity: '30',
   status: 'PLANNING',
   is_active: 'true',
+  segment: '',
   subject_id: '',
   program_id: '',
   curriculum_id: '',
@@ -94,6 +103,7 @@ export default function GroupForm() {
         max_capacity: String(g.max_capacity ?? 30),
         status: g.status ?? 'PLANNING',
         is_active: g.is_active === false ? 'false' : 'true',
+        segment: g.segment ?? '',
         subject_id: g.subject_id ?? '',
         program_id: g.program_id ?? '',
         curriculum_id: '',
@@ -104,7 +114,7 @@ export default function GroupForm() {
   }, [isEdit, groupId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} groups.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const set = (key: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -156,6 +166,9 @@ export default function GroupForm() {
       payload.subject_id = form.subject_id
       payload.program_id = form.program_id
       payload.level_id = form.level_id
+      if (form.segment) {
+        payload.segment = form.segment as EducationalSegmentValue
+      }
     }
     const r = isEdit
       ? await api.put<Group>(`/api/v1/groups/${groupId}`, payload)
@@ -186,8 +199,9 @@ export default function GroupForm() {
       {error ? <ErrorState message={error} /> : null}
       {!isEdit && !canLoadRefs ? (
         <div className="alert alert-info" role="note" style={{ marginBottom: 12 }}>
-          You need subjects.view, programs.view, curriculum.view and levels.view to create a group
-          (reference lists are required by the backend contract). Edit access for existing groups remains available.
+          {permissionDenied(['subjects.view', 'programs.view', 'curriculum.view', 'levels.view'])} A
+          new group needs those lists to name its subject, program, curriculum and level.
+          Editing existing groups remains available.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>
@@ -264,9 +278,26 @@ export default function GroupForm() {
                   ))}
                 </select>
               </div>
+              <div className="field">
+                <label className="label" htmlFor="segment">Educational Segment</label>
+                <select id="segment" className="select" style={{ width: '100%' }} value={form.segment} onChange={set('segment')}>
+                  <option value="">— Manual code (no segment) —</option>
+                  {GROUP_SEGMENTS.map((s) => (
+                    <option key={s} value={s}>{s} · {s === 'K' ? 'Kids' : s === 'T' ? 'Teen' : s === 'S' ? 'Senior' : 'Grand Adolescent'}</option>
+                  ))}
+                </select>
+              </div>
             </>
           ) : null}
         </div>
+        {!isEdit && form.segment ? (
+          <div className="alert alert-info" role="note" style={{ marginTop: 12 }}>
+            Educational Segment selected — the server will generate the immutable operational
+            group code ({form.subject_id ? 'Subject' : '<subject>'}-{form.segment}-Level-NN, e.g. EN-K-L2-G01)
+            and preserve the Code you entered above as the legacy reference. Segment is explicit on the
+            Group and never derived from age, grade, program, curriculum, publisher or textbook.
+          </div>
+        ) : null}
         <div className="toolbar" style={{ marginTop: 16 }}>
           <button className="btn btn-primary" type="submit" disabled={busy || (!isEdit && !canLoadRefs)}>
             {busy ? 'Saving…' : isEdit ? 'Save group' : 'Create group'}

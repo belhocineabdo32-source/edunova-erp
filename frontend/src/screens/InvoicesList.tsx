@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api, type FinanceInvoice } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
+import { fmtDA, invoiceStatusLabel } from '../api/financeFormat'
 
 // Invoices list (certified surface; finance.invoice_view).
 
@@ -26,7 +28,7 @@ export default function InvoicesList() {
     void load()
   }, [canView])
 
-  if (!canView) return <EmptyState title="No access" hint="You need finance.invoice_view to view invoices." />
+  if (!canView) return <EmptyState title="No access" hint={permissionDenied('finance.invoice_view', { contact: true })} />
 
   return (
     <div>
@@ -48,9 +50,9 @@ export default function InvoicesList() {
                 <tr key={inv.id}>
                   <td>{inv.number}</td>
                   <td>{inv.due_date}</td>
-                  <td>{inv.amount}</td>
-                  <td>{inv.balance}</td>
-                  <td><StatusBadge status={inv.status} /></td>
+                  <td>{fmtDA(inv.amount)}</td>
+                  <td>{fmtDA(inv.balance)}</td>
+                  <td><StatusBadge status={inv.status} label={invoiceStatusLabel(inv.status)} /></td>
                   <td><Link to={`/finance/invoices/${inv.id}`}>View</Link></td>
                 </tr>
               ))}

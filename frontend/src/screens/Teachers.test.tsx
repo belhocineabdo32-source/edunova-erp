@@ -261,6 +261,29 @@ describe('TeacherDetail lifecycle', () => {
   })
 })
 
+describe('TeacherDetail compensation gate (OWNER DECISION D-3B, acceptance criterion 7)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('renders the Salary row when the caller holds teachers.compensation.view', async () => {
+    renderAt(`/teachers/${TEACHER_ID}`, ['teachers.view', 'teachers.compensation.view'])
+    await waitFor(() => expect(screen.getByText('Prof One')).toBeTruthy())
+    // The label and the seeded figure are both present for a holder.
+    expect(screen.getByText('Salary')).toBeTruthy()
+    expect(screen.getByText('2500.00')).toBeTruthy()
+  })
+
+  it('does NOT render the Salary row when the caller lacks teachers.compensation.view', async () => {
+    // teachers.view ALONE must not surface compensation — the exact leak the
+    // owner mandated closing at the UI layer (the backend already emits null).
+    renderAt(`/teachers/${TEACHER_ID}`, ['teachers.view'])
+    await waitFor(() => expect(screen.getByText('Prof One')).toBeTruthy())
+    // Profile still renders; only the Salary row is gated away.
+    expect(screen.getByText('T1')).toBeTruthy()
+    expect(screen.queryByText('Salary')).toBeNull()
+    expect(screen.queryByText('2500.00')).toBeNull()
+  })
+})
+
 describe('Lesson integration (teacher selector)', () => {
   beforeEach(() => vi.restoreAllMocks())
 

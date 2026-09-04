@@ -12,7 +12,9 @@ from app.application.finance.dtos import (
     InvoiceDTO,
     PaymentDTO,
     RefundDTO,
+    StudentAccountDTO,
 )
+from app.application.finance.read_models import StudentAccountReadModel
 from app.application.finance.queries import (
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
@@ -24,6 +26,7 @@ from app.application.finance.queries import (
     ListPaymentsByInvoiceQuery,
     ListRefundsByContractQuery,
     ListRefundsByInvoiceQuery,
+    ListStudentAccountsQuery,
 )
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
@@ -612,6 +615,34 @@ class ListPaymentsByInvoiceHandler(
             query.tenant_id, query.invoice_id
         )
         return Result.success([_payment_dto(p) for p in payments])
+
+
+class ListStudentAccountsHandler(
+    QueryHandler[
+        ListStudentAccountsQuery, Result[list[StudentAccountDTO], Failure]
+    ]
+):
+    """ACT-11 read model — GET /finance/student-accounts.
+
+    Aggregates in SQL what the Student Accounts screen used to join on the
+    client: course price, paid and remaining, one row per contract. It
+    reads; it never writes, so it takes no unit of work and no event
+    publisher, and Finance stays single-writer.
+
+    It computes nothing the certified chain does not already support. No
+    outstanding, ageing, overdue, delinquency, reminder or pro-rated
+    figure appears here — each is blocked by GD-1 (GOV-04) — and no total
+    spans contracts, students or families (GOV-02, GOV-10, OD-8)."""
+
+    def __init__(self, accounts: StudentAccountReadModel) -> None:
+        self._accounts = accounts
+
+    def handle(
+        self, query: ListStudentAccountsQuery
+    ) -> Result[list[StudentAccountDTO], Failure]:
+        return Result.success(
+            self._accounts.list_by_tenant(query.tenant_id)
+        )
 
 
 class CreateRefundHandler(

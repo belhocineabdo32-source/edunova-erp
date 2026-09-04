@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import (
     Mapped,
@@ -74,6 +75,19 @@ class Program(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
+        nullable=False,
+    )
+
+    # ACT-23 (ADR-033 §20.6, Amendment A2): the program declares whether a
+    # placement test is required. ``BOOLEAN NOT NULL DEFAULT false`` — the
+    # server default is what lets migration e5f6a7b8c3d4 add a NOT NULL column
+    # to a populated table without changing any existing program's behaviour.
+    # Not on Curriculum, Level or Scope (§20.6), and there is no
+    # ``PlacementPolicy`` companion (§20.8 keeps it forbidden).
+    requires_placement_test: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=false(),
         nullable=False,
     )
 

@@ -14,6 +14,12 @@ class CreateProgramCommand(Command):
     description: str | None = None
     display_order: int = 1
     is_active: bool = True
+    # ACT-23: defaulted false, so an omitted field means "no placement
+    # requirement" rather than an unset one. There is no
+    # ``SetPlacementRequirement`` command — ADR-033 §20.8's released command
+    # list is Admission's three and contains no Program command, and a boolean
+    # detail is edited through the existing PUT surface (§20.9).
+    requires_placement_test: bool = False
 
 
 @dataclass(frozen=True)

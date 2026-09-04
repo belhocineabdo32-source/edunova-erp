@@ -70,6 +70,8 @@ Verified facts (prior audits):
 | To reopen | Only the `book_package`/`assessment_plan`/`BookPrice` configuration vocabulary — via this new ADR, with new ratified schema decisions required separately |
 | Proposed action | Ratify the reopen; keep the frozen production vocabulary for programs/levels |
 
+**Clarifying note — 2026-08-24 (act GOV-03; authority ADR-033 §20, Amendment A2).** This ADR's re-affirmation of the ADR-031 §9 freeze is narrowed by **exactly one column and nothing more**: `programs.requires_placement_test` (`BOOLEAN NOT NULL DEFAULT false`, additive, on `programs`). `PlacementPolicy` in the row above **remains forbidden** — a flag declares *whether* placement is required, a policy would decide *how*, and ADR-033 §20.2 rules the *how* Admission-owned. The configuration surface this ADR introduces acquires **no** placement dimension: `curricula`, `scopes` and `levels` gain nothing, and the §7 reopening of the Assessment *configuration* surface is neither relied on nor extended by that ruling (the six assessment types, `PLACEMENT` among them, and `assessment_type` stay forbidden — ADR-034 §13 as clarified on the same date).
+
 ## 7. ADR-034 Reconciliation (analysis)
 
 | Aspect | Finding |

@@ -35,27 +35,39 @@ from app.application.group.commands import (
     TransitionGroupCommand,
     UpdateGroupCommand,
 )
-from app.application.group.dtos import GroupDTO
+from app.application.group.dtos import GroupDTO, GroupOccupancyDTO
 from app.application.group.handlers import (
     CreateGroupHandler,
     DeleteGroupHandler,
     GetGroupByIdHandler,
+    GetGroupOccupancyHandler,
     ListGroupsHandler,
     TransitionGroupHandler,
     UpdateGroupHandler,
     _ReferenceValidator,
 )
-from app.application.group.queries import GetGroupByIdQuery, ListGroupsQuery
+from app.application.group.queries import (
+    GetGroupByIdQuery,
+    GetGroupOccupancyQuery,
+    ListGroupsQuery,
+)
 from app.db.session import get_db
 from app.domains.group.value_objects.group_status import GroupStatus
 from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.identifier import GroupId
 from app.domains.shared.result import Failure, Result
 from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.persistence.enrollment.enrollment_repository import (
+    SqlAlchemyEnrollmentRepository,
+)
 from app.infrastructure.persistence.group.group_repository import (
     SqlAlchemyGroupRepository,
 )
+from app.infrastructure.persistence.identifier.identifier_sequence_repository import (
+    IdentifierSequenceRepository,
+)
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.application.identifier.sequence_service import IdentifierSequenceService
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
@@ -69,7 +81,6 @@ router = APIRouter(prefix="/groups", tags=["Groups"])
 # ---------------------------------------------------------------------------
 
 class GroupBase(BaseModel):
-    code: str = Field(max_length=20)
     name: str = Field(max_length=100)
     branch: str | None = Field(default=None, max_length=100)
     min_capacity: int = Field(default=1, ge=1)
@@ -81,6 +92,13 @@ class GroupBase(BaseModel):
 
 
 class GroupCreate(GroupBase):
+    """RATIFIED identifier system: when ``segment`` (K/T/S/GA) is provided
+    the operational code ``EN-K-L2-G02`` is generated server-side and any
+    client ``code`` is preserved as ``legacy_source_code``; otherwise a
+    manual ``code`` is used (legacy/manual path)."""
+
+    code: str | None = Field(default=None, max_length=20)
+    segment: str | None = None
     subject_id: str
     program_id: str
     level_id: str
@@ -97,6 +115,8 @@ class GroupUpdate(BaseModel):
     subject_id: str | None = None
     program_id: str | None = None
     level_id: str | None = None
+    # Immutable for operational groups (rejected by the handler).
+    segment: str | None = None
 
 
 class GroupResponse(GroupBase):
@@ -104,6 +124,9 @@ class GroupResponse(GroupBase):
 
     id: str
     school_id: str
+    code: str
+    segment: str | None = None
+    legacy_source_code: str | None = None
     subject_id: str
     program_id: str
     level_id: str
@@ -118,6 +141,20 @@ class TransitionGroupRequest(BaseModel):
     status: GroupStatus
 
 
+class GroupOccupancyResponse(BaseModel):
+    """CAP-04 — the occupied-seat fact for one group (OD-G7).
+
+    A separate, additive read model: ``GroupResponse`` is untouched, so no
+    existing group read gains a count. The two fields are the whole contract —
+    no available seats, no capacity, no full/available state, no percentage,
+    no threshold — because OD-G7 authorized the fact and nothing derived from
+    comparing it to ``max_capacity``.
+    """
+
+    group_id: str
+    occupied_count: int
+
+
 # ---------------------------------------------------------------------------
 # Mapping + DI (application adapters — never in app/domains/)
 # ---------------------------------------------------------------------------
@@ -127,6 +164,8 @@ def _to_response(dto: GroupDTO) -> GroupResponse:
         id=dto.id,
         school_id=dto.tenant_id,
         code=dto.code,
+        segment=dto.segment,
+        legacy_source_code=dto.legacy_source_code,
         name=dto.name,
         branch=dto.branch,
         min_capacity=dto.min_capacity,
@@ -144,6 +183,18 @@ def _to_response(dto: GroupDTO) -> GroupResponse:
 
 def _repo(db: Session, tenant_id: str) -> SqlAlchemyGroupRepository:
     return SqlAlchemyGroupRepository(db, tenant_id=tenant_id)
+
+
+def _occupancy_repo(db: Session, tenant_id: str) -> SqlAlchemyEnrollmentRepository:
+    """CAP-04 — the ``GroupOccupancyRepository`` adapter, tenant-scoped.
+
+    ``enrollments`` belongs to the Enrollment bounded context, so the count
+    comes from its repository (the same adapter that already implements the
+    aggregate and paged-read ports) rather than from a new persistence model.
+    Scoping it with the authenticated tenant here is what makes another
+    tenant's group count 0 (ADR-027 / ID-008A F4).
+    """
+    return SqlAlchemyEnrollmentRepository(db, tenant_id=tenant_id)
 
 
 def _validator(db: Session) -> _ReferenceValidator:
@@ -215,8 +266,21 @@ def list_groups(
     db: Session = Depends(get_db),
     limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
     offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
+    # ACT-29 (Enrollment V2) — optional academic-path filters. The enrolment
+    # desk asks for "the groups this enrollment could join", which is an
+    # equality on the three columns the group already carries; answering it
+    # server-side keeps the desk from paging the whole catalogue and filtering
+    # in the browser. Omit them and this is the list that shipped.
+    subject_id: str | None = Query(default=None, description="Only groups on this subject"),
+    program_id: str | None = Query(default=None, description="Only groups on this program"),
+    level_id: str | None = Query(default=None, description="Only groups on this level"),
 ):
-    dtos = _run_query(ListGroupsHandler(_repo(db, tenant_id)), ListGroupsQuery())
+    dtos = _run_query(
+        ListGroupsHandler(_repo(db, tenant_id)),
+        ListGroupsQuery(
+            subject_id=subject_id, program_id=program_id, level_id=level_id
+        ),
+    )
     sliced = dtos[offset : offset + limit]
     return [_to_response(d) for d in sliced]
 
@@ -236,6 +300,39 @@ def get_group(
     return _to_response(dto)
 
 
+@router.get("/{group_id}/occupancy", response_model=GroupOccupancyResponse)
+def get_group_occupancy(
+    group_id: str,
+    current_user=Depends(require_permission("groups.view")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """CAP-04 — how many seats of this group are occupied (OD-G7).
+
+    A seat is occupied when the enrollment is ``ACTIVE`` **and** its current
+    group is this group; ``PAUSED``, ``PENDING``, ``WAITING_PLACEMENT``,
+    ``WAITING_PAYMENT`` and every terminal status do not occupy one. The count
+    is a SQL ``COUNT`` — no roster is loaded and no other group is scanned.
+
+    Bounded sub-resource of the group, following the ``POST
+    /groups/{id}/status`` precedent, so ``GET /groups`` and ``GET
+    /groups/{id}`` keep exactly the payload they ship today. Authorization is
+    the existing ``groups.view`` permission (no new permission, no role name)
+    and the ownership probe runs first, so another tenant's group is 403 and an
+    unknown group is 404 rather than a count of 0.
+    """
+    _probe_owned(db, group_id, tenant_id)
+    dto: GroupOccupancyDTO = _run_query(
+        GetGroupOccupancyHandler(
+            _repo(db, tenant_id), _occupancy_repo(db, tenant_id)
+        ),
+        GetGroupOccupancyQuery(GroupId(group_id)),
+    )
+    return GroupOccupancyResponse(
+        group_id=dto.group_id, occupied_count=dto.occupied_count
+    )
+
+
 @router.post("", response_model=GroupResponse, status_code=status.HTTP_201_CREATED)
 def create_group(
     data: GroupCreate,
@@ -246,6 +343,47 @@ def create_group(
     repo = _repo(db, tenant_id)
     uow = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
+
+    # RATIFIED identifier system: when an Educational Segment is provided
+    # the operational code EN-<SUBJECT>-<SEGMENT>-<LEVEL>-G<NN> is generated
+    # server-side (atomic, concurrency-safe) and any client code is
+    # preserved as legacy_source_code. Without a segment, a manual code is
+    # used (legacy/manual path preserved for existing integrations).
+    segment = data.segment
+    legacy = None
+    if segment is not None:
+        subject = SubjectRepository(db).get_by_id(data.subject_id)
+        # RATIFIED: the Group-code subject segment is the canonical
+        # Subject.token, used verbatim — never subject.code/subject.name.
+        # A Subject without a canonical token blocks generation explicitly.
+        if subject is None or subject.token is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Subject has no canonical token — operational group "
+                    "code cannot be generated"
+                ),
+            )
+        level = LevelRepository(db).get_by_id(data.level_id)
+        code = IdentifierSequenceService(
+            IdentifierSequenceRepository(db)
+        ).next_group_code(
+            tenant_id,
+            data.subject_id,
+            subject.token,
+            segment,
+            data.level_id,
+            level.code if level is not None else None,
+        )
+        legacy = data.code or None
+    elif data.code is not None:
+        code = data.code
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Group code is required when no educational segment is provided",
+        )
+
     return _run_command(
         CreateGroupHandler(repo, uow, publisher, _validator(db)),
         CreateGroupCommand(
@@ -253,7 +391,9 @@ def create_group(
             subject_id=data.subject_id,
             program_id=data.program_id,
             level_id=data.level_id,
-            code=data.code,
+            code=code,
+            segment=segment,
+            legacy_source_code=legacy,
             name=data.name,
             branch=data.branch,
             min_capacity=data.min_capacity,

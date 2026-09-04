@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type AssessmentCreatePayload, type LevelRef, type ReferenceItem, type Student } from '../api/client'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Assessment create form — mirrors the certified AssessmentCreate
 // (extra=forbid): program_id*, level_id*, student_ids* (min 1),
@@ -65,7 +66,7 @@ export default function AssessmentForm() {
   }
 
   if (!canCreate) {
-    return <EmptyState title="No access" hint="You need assessment.create to create assessments." />
+    return <EmptyState title="No access" hint={permissionDenied('assessment.create', { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -103,7 +104,8 @@ export default function AssessmentForm() {
       {error ? <ErrorState message={error} /> : null}
       {!canLoadRefs ? (
         <div className="alert alert-info" role="note">
-          You need programs.view, levels.view, students.view and groups.view to load the assessment reference data required by the backend contract.
+          {permissionDenied(['programs.view', 'levels.view', 'students.view', 'groups.view'])} The
+          assessment form needs those lists to offer a program, level, student and group.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>

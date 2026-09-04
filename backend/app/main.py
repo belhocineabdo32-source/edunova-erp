@@ -1,18 +1,23 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.academic_years import router as academic_years_router
 # BCMP-006 (Admission BC — ADR-033)
 from app.api.v1 import admission as admission_api
 from app.api.v1 import assessment as assessment_api
-from app.api.v1.attendance import router as attendance_router
-from app.api.v1.classes import (
-    router as classes_router,
-)
-from app.api.v1.enrollments import router as enrollments_router
+
 # BCMP-008 (Finance BC — ADR-035)
 from app.api.v1 import finance as finance_api
 from app.api.v1 import subjects as subjects_api
+from app.api.v1.academic_years import router as academic_years_router
+from app.api.v1.attendance import router as attendance_router
+from app.api.v1.books import router as books_router  # ADR-044 Phase 2
+from app.api.v1.certificates import router as certificates_router  # ADR-045 T4
+from app.api.v1.classes import (
+    router as classes_router,
+)
+from app.api.v1.curricula import router as curricula_router  # ADR-044 Phase 1
+from app.api.v1.documents import router as documents_router  # ADR-045 T3
+from app.api.v1.enrollments import router as enrollments_router
 from app.api.v1.groups import router as groups_router
 
 # New Identity API (ID-006)
@@ -39,21 +44,21 @@ from app.api.v1.identity import (
 )
 from app.api.v1.lessons import router as lessons_router  # BCMP-001 (Teaching BC)
 from app.api.v1.levels import router as levels_router
-from app.api.v1.curricula import router as curricula_router  # ADR-044 Phase 1
-from app.api.v1.scopes import router as scopes_router  # ADR-044 Phase 1
-from app.api.v1.templates import router as templates_router  # ADR-045 T1
+from app.api.v1.programs import (
+    router as programs_router,
+)
+from app.api.v1.receipts import router as receipts_router  # ADR-045 T5
 from app.api.v1.reports import (
     operational_forms_router,
     reports_router,
 )  # ADR-045 T2
-from app.api.v1.documents import router as documents_router  # ADR-045 T3
-from app.api.v1.receipts import router as receipts_router  # ADR-045 T5
-from app.api.v1.certificates import router as certificates_router  # ADR-045 T4
-from app.api.v1.programs import (
-    router as programs_router,
-)
+from app.api.v1.scopes import router as scopes_router  # ADR-044 Phase 1
 from app.api.v1.students import router as students_router
+from app.api.v1.teacher_assignments import (
+    router as teacher_assignments_router,
+)  # ACT-28 (GOV-11)
 from app.api.v1.teachers import router as teachers_router
+from app.api.v1.templates import router as templates_router  # ADR-045 T1
 from app.core.config import settings
 from app.db import base as _db_base  # noqa: F401
 from app.handlers import register_exception_handlers
@@ -94,7 +99,12 @@ app.include_router(curricula_router)  # ADR-044 Phase 1 (Q1)
 app.include_router(classes_router)
 app.include_router(levels_router)
 app.include_router(scopes_router)  # ADR-044 Phase 1 (Q3)
+app.include_router(books_router)  # ADR-044 Phase 2 (Books Configuration)
 app.include_router(groups_router)
+# ACT-28 (GOV-11) — the Group-owned teacher assignment. Registered after the
+# groups router: the paths are Group-owned (``/groups/{id}/teachers``) plus one
+# teacher-side read, and the gate stays ``groups.*`` on all four routes.
+app.include_router(teacher_assignments_router)
 app.include_router(enrollments_router)
 app.include_router(attendance_router)
 # BCMP-006 (Admission BC — ADR-033)

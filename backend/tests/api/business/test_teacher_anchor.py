@@ -213,6 +213,11 @@ def admin_token(client, engine, school) -> str:
             "teachers.view",
             "teachers.create",
             "teachers.update",
+            # OWNER DECISION D-3B: School Admin RETAINS compensation
+            # visibility during the transition, so the salary field is
+            # emitted in this fixture's responses (test_update_preserves_
+            # contract_fields asserts salary == "95000.00").
+            "teachers.compensation.view",
         ),
     )
     token = _login(client, "admin@example.com", "adminpass1")

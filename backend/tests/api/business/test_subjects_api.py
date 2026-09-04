@@ -262,6 +262,17 @@ class TestCreateSubject:
         assert body["is_active"] is True
         assert "version" not in body  # ConcurrencyToken never exposed
         assert "tenant_id" not in body  # tenant is ambient (ADR-027)
+        assert "token" not in body  # canonical token is system-managed (RATIFIED 2026-08-19)
+
+    def test_create_cannot_set_canonical_token(self, admin_ctx) -> None:
+        client, token, _ = admin_ctx
+        # The canonical Subject token is system-level — a client payload
+        # containing `token` is rejected (extra='forbid'), never accepted.
+        resp = client.post(
+            "/subjects", json=_create_payload(token="EN"),
+            headers=_auth(token),
+        )
+        assert resp.status_code == 422, resp.text
 
     def test_duplicate_code_is_conflict(self, admin_ctx) -> None:
         client, token, _ = admin_ctx
@@ -385,6 +396,17 @@ class TestUpdateSubject:
             headers=_auth(token),
         )
         assert resp.status_code == 409, resp.text
+
+    def test_update_cannot_change_canonical_token(self, admin_ctx) -> None:
+        client, token, _ = admin_ctx
+        body = _create_subject_api(client, token)
+        resp = client.put(
+            f"/subjects/{body['id']}",
+            json={"token": "EN"},
+            headers=_auth(token),
+        )
+        # token is not an editable Subject setting — rejected (extra='forbid').
+        assert resp.status_code == 422, resp.text
 
     def test_update_missing_is_not_found(self, admin_ctx) -> None:
         client, token, _ = admin_ctx

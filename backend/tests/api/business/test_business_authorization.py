@@ -125,6 +125,14 @@ def test_engine(tmp_path_factory):
         conn.execute(
             text("CREATE INDEX ix_students_tenant_id ON students (tenant_id)")
         )
+        # GO — EXECUTE — Arabic Name Fields (2026-08-20): emulate migration
+        # d4e5f6a7b8c9 (independent, NULLABLE Arabic identity columns).
+        conn.execute(
+            text("ALTER TABLE students ADD COLUMN first_name_ar VARCHAR(100)")
+        )
+        conn.execute(
+            text("ALTER TABLE students ADD COLUMN last_name_ar VARCHAR(100)")
+        )
     # BCMP-011 (ADR-038 §8): the legacy ORM ``academic_years`` table is
     # created WITHOUT the additive modernization columns (frozen ORM
     # model); apply the migration shape (R-5) exactly as the live

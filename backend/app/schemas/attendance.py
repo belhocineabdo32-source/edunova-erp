@@ -35,3 +35,20 @@ class AttendanceResponse(AttendanceRecordCreate):
     id: str
     school_id: str
     recorded_at: datetime
+
+
+class AttendanceRosterEntry(BaseModel):
+    """ACT-12 - one roster line. Carries no ``session_id``: the session is the
+    route path parameter, so a batch cannot span sessions (A-2)."""
+
+    enrollment_id: str
+    status: AttendanceStatus
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class AttendanceRosterCreate(BaseModel):
+    """ACT-12 - the attendance roster of one learning session, saved as a
+    single unit of work. ``entries`` must be non-empty; each enrollment may
+    appear at most once."""
+
+    entries: list[AttendanceRosterEntry] = Field(min_length=1)

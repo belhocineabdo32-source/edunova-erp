@@ -33,6 +33,7 @@ from app.domains.enrollment.events.enrollment_transferred import (
 )
 from app.domains.shared.identifier import EnrollmentId
 from tests.application.enrollment.test_enrollment_application import (
+    _NoopValidator,
     FakeEventPublisher,
     FakeUnitOfWork,
     InMemoryEnrollmentRepository,
@@ -237,7 +238,7 @@ class TestOpenEnrollmentInvariant:
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         first = handler.handle(
             CreateEnrollmentCommand(
@@ -262,7 +263,7 @@ class TestOpenEnrollmentInvariant:
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         first = handler.handle(
             CreateEnrollmentCommand(
@@ -291,7 +292,7 @@ class TestOpenEnrollmentInvariant:
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         first = handler.handle(
             CreateEnrollmentCommand(
@@ -315,7 +316,7 @@ class TestOpenEnrollmentInvariant:
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         first = handler.handle(
             CreateEnrollmentCommand(

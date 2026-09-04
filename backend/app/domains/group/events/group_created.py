@@ -14,6 +14,10 @@ class GroupCreated(DomainEvent):
     program_id: str
     level_id: str
     code: str
+    # RATIFIED identifier system — additive defaults keep legacy
+    # instantiations/consumers compatible.
+    segment: str | None = None
+    legacy_source_code: str | None = None
     name: str
     branch: str | None
     min_capacity: int

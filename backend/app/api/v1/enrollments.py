@@ -25,6 +25,13 @@ from app.api.v1.identity.dependencies import (
     require_permission,
 )
 from app.api.v1.identity.exceptions import ForbiddenHTTP
+from app.api.v1.identity.schemas import ErrorResponse
+from app.repositories.curriculum_repository import CurriculumRepository
+from app.repositories.group_repository import GroupRepository
+from app.repositories.level_repository import LevelRepository
+from app.repositories.program_repository import ProgramRepository
+from app.repositories.student_repository import StudentRepository
+from app.repositories.subject_repository import SubjectRepository
 from app.application.enrollment.commands import (
     ActivateEnrollmentCommand,
     AssignGroupEnrollmentCommand,
@@ -40,6 +47,7 @@ from app.application.enrollment.commands import (
 )
 from app.application.enrollment.dtos import EnrollmentDTO
 from app.application.enrollment.handlers import (
+    _EnrollmentReferenceValidator,
     ActivateEnrollmentHandler,
     AssignGroupEnrollmentHandler,
     CancelEnrollmentHandler,
@@ -47,9 +55,7 @@ from app.application.enrollment.handlers import (
     CreateEnrollmentHandler,
     FailEnrollmentHandler,
     GetEnrollmentByIdHandler,
-    ListEnrollmentsByStatusHandler,
-    ListEnrollmentsByStudentHandler,
-    ListEnrollmentsHandler,
+    ListEnrollmentsPageHandler,
     PauseEnrollmentHandler,
     PromoteEnrollmentHandler,
     ResumeEnrollmentHandler,
@@ -58,9 +64,7 @@ from app.application.enrollment.handlers import (
 )
 from app.application.enrollment.queries import (
     GetEnrollmentByIdQuery,
-    ListEnrollmentsByStatusQuery,
-    ListEnrollmentsByStudentQuery,
-    ListEnrollmentsQuery,
+    ListEnrollmentsPageQuery,
 )
 from app.application.unit_of_work import UnitOfWork
 from app.db.session import get_db
@@ -72,7 +76,11 @@ from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.persistence.enrollment.enrollment_repository import (
     SqlAlchemyEnrollmentRepository,
 )
+from app.infrastructure.persistence.identifier.identifier_sequence_repository import (
+    IdentifierSequenceRepository,
+)
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.application.identifier.sequence_service import IdentifierSequenceService
 
 router = APIRouter(prefix="/enrollments", tags=["Enrollments"])
 
@@ -122,6 +130,9 @@ class EnrollmentResponse(BaseModel):
     current_group_id: str | None
     level_code: str
     level_name: str
+    # RATIFIED identifier system — ENR-YYYY-NNNNNN (additive; nullable for
+    # historical records read from storage).
+    enrollment_number: str | None = None
     status: str
     version: int
     created_at: datetime | None = None
@@ -141,6 +152,7 @@ def _to_response(dto: EnrollmentDTO) -> EnrollmentResponse:
         current_group_id=dto.group_id,
         level_code=dto.level_code,
         level_name=dto.level_name,
+        enrollment_number=dto.enrollment_number,
         status=dto.status,
         version=dto.version,
         created_at=dto.created_at,
@@ -156,6 +168,19 @@ def _repo(db: Session, tenant_id: str) -> SqlAlchemyEnrollmentRepository:
     return SqlAlchemyEnrollmentRepository(db, tenant_id=tenant_id)
 
 
+def _enrollment_validator(db: Session) -> _EnrollmentReferenceValidator:
+    """ACADEMIC-01 — academic-context validator (legacy read-only repos,
+    same wiring as ``app.api.v1.groups._validator``)."""
+    return _EnrollmentReferenceValidator(
+        StudentRepository(db),
+        SubjectRepository(db),
+        ProgramRepository(db),
+        LevelRepository(db),
+        CurriculumRepository(db),
+        GroupRepository(db),
+    )
+
+
 def _probe_owned(db: Session, enrollment_id: str, tenant_id: str) -> None:
     """ID-008A F4 pattern: cross-tenant access is 403, not 404."""
     if _repo(db, tenant_id).exists_by_id(EnrollmentId(enrollment_id)):
@@ -168,23 +193,46 @@ def _probe_owned(db: Session, enrollment_id: str, tenant_id: str) -> None:
     )
 
 
+def _structured_error(code: str, message: str) -> dict:
+    """Platform-compatible error envelope (identity/exceptions.py parity) so
+    the frontend surfaces ``detail.message`` instead of 'Request failed (N)'
+    (ACADEMIC-01 P0-4)."""
+    return ErrorResponse(code=code, message=message, details=None).model_dump()
+
+
 def _fail(result: Result[object, Failure]) -> HTTPException:
     error = result.error_or_none()
     code = error.code if error is not None else "UNKNOWN"
-    detail = (error.message if error is not None else "Operation failed") or "Operation failed"
+    message = (error.message if error is not None else "Operation failed") or "Operation failed"
     if code == "NOT_FOUND":
-        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_structured_error(code, message),
+        )
     if code == "INVALID_STATE":
         # Legacy parity: activate-without-group was 422 (GroupRequired).
-        if "group must be assigned" in detail:
-            return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        if "group must be assigned" in message:
+            return HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=_structured_error(code, message),
+            )
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_structured_error(code, message),
+        )
     if code == "CONFLICT":
-        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+        return HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_structured_error(code, message),
+        )
     if code == "VALIDATION":
-        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_structured_error(code, message),
+        )
     return HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail,
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=_structured_error(code, message),
     )
 
 
@@ -192,7 +240,10 @@ def _run_command(handler, command) -> EnrollmentResponse:
     try:
         result = handler.handle(command)
     except ConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_structured_error("CONFLICT", str(exc)),
+        ) from exc
     if result.is_failure:
         raise _fail(result)
     return _to_response(result.unwrap())
@@ -213,28 +264,68 @@ def _run_query(handler, query):
 def list_enrollments(
     status_filter: str | None = Query(default=None, alias="status"),
     student_id: str | None = None,
+    group_id: str | None = Query(
+        default=None,
+        description=(
+            "ACT-10: optional group roster filter - the enrollments whose "
+            "CURRENT group is this group. Membership a later assignment "
+            "closed is history and is never part of a roster."
+        ),
+    ),
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Pilot pagination: max rows (ADR-043)",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Pilot pagination: row offset (ADR-043)",
+    ),
     current_user=Depends(require_permission("enrollments.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
 ):
+    """List enrollments for the active tenant.
+
+    The filters are alternatives, not a conjunction - the shipped contract of
+    this route resolves the first one supplied, in the order ``group_id``,
+    ``status``, ``student_id``. Omitting all three returns every enrollment in
+    the tenant, exactly as before (ACT-10 leaves the unfiltered contract
+    untouched).
+
+    ``group_id`` (ACT-10 / E-5) makes a roster one bounded query instead of a
+    client scan over every enrollment. It narrows the result and never widens
+    tenant scope, which stays enforced by the repository (ID-008A F4): a group
+    id from another tenant matches nothing rather than confirming the group
+    exists. A roster length is not a capacity or occupancy figure - group
+    capacity and demand thresholds are NOT_DECIDED (G-2, G-7).
+
+    CAP-02: ``limit``/``offset`` reach the database as ``LIMIT``/``OFFSET``,
+    applied AFTER the resolved filter, so the tenant-wide collection is never
+    materialized to be sliced afterwards. The response stays the same bare
+    list - no envelope, no total count (none was ever exposed here).
+    """
     repo = _repo(db, tenant_id)
-    if status_filter is not None:
-        if status_filter not in EnrollmentStatus.valid_statuses():
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invalid status: {status_filter}",
-            )
-        result = _run_query(
-            ListEnrollmentsByStatusHandler(repo),
-            ListEnrollmentsByStatusQuery(status_filter),
+    if status_filter is not None and status_filter not in EnrollmentStatus.valid_statuses():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid status: {status_filter}",
+        )
+    if group_id is not None:
+        query = ListEnrollmentsPageQuery(group_id=group_id, limit=limit, offset=offset)
+    elif status_filter is not None:
+        query = ListEnrollmentsPageQuery(
+            status=status_filter, limit=limit, offset=offset
         )
     elif student_id is not None:
-        result = _run_query(
-            ListEnrollmentsByStudentHandler(repo),
-            ListEnrollmentsByStudentQuery(student_id),
+        query = ListEnrollmentsPageQuery(
+            student_id=student_id, limit=limit, offset=offset
         )
     else:
-        result = _run_query(ListEnrollmentsHandler(repo), ListEnrollmentsQuery())
+        query = ListEnrollmentsPageQuery(limit=limit, offset=offset)
+    result = _run_query(ListEnrollmentsPageHandler(repo), query)
     return [_to_response(dto) for dto in result]
 
 
@@ -248,8 +339,15 @@ def create_enrollment(
     repo = _repo(db, tenant_id)
     uow: UnitOfWork = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
+    # RATIFIED identifier system: ENR-YYYY-NNNNNN generated inside the
+    # create operation, in the same transaction as the row insert.
+    enrollment_number = IdentifierSequenceService(
+        IdentifierSequenceRepository(db)
+    ).next_enrollment_number(tenant_id)
     return _run_command(
-        CreateEnrollmentHandler(repo, uow, publisher),
+        CreateEnrollmentHandler(
+            repo, uow, publisher, _enrollment_validator(db),
+        ),
         CreateEnrollmentCommand(
             student_id=data.student_id,
             subject_id=data.subject_id,
@@ -260,6 +358,7 @@ def create_enrollment(
             tenant_id=tenant_id,
             group_id=data.group_id,
             initial_status=data.initial_status,
+            enrollment_number=enrollment_number,
         ),
     )
 
@@ -297,7 +396,9 @@ def assign_group(
     _probe_owned(db, enrollment_id, tenant_id)
     repo, uow, publisher = _command_context(db, tenant_id)
     return _run_command(
-        AssignGroupEnrollmentHandler(repo, uow, publisher),
+        AssignGroupEnrollmentHandler(
+            repo, uow, publisher, _enrollment_validator(db),
+        ),
         AssignGroupEnrollmentCommand(EnrollmentId(enrollment_id), data.group_id),
     )
 
@@ -313,7 +414,9 @@ def transfer_group(
     _probe_owned(db, enrollment_id, tenant_id)
     repo, uow, publisher = _command_context(db, tenant_id)
     return _run_command(
-        TransferEnrollmentCommandHandler(repo, uow, publisher),
+        TransferEnrollmentCommandHandler(
+            repo, uow, publisher, _enrollment_validator(db),
+        ),
         TransferEnrollmentCommand(EnrollmentId(enrollment_id), data.group_id),
     )
 

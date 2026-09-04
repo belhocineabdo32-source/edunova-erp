@@ -33,6 +33,10 @@ export default defineConfig({
       '/curricula': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/levels': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/scopes': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      // ADR-044 Phase 2 — Books Configuration (root-mounted router).
+      '/book-source-books': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/book-products': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/book-packages': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/teachers': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/academic-years': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/classes': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },

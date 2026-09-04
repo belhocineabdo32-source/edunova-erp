@@ -66,17 +66,47 @@ class InMemoryLessonRepository(LessonRepository):
     def update(self, lesson: Lesson) -> None:
         self._store[lesson.id] = lesson
 
-    def list_all(self) -> list[Lesson]:
-        return list(self._store.values())
+    @staticmethod
+    def _in_range(lesson: Lesson, date_from, date_to) -> bool:
+        # ACT-09 parity with the SQL repository: inclusive bounds; a lesson
+        # with no date is never inside a bounded range.
+        if date_from is None and date_to is None:
+            return True
+        if lesson.date is None:
+            return False
+        day = lesson.date.date()
+        if date_from is not None and day < date_from:
+            return False
+        if date_to is not None and day > date_to:
+            return False
+        return True
 
-    def list_by_group(self, group_id: str) -> list[Lesson]:
-        return [lesson for lesson in self._store.values() if lesson.group_id == group_id]
+    def list_all(self, date_from=None, date_to=None) -> list[Lesson]:
+        return [
+            lesson for lesson in self._store.values()
+            if self._in_range(lesson, date_from, date_to)
+        ]
 
-    def list_by_teacher(self, teacher_id: str) -> list[Lesson]:
-        return [lesson for lesson in self._store.values() if lesson.teacher_id == teacher_id]
+    def list_by_group(self, group_id: str, date_from=None, date_to=None) -> list[Lesson]:
+        return [
+            lesson for lesson in self._store.values()
+            if lesson.group_id == group_id
+            and self._in_range(lesson, date_from, date_to)
+        ]
 
-    def list_by_status(self, status: str) -> list[Lesson]:
-        return [lesson for lesson in self._store.values() if lesson.status == status]
+    def list_by_teacher(self, teacher_id: str, date_from=None, date_to=None) -> list[Lesson]:
+        return [
+            lesson for lesson in self._store.values()
+            if lesson.teacher_id == teacher_id
+            and self._in_range(lesson, date_from, date_to)
+        ]
+
+    def list_by_status(self, status: str, date_from=None, date_to=None) -> list[Lesson]:
+        return [
+            lesson for lesson in self._store.values()
+            if lesson.status == status
+            and self._in_range(lesson, date_from, date_to)
+        ]
 
     def count_completed_in_level(self, program_code: str, level_code: str) -> int:
         return sum(

@@ -13,6 +13,10 @@ class CreateGroupCommand(Command):
     level_id: str
     code: str
     name: str
+    # RATIFIED identifier system: canonical Educational Segment
+    # (K/T/S/GA) + historical/source-system code preserved separately.
+    segment: str | None = None
+    legacy_source_code: str | None = None
     branch: str | None = None
     min_capacity: int = 1
     max_capacity: int = 30

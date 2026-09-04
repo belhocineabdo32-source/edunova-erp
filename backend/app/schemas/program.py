@@ -14,6 +14,14 @@ class ProgramBase(BaseModel):
 
     is_active: bool = True
 
+    # ACT-23 (ADR-033 §20.6/§20.8): the program declares whether a placement
+    # test is required. Defaulted false so an existing client that omits the
+    # field creates exactly what it created before. Set/cleared with
+    # ``programs.update``, read with ``programs.view`` — zero new permission
+    # codes (§20.9). The flag gates nothing on its own; the gate on admission
+    # approval is Admission's own guard and is ACT-25's (§20.7).
+    requires_placement_test: bool = False
+
 
 class ProgramCreate(ProgramBase):
     pass
@@ -29,6 +37,11 @@ class ProgramUpdate(BaseModel):
     display_order: int | None = None
 
     is_active: bool | None = None
+
+    # Optional-with-None like every other field here: the router forwards only
+    # ``exclude_unset`` keys, so omitting it leaves the flag untouched and
+    # sending ``false`` clears it.
+    requires_placement_test: bool | None = None
 
 
 class ProgramResponse(ProgramBase):

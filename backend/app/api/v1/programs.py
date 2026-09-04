@@ -13,6 +13,14 @@ Follows the ratified patterns:
     referenced-delete R-3), VALIDATION->400
   * lifecycle: boolean ``is_active`` only (ADR-031 §5 — NO status enum, no
     transitions); ``is_active`` is a plain PUT field
+
+ACT-23 (ADR-033 §20 Amendment A2) adds one field to the create/update/response
+bodies — ``requires_placement_test`` — and **no endpoint, no command and no
+permission code**. The URL surface is still the same five routes, the codes are
+still ``programs.view/create/update/delete`` (§20.9), and the flag is a plain
+PUT field on the same footing as ``is_active``. Nothing here reads the flag or
+acts on it: the gate on admission approval is Admission's own guard (§20.7,
+ACT-25), and no ``PlacementPolicy`` exists to consult (§20.8).
 """
 
 from __future__ import annotations
@@ -76,6 +84,10 @@ def _to_response(dto: ProgramDTO) -> ProgramResponse:
         description=dto.description,
         display_order=dto.display_order,
         is_active=dto.is_active,
+        # ACT-23 (ADR-033 §20.6/§20.8) — the one released Program column.
+        # ``version`` is still absent from the response: the flag is exposed,
+        # the ConcurrencyToken is not (ADR-028 P4).
+        requires_placement_test=dto.requires_placement_test,
         created_at=dto.created_at or datetime.now(),
         updated_at=dto.updated_at or datetime.now(),
     )
@@ -184,6 +196,7 @@ def create_program(
             description=data.description,
             display_order=data.display_order,
             is_active=data.is_active,
+            requires_placement_test=data.requires_placement_test,
         ),
     )
 

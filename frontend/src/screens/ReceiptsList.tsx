@@ -117,7 +117,7 @@ export default function ReceiptsList() {
           </div>
           {config ? (
             <p className="text-muted" role="note" style={{ marginTop: 8 }}>
-              Current: template {config.template_id.slice(0, 8)}… v{config.template_version}
+              Current: template {templates.find((t) => t.id === config.template_id)?.code ?? 'selected'} v{config.template_version}
               {config.numbering_enabled ? ` · numbering ${config.numbering_prefix}${String(config.next_sequence).padStart(6, '0')}` : ' · numbering disabled'}
             </p>
           ) : null}
@@ -131,13 +131,12 @@ export default function ReceiptsList() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>ID</th><th>Payment</th><th>Lifecycle</th><th>MIME</th><th>Size</th><th>Generated</th><th></th></tr>
+              <tr><th>Receipt</th><th>Lifecycle</th><th>MIME</th><th>Size</th><th>Generated</th><th></th></tr>
             </thead>
             <tbody>
               {receipts.map((r) => (
                 <tr key={r.id}>
-                  <td><Link to={`/receipts/${r.id}`}>{r.id.slice(0, 8)}…</Link></td>
-                  <td>{r.source_ref ?? '—'}</td>
+                  <td><Link to={`/receipts/${r.id}`}>{r.generated_at ? `Receipt — ${new Date(r.generated_at).toLocaleDateString()}` : 'Receipt'}</Link></td>
                   <td><StatusBadge status={r.lifecycle} /></td>
                   <td>{r.mime}</td>
                   <td>{r.size} B</td>

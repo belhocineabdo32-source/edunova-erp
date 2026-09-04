@@ -91,7 +91,18 @@ class Student(AggregateRoot[StudentId]):
     student_code: str
     first_name: str
     last_name: str
+    # GO — EXECUTE — Student Identity & Registration Arabic Name Fields
+    # (2026-08-20): independent, NULLABLE Arabic identity attributes. They
+    # are NOT derived from / transliterated out of first_name/last_name and
+    # are accepted as Unicode only. A missing Arabic name is an explicit
+    # NULL (never auto-generated, never inferred — see act + import
+    # contract). Latin first_name/last_name are unchanged.
+    first_name_ar: str | None = None
+    last_name_ar: str | None = None
     gender: Gender
+    # RATIFIED identifier system: historical/source-system identifier
+    # preserved separately from the canonical generated STU-YYYY-NNNNNN.
+    legacy_source_code: str | None = None
     birth_date: date | None = None
     email: str | None = None
     phone: str | None = None
@@ -110,7 +121,10 @@ class Student(AggregateRoot[StudentId]):
         student_code: str,
         first_name: str,
         last_name: str,
+        first_name_ar: str | None = None,
+        last_name_ar: str | None = None,
         gender: Gender,
+        legacy_source_code: str | None = None,
         birth_date: date | None = None,
         email: str | None = None,
         phone: str | None = None,
@@ -134,8 +148,11 @@ class Student(AggregateRoot[StudentId]):
             id=final_id,
             tenant_id=tenant_id,
             student_code=student_code,
+            legacy_source_code=legacy_source_code,
             first_name=first_name,
             last_name=last_name,
+            first_name_ar=first_name_ar,
+            last_name_ar=last_name_ar,
             gender=gender,
             birth_date=birth_date,
             email=email,
@@ -157,6 +174,8 @@ class Student(AggregateRoot[StudentId]):
                 student_code=student_code,
                 first_name=first_name,
                 last_name=last_name,
+                first_name_ar=first_name_ar,
+                last_name_ar=last_name_ar,
                 gender=gender.name,
                 birth_date=birth_date,
                 email=email,
@@ -176,6 +195,8 @@ class Student(AggregateRoot[StudentId]):
         student_code: str | None = None,
         first_name: str | None = None,
         last_name: str | None = None,
+        first_name_ar: str | None = None,
+        last_name_ar: str | None = None,
         gender: Gender | None = None,
         birth_date: date | None = None,
         email: str | None = None,
@@ -194,6 +215,10 @@ class Student(AggregateRoot[StudentId]):
             self.first_name = first_name
         if last_name is not None:
             self.last_name = last_name
+        if first_name_ar is not None:
+            self.first_name_ar = first_name_ar
+        if last_name_ar is not None:
+            self.last_name_ar = last_name_ar
         if gender is not None:
             self.gender = gender
         if birth_date is not None:
@@ -219,6 +244,8 @@ class Student(AggregateRoot[StudentId]):
                 student_code=self.student_code,
                 first_name=self.first_name,
                 last_name=self.last_name,
+                first_name_ar=self.first_name_ar,
+                last_name_ar=self.last_name_ar,
                 gender=self.gender.name,
                 birth_date=self.birth_date,
                 email=self.email,

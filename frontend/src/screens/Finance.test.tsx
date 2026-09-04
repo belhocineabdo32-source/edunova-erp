@@ -35,13 +35,21 @@ function contractRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function seedBackend(permissions: string[]) {
+function seedBackend(permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean } = {}) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
     calls.push({ url: u, init })
     if (u.endsWith('/auth/login')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok', refresh_token: 'rt' }) } as Response
     if (u.endsWith('/users/me')) return { ok: true, status: 200, json: async () => ({ user_id: 'u1', roles: ['SA'], permissions, tenant_id: 't1' }) } as Response
+    // ACT-29 — the one-contract-per-enrollment read (ADR-035 §5). Absence is a
+    // 404, exactly as the API answers it, so the screen's honest branch is the
+    // one under test rather than a permissive mock.
+    if (u.includes('/finance/enrollments/') && u.endsWith('/contract')) {
+      return opts.contractForEnrollment
+        ? { ok: true, status: 200, json: async () => contractRow() } as Response
+        : { ok: false, status: 404, json: async () => ({ detail: { code: 'NOT_FOUND', message: 'No contract for this enrollment' } }) } as Response
+    }
     if (u === '/finance/contracts' && init?.method === 'POST') {
       return { ok: true, status: 201, json: async () => contractRow() } as Response
     }
@@ -73,7 +81,24 @@ function seedBackend(permissions: string[]) {
       return { ok: true, status: 201, json: async () => ({ id: 'rf-1', contract_id: CONTRACT, invoice_id: INVOICE, amount: '200.00', reason: 'r', status: 'RECORDED' }) } as Response
     }
     if (u.endsWith('/enrollments')) {
-      return { ok: true, status: 200, json: async () => ([{ id: ENROLLMENT, student_id: 'stu-1', status: 'ACTIVE' }]) } as Response
+      // ACT-29 — the list read is paged and unfiltered. `enrollmentInList: false`
+      // is the ordinary case of a freshly created enrollment that simply is not
+      // on the first page, which must not drop the handoff.
+      return {
+        ok: true, status: 200,
+        json: async () => (opts.enrollmentInList === false ? [] : [{ id: ENROLLMENT, student_id: 'stu-1', status: 'ACTIVE' }]),
+      } as Response
+    }
+    // ACT-29 — the handed-off enrollment, read by id because the list above is
+    // paged and unfiltered. This one carries its number and level.
+    if (u.startsWith('/enrollments/')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          id: ENROLLMENT, student_id: 'stu-1', status: 'ACTIVE',
+          enrollment_number: 'ENR-2026-0007', level_code: 'L1', level_name: 'Beginner 1',
+        }),
+      } as Response
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response
   })
@@ -91,8 +116,8 @@ function Harness({ children }: { children: React.ReactNode }) {
   )
 }
 
-function renderAt(path: string, _element: React.ReactNode, permissions: string[]) {
-  const calls = seedBackend(permissions)
+function renderAt(path: string, _element: React.ReactNode, permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean } = {}) {
+  const calls = seedBackend(permissions, opts)
   render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
@@ -125,18 +150,18 @@ describe('Contracts', () => {
       </MemoryRouter>,
     )
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByText('ACTIVE')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Active')).toBeTruthy())
     expect(screen.getByText('DZD')).toBeTruthy()
   })
 
   it('submits the certified ContractCreate payload (no tenant_id) and navigates', async () => {
     const calls = renderAt('/finance/contracts/new', <ContractForm />, FULL)
-    await waitFor(() => expect(screen.getByRole('option', { name: `${ENROLLMENT.slice(0, 8)} · ACTIVE` })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Enrollment · Active' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Enrollment'), { target: { value: ENROLLMENT } })
     fireEvent.change(screen.getByLabelText('Base amount'), { target: { value: '1000' } })
     fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2026-10-01' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create contract' }))
-    await waitFor(() => expect(screen.getByText('ACTIVE')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Active')).toBeTruthy())
     const post = calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST')
     expect(post.length).toBe(1)
     const body = JSON.parse(String(post[0].init!.body))
@@ -149,7 +174,7 @@ describe('Contracts', () => {
 
   it('validates amounts and total client-side without calling the API', async () => {
     const calls = renderAt('/finance/contracts/new', <ContractForm />, FULL)
-    await waitFor(() => expect(screen.getByRole('option', { name: `${ENROLLMENT.slice(0, 8)} · ACTIVE` })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Enrollment · Active' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Enrollment'), { target: { value: ENROLLMENT } })
     fireEvent.change(screen.getByLabelText('Base amount'), { target: { value: '100' } })
     fireEvent.change(screen.getByLabelText('Discount'), { target: { value: '200' } })
@@ -171,6 +196,47 @@ describe('Contracts', () => {
     renderAt('/finance/contracts/new', <ContractForm />, ['finance.contract_view'])
     await waitFor(() => expect(screen.getByText('No access')).toBeTruthy())
   })
+
+  // ACT-29 — the RECEIVING END of the enrollment → finance handoff. The handoff
+  // is a link: opening this form reads, and writes nothing.
+  it('prefills the enrollment handed off from the enrollment card, reading it by id', async () => {
+    const calls = renderAt(`/finance/contracts/new?enrollment_id=${ENROLLMENT}`, <ContractForm />, FULL, { enrollmentInList: false })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'ENR-2026-0007 · L1 Beginner 1 · Active' })).toBeTruthy())
+    // Preselected, so the operator does not pick the enrollment again.
+    expect((screen.getByLabelText('Enrollment') as HTMLSelectElement).value).toBe(ENROLLMENT)
+    // Read by id — the paged list above answered with nothing.
+    expect(calls.some((c) => c.url === `/enrollments/${ENROLLMENT}`)).toBe(true)
+    expect(screen.getByText(/Handed off from enrollment ENR-2026-0007/)).toBeTruthy()
+    expect(screen.getByText(/no price is suggested/)).toBeTruthy()
+    // Human-readable status, never the enum token, and never the raw id.
+    expect(screen.queryByText(/ACTIVE/)).toBeNull()
+    expect(screen.queryByText(new RegExp(ENROLLMENT))).toBeNull()
+  })
+
+  it('writes nothing — no contract, no invoice, no payment — merely by opening the handoff', async () => {
+    const calls = renderAt(`/finance/contracts/new?enrollment_id=${ENROLLMENT}`, <ContractForm />, FULL)
+    await waitFor(() => expect(screen.getByText(/Handed off from enrollment/)).toBeTruthy())
+    const writes = calls.filter((c) => (c.init?.method ?? 'GET') !== 'GET' && !c.url.includes('/auth/'))
+    expect(writes).toEqual([])
+    // No price is suggested, computed or remembered — GD-8 / CR-13 are undecided.
+    expect((screen.getByLabelText('Base amount') as HTMLInputElement).value).toBe('')
+  })
+
+  it('offers the existing contract instead of a second one for the same enrollment', async () => {
+    const calls = renderAt(`/finance/contracts/new?enrollment_id=${ENROLLMENT}`, <ContractForm />, FULL, { contractForEnrollment: true })
+    await waitFor(() => expect(screen.getByText(/already has a contract/)).toBeTruthy())
+    expect(screen.getByRole('link', { name: 'Open it' }).getAttribute('href')).toBe(`/finance/contracts/${CONTRACT}`)
+    const submit = screen.getByRole('button', { name: 'Create contract' }) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST').length).toBe(0)
+  })
+
+  it('names finance.invoice_create up front, because creating the contract issues its invoice', async () => {
+    renderAt('/finance/contracts/new', <ContractForm />, ['finance.contract_view', 'finance.contract_create', 'enrollments.view'])
+    await waitFor(() => expect(screen.getByText(/also issues its first invoice/)).toBeTruthy())
+    expect((screen.getByRole('button', { name: 'Create contract' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })
 
 describe('Invoices + Payments + Refunds', () => {
@@ -185,7 +251,7 @@ describe('Invoices + Payments + Refunds', () => {
     )
     fireEvent.click(screen.getByTestId('do-login'))
     await waitFor(() => expect(screen.getByText('INV-0001')).toBeTruthy())
-    expect(screen.getByText('PENDING')).toBeTruthy()
+    expect(screen.getByText('Pending')).toBeTruthy()
   })
 
   it('records a payment with the certified payload', async () => {

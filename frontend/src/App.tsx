@@ -1,20 +1,24 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import AppShell from './components/AppShell'
+import AcademicCatalog from './screens/AcademicCatalog'
 import Login from './screens/Login'
 import Dashboard from './screens/Dashboard'
 import StudentsList from './screens/StudentsList'
 import StudentDetail from './screens/StudentDetail'
 import StudentForm from './screens/StudentForm'
+import GuardiansList from './screens/GuardiansList'
+import GuardianDetail from './screens/GuardianDetail'
 import GroupsList from './screens/GroupsList'
 import GroupDetail from './screens/GroupDetail'
 import GroupForm from './screens/GroupForm'
 import LessonsList from './screens/LessonsList'
 import LessonView from './screens/LessonView'
 import LessonForm from './screens/LessonForm'
-import Attendance from './screens/Attendance'
+import AttendanceWorkspace from './screens/AttendanceWorkspace'
 import SessionForm from './screens/SessionForm'
 import EnrollmentForm from './screens/EnrollmentForm'
+import RegistrationConfirm from './screens/RegistrationConfirm'
 import TeachersList from './screens/TeachersList'
 import TeacherForm from './screens/TeacherForm'
 import TeacherDetail from './screens/TeacherDetail'
@@ -25,6 +29,7 @@ import ClassForm from './screens/ClassForm'
 import AdmissionsList from './screens/AdmissionsList'
 import AdmissionForm from './screens/AdmissionForm'
 import AdmissionDetail from './screens/AdmissionDetail'
+import AdmissionEnroll from './screens/AdmissionEnroll'
 import AssessmentsList from './screens/AssessmentsList'
 import AssessmentForm from './screens/AssessmentForm'
 import AssessmentDetail from './screens/AssessmentDetail'
@@ -43,6 +48,14 @@ import LevelsList from './screens/LevelsList'
 import LevelForm from './screens/LevelForm'
 import ScopesList from './screens/ScopesList'
 import ScopeForm from './screens/ScopeForm'
+import SourceBooksList from './screens/SourceBooksList'
+import SourceBookForm from './screens/SourceBookForm'
+import BookProductsList from './screens/BookProductsList'
+import BookProductForm from './screens/BookProductForm'
+import BookProductVersionsList from './screens/BookProductVersionsList'
+import BookPackagesList from './screens/BookPackagesList'
+import BookPackageForm from './screens/BookPackageForm'
+import BookPackageVersionsList from './screens/BookPackageVersionsList'
 import TemplatesList from './screens/TemplatesList'
 import TemplateForm from './screens/TemplateForm'
 import TemplateVersionsList from './screens/TemplateVersionsList'
@@ -63,6 +76,10 @@ import IdentityUserDetail from './screens/IdentityUserDetail'
 import IdentityRoles from './screens/IdentityRoles'
 import IdentityPermissions from './screens/IdentityPermissions'
 import ReceptionToday from './screens/ReceptionToday'
+import EnrollmentsList from './screens/EnrollmentsList'
+import RegistrationWizard from './screens/RegistrationWizard'
+import StudentAccounts from './screens/StudentAccounts'
+import Schedule from './screens/Schedule'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -85,11 +102,22 @@ export default function App() {
       >
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/reception" element={<ReceptionToday />} />
+        {/* D1 UX V2 — P0 navigation targets (frontend-only, existing contracts) */}
+        <Route path="/enrollments" element={<EnrollmentsList />} />
+        <Route path="/schedule" element={<Schedule />} />
+        <Route path="/finance/accounts" element={<StudentAccounts />} />
+        {/* Registration Wizard (UX) — real workflow, not a placeholder */}
+                <Route path="/intake/new" element={<RegistrationWizard />} />
         <Route path="/students" element={<StudentsList />} />
         <Route path="/students/new" element={<StudentForm />} />
         <Route path="/students/:studentId" element={<StudentDetail />} />
         <Route path="/students/:studentId/edit" element={<StudentForm />} />
         <Route path="/students/:studentId/enroll" element={<EnrollmentForm />} />
+        <Route path="/students/:studentId/registrations/:enrollmentId/confirm" element={<RegistrationConfirm />} />
+        {/* ACT-26/27 (ADR-037 §18) — the guardian side of the relationship.
+            A search screen, not a listing: GET /guardians requires a term. */}
+        <Route path="/guardians" element={<GuardiansList />} />
+        <Route path="/guardians/:guardianId" element={<GuardianDetail />} />
         <Route path="/groups" element={<GroupsList />} />
         <Route path="/groups/new" element={<GroupForm />} />
         <Route path="/groups/:groupId" element={<GroupDetail />} />
@@ -97,8 +125,9 @@ export default function App() {
         <Route path="/lessons" element={<LessonsList />} />
         <Route path="/lessons/new" element={<LessonForm />} />
         <Route path="/lessons/:lessonId" element={<LessonView />} />
-        <Route path="/attendance" element={<Attendance />} />
+        <Route path="/attendance" element={<Navigate to="/attendance/workspace" replace />} />
         <Route path="/attendance/sessions/new" element={<SessionForm />} />
+        <Route path="/attendance/workspace" element={<AttendanceWorkspace />} />
         <Route path="/teachers" element={<TeachersList />} />
         <Route path="/teachers/new" element={<TeacherForm />} />
         <Route path="/teachers/:teacherId" element={<TeacherDetail />} />
@@ -112,6 +141,7 @@ export default function App() {
         <Route path="/admissions" element={<AdmissionsList />} />
         <Route path="/admissions/new" element={<AdmissionForm />} />
         <Route path="/admissions/:admissionId" element={<AdmissionDetail />} />
+        <Route path="/admissions/:admissionId/enroll" element={<AdmissionEnroll />} />
         <Route path="/assessments" element={<AssessmentsList />} />
         <Route path="/assessments/new" element={<AssessmentForm />} />
         <Route path="/assessments/:assessmentId" element={<AssessmentDetail />} />
@@ -120,6 +150,8 @@ export default function App() {
         <Route path="/finance/contracts/:contractId" element={<ContractDetail />} />
         <Route path="/finance/invoices" element={<InvoicesList />} />
         <Route path="/finance/invoices/:invoiceId" element={<InvoiceDetail />} />
+        {/* UX-02 — MAS Academic Catalog (subject-first navigation) */}
+        <Route path="/academics/catalog" element={<AcademicCatalog />} />
         {/* ADR-044 Phase 1 + UX completion — academic configuration chain */}
         <Route path="/subjects" element={<SubjectsList />} />
         <Route path="/subjects/new" element={<SubjectForm />} />
@@ -136,6 +168,17 @@ export default function App() {
         <Route path="/levels/:levelId/scopes" element={<ScopesList />} />
         <Route path="/levels/:levelId/scopes/new" element={<ScopeForm />} />
         <Route path="/scopes/:scopeId/edit" element={<ScopeForm />} />
+        <Route path="/books" element={<SourceBooksList />} />
+        <Route path="/books/new" element={<SourceBookForm />} />
+        <Route path="/books/:sourceBookId/edit" element={<SourceBookForm />} />
+        <Route path="/levels/:levelId/books" element={<BookProductsList />} />
+        <Route path="/levels/:levelId/books/new" element={<BookProductForm />} />
+        <Route path="/levels/:levelId/books/:entityId/versions" element={<BookProductVersionsList />} />
+        <Route path="/levels/:levelId/books/:entityId/versions/new" element={<BookProductForm />} />
+        <Route path="/levels/:levelId/book-packages" element={<BookPackagesList />} />
+        <Route path="/levels/:levelId/book-packages/new" element={<BookPackageForm />} />
+        <Route path="/levels/:levelId/book-packages/:entityId/versions" element={<BookPackageVersionsList />} />
+        <Route path="/levels/:levelId/book-packages/:entityId/versions/new" element={<BookPackageForm />} />
         {/* ADR-045 T1 — generic Template Management + Preview */}
         <Route path="/templates" element={<TemplatesList />} />
         <Route path="/templates/new" element={<TemplateForm />} />

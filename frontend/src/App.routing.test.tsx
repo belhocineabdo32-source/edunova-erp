@@ -1,0 +1,71 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { Link, MemoryRouter } from 'react-router-dom'
+import { AuthProvider, useAuth } from './auth/AuthContext'
+import App from './App'
+
+// ACT-01 (Product Truth §11 A-4): /attendance must redirect to the
+// workspace — the workspace is the only primary attendance surface.
+// Screens are stubbed: this test asserts routing, not screen behaviour.
+vi.mock('./screens/Dashboard', () => ({
+  default: () => <div data-testid="dashboard-stub">dashboard</div>,
+}))
+vi.mock('./screens/AttendanceWorkspace', () => ({
+  default: () => <div data-testid="workspace-stub">attendance workspace</div>,
+}))
+
+function seedBackend(permissions: string[]) {
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo) => {
+    const u = String(url)
+    if (u.endsWith('/auth/login')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ access_token: 'tok', refresh_token: 'rt', user_id: 'u1', username: 'admin' }),
+      } as Response
+    }
+    if (u.endsWith('/users/me')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ user_id: 'u1', username: 'admin', roles: ['School Admin'], permissions, tenant_id: 't1' }),
+      } as Response
+    }
+    return { ok: true, status: 200, json: async () => ([]) } as Response
+  }) as unknown as typeof fetch)
+}
+
+function Harness({ children }: { children: React.ReactNode }) {
+  const { login } = useAuth()
+  return (
+    <div>
+      <button data-testid="do-login" onClick={() => void login('admin', 'pw')}>login</button>
+      <Link data-testid="go-legacy-attendance" to="/attendance">legacy attendance</Link>
+      {children}
+    </div>
+  )
+}
+
+describe('App routing — legacy /attendance retirement (ACT-01)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('redirects /attendance to the attendance workspace', async () => {
+    seedBackend(['attendance.view'])
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <Harness>
+            <App />
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByTestId('dashboard-stub')).toBeTruthy())
+
+    screen.getByTestId('go-legacy-attendance').click()
+    await waitFor(() => expect(screen.getByTestId('workspace-stub')).toBeTruthy())
+    // The legacy screen is gone from the bundle entirely.
+    expect(screen.queryByText('Classic attendance')).toBeNull()
+  })
+})

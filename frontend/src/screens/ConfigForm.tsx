@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type ReportConfig, type ReportConfigPayload, type TemplateItem, type TemplateVersionItem } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // ADR-045 T2 — generic Report / Operational Form configuration form.
 // References a published Template version + a Typed Data Source.
@@ -75,7 +76,7 @@ export default function ConfigForm({ category }: { category: 'reports' | 'operat
   }, [isEdit, itemId, category])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission}.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {

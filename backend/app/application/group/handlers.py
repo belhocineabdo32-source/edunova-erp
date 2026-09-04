@@ -8,10 +8,15 @@ from app.application.group.commands import (
     TransitionGroupCommand,
     UpdateGroupCommand,
 )
-from app.application.group.dtos import GroupDTO
-from app.application.group.queries import GetGroupByIdQuery, ListGroupsQuery
+from app.application.group.dtos import GroupDTO, GroupOccupancyDTO
+from app.application.group.queries import (
+    GetGroupByIdQuery,
+    GetGroupOccupancyQuery,
+    ListGroupsQuery,
+)
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
+from app.domains.enrollment.repositories import GroupOccupancyRepository
 from app.domains.group.entities.group import Group
 from app.domains.group.exceptions import (
     InvalidGroupConfigurationError,
@@ -28,6 +33,10 @@ from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
 from app.repositories.subject_repository import SubjectRepository
+
+# RATIFIED canonical Educational Segments (2026-08-18) — K/T/S/GA; the
+# taxonomy is canonical and NOT tenant-configurable.
+_CANONICAL_SEGMENTS = frozenset({"K", "T", "S", "GA"})
 
 
 def _handle_domain_error(e: Exception) -> Failure:
@@ -50,6 +59,8 @@ def _to_dto(group: Group) -> GroupDTO:
         program_id=group.program_id,
         level_id=group.level_id,
         code=group.code,
+        segment=group.segment,
+        legacy_source_code=group.legacy_source_code,
         name=group.name,
         branch=group.branch,
         min_capacity=group.min_capacity,
@@ -144,6 +155,16 @@ class CreateGroupHandler(
         )
         if failure is not None:
             return Result.failure(failure)
+        if command.segment is not None and command.segment not in _CANONICAL_SEGMENTS:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Educational Segment must be one of "
+                        f"{sorted(_CANONICAL_SEGMENTS)}, got {command.segment!r}"
+                    ),
+                )
+            )
         if self._repository.exists_code(command.tenant_id, command.code):
             return Result.failure(
                 Failure(
@@ -160,6 +181,8 @@ class CreateGroupHandler(
                 program_id=command.program_id,
                 level_id=command.level_id,
                 code=command.code,
+                segment=command.segment,
+                legacy_source_code=command.legacy_source_code,
                 name=command.name,
                 branch=command.branch,
                 min_capacity=command.min_capacity,
@@ -196,6 +219,34 @@ class UpdateGroupHandler(
         # Status changes route through the lifecycle matrix (ADR-030 §5 —
         # PUT parity preserved: status remains a PUT field).
         status_value = changes.pop("status", None)
+        # RATIFIED identifier system — the operational group code and the
+        # canonical Educational Segment are IMMUTABLE: a material identity
+        # change must archive the old group and create a new one.
+        if group.segment is not None and "code" in changes:
+            if changes["code"] != group.code:
+                return Result.failure(
+                    Failure(
+                        code="VALIDATION",
+                        message=(
+                            "Operational group code is immutable — archive "
+                            "this group and create a new one for a material "
+                            "identity change"
+                        ),
+                    )
+                )
+            del changes["code"]
+        if "segment" in changes and changes["segment"] != group.segment:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        "Educational Segment is immutable — archive this "
+                        "group and create a new one to change its segment"
+                    ),
+                )
+            )
+        # segment immutability enforced above; never forwarded to apply_update.
+        changes.pop("segment", None)
         if "code" in changes:
             existing = self._repository.get_by_code(
                 group.tenant_id, changes["code"]
@@ -306,6 +357,46 @@ class GetGroupByIdHandler(
         return Result.success(_to_dto(group))
 
 
+class GetGroupOccupancyHandler(
+    QueryHandler[GetGroupOccupancyQuery, Result[GroupOccupancyDTO, Failure]]
+):
+    """CAP-04 — reads the occupied-seat count for one group (OD-G7).
+
+    Two collaborators, both read-only: the Group repository answers whether the
+    group exists in this tenant (so an unknown id is a ``NOT_FOUND`` failure
+    rather than a bare ``0``), and the Enrollment bounded context's
+    ``GroupOccupancyRepository`` port answers the count. The count itself is
+    computed by SQL in the adapter — this handler never loads enrollments and
+    never counts them in Python.
+
+    Nothing about capacity happens here: ``min_capacity``/``max_capacity`` are
+    not read, not compared, and not returned.
+    """
+
+    def __init__(
+        self,
+        repository: GroupRepository,
+        occupancy: GroupOccupancyRepository,
+    ) -> None:
+        self._repository = repository
+        self._occupancy = occupancy
+
+    def handle(
+        self, query: GetGroupOccupancyQuery,
+    ) -> Result[GroupOccupancyDTO, Failure]:
+        group = self._repository.get_by_id(query.group_id)
+        if group is None:
+            return Result.failure(_not_found(query.group_id))
+        return Result.success(
+            GroupOccupancyDTO(
+                group_id=str(group.id),
+                occupied_count=self._occupancy.count_active_in_group(
+                    group_id=str(group.id)
+                ),
+            )
+        )
+
+
 class ListGroupsHandler(
     QueryHandler[ListGroupsQuery, Result[list[GroupDTO], Failure]]
 ):
@@ -314,4 +405,15 @@ class ListGroupsHandler(
 
     def handle(self, query: ListGroupsQuery) -> Result[list[GroupDTO], Failure]:
         groups = self._repository.list_all()
+        # ACT-29 — narrow to one academic path when the caller named it. The
+        # repository stays tenant-scoped (ID-008A F4) and the filter is applied
+        # here, before the route paginates, so a narrowed page is a page of
+        # matches rather than the matches that happen to fall in the first
+        # unfiltered page. Each criterion is independent; none is defaulted.
+        if query.subject_id is not None:
+            groups = [g for g in groups if g.subject_id == query.subject_id]
+        if query.program_id is not None:
+            groups = [g for g in groups if g.program_id == query.program_id]
+        if query.level_id is not None:
+            groups = [g for g in groups if g.level_id == query.level_id]
         return Result.success([_to_dto(g) for g in groups])

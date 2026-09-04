@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.v1.identity.dependencies import (
@@ -31,7 +32,9 @@ from app.api.v1.identity.dependencies import (
 )
 from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.application.attendance.commands import (
+    AttendanceEntry,
     CreateLearningSessionCommand,
+    RecordAttendanceBatchCommand,
     RecordAttendanceCommand,
 )
 from app.application.attendance.dtos import (
@@ -41,16 +44,18 @@ from app.application.attendance.dtos import (
 from app.application.attendance.handlers import (
     CreateLearningSessionHandler,
     ListEnrollmentAttendanceHandler,
-    ListLearningSessionsHandler,
+    ListLearningSessionsPageHandler,
+    RecordAttendanceBatchHandler,
     RecordAttendanceHandler,
     _AttendanceRecordValidator,
     _LearningSessionReferenceValidator,
 )
 from app.application.attendance.queries import (
     ListEnrollmentAttendanceQuery,
-    ListLearningSessionsQuery,
+    ListLearningSessionsPageQuery,
 )
 from app.db.session import get_db
+from app.domains.attendance.identifiers import LearningSessionId
 from app.domains.attendance.value_objects.attendance_status import AttendanceStatus
 from app.domains.shared.current_user import ICurrentUser
 from app.domains.shared.exceptions import ConflictError
@@ -69,6 +74,7 @@ from app.repositories.group_repository import GroupRepository
 from app.schemas.attendance import (
     AttendanceRecordCreate,
     AttendanceResponse,
+    AttendanceRosterCreate,
     LearningSessionCreate,
     LearningSessionResponse,
 )
@@ -178,8 +184,25 @@ def _probe_enrollment_owned(db: Session, enrollment_id: str, tenant_id: str) -> 
         raise ForbiddenHTTP("You do not have access to this enrollment")
 
 
+def _probe_session_owned(db: Session, session_id: str, tenant_id: str) -> None:
+    """ACT-12 - ownership probe for the session path parameter, matching the
+    enrollment probe above (ID-008A F4): cross-tenant is 403, missing is 404.
+    The single-record route takes the session in the BODY and answers 404 for
+    both; that surface is unchanged."""
+    if _session_repo(db, tenant_id).get_by_id(LearningSessionId(session_id)) is not None:
+        return
+    if SqlAlchemyLearningSessionRepository(db).get_by_id(
+        LearningSessionId(session_id)
+    ) is not None:
+        raise ForbiddenHTTP("You do not have access to this learning session")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="LearningSession not found",
+    )
+
+
 # ---------------------------------------------------------------------------
-# Endpoints — legacy surface preserved verbatim (4; OpenAPI stays 61)
+# Endpoints — the 4 legacy routes preserved verbatim, plus the ACT-12 bulk
+# roster save (additive; no legacy route changed)
 # ---------------------------------------------------------------------------
 
 @router.get("/sessions", response_model=list[LearningSessionResponse])
@@ -190,11 +213,22 @@ def list_sessions(
     limit: int = Query(default=20, ge=1, le=100, description="Pilot pagination: max rows (ADR-043)"),
     offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
+    """List the active tenant's learning sessions, ``starts_at`` desc.
+
+    CAP-02: ``limit``/``offset`` are unchanged on the wire (same names, same
+    bounds, same ADR-043 defaults) but now reach the database as
+    ``LIMIT``/``OFFSET`` instead of slicing an unbounded tenant read in Python.
+    The response stays the same bare list — no envelope, no total count (none
+    was ever exposed here). No scheduling, recurrence or attendance behaviour
+    changes.
+    """
     dtos = _run_query(
-        ListLearningSessionsHandler(_session_repo(db, tenant_id)),
-        ListLearningSessionsQuery(tenant_id=tenant_id),
+        ListLearningSessionsPageHandler(_session_repo(db, tenant_id)),
+        ListLearningSessionsPageQuery(
+            tenant_id=tenant_id, limit=limit, offset=offset
+        ),
     )
-    return [_to_session_response(d) for d in dtos[offset : offset + limit]]
+    return [_to_session_response(d) for d in dtos]
 
 
 @router.post(
@@ -261,6 +295,80 @@ def record_attendance(
             ),
         )
     )
+
+
+@router.post(
+    "/sessions/{session_id}/attendance",
+    response_model=list[AttendanceResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+def record_session_attendance(
+    session_id: str,
+    data: AttendanceRosterCreate,
+    current_user: ICurrentUser = Depends(require_permission("attendance.record")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ACT-12 (A-6) - record the roster of ONE session atomically.
+
+    All-or-nothing: the whole roster is written in a single unit of work, so a
+    register is never half-recorded. A failure anywhere - a refused invariant,
+    a repeated enrollment, or a constraint firing under a concurrent writer -
+    leaves ZERO rows written, and the message names the entry that failed.
+
+    This adds no rule. Every entry is admitted or refused by the same five
+    invariants as ``POST /attendance`` (ADR-032 4.4), in payload order, with
+    the same codes: missing enrollment/session 404, non-ACTIVE enrollment 409,
+    enrollment-session group mismatch 422, already recorded 409. The session
+    is the path parameter, so attendance stays anchored to sessions (A-2) and
+    a batch cannot span them.
+
+    An entry that is already recorded is a CONFLICT - never an update.
+    Attendance corrections are rejected vocabulary (A-3, OUT_OF_SCOPE under
+    ADR-032); a bulk route that overwrote a recorded value would implement
+    them under another name. The per-record route stays for compatibility, and
+    the gate is unchanged: ``attendance.record``, so Teacher is still refused
+    (A-1).
+    """
+    _probe_session_owned(db, session_id, tenant_id)
+    repo = _attendance_repo(db, tenant_id)
+    uow = SessionUnitOfWork(db)
+    publisher = InMemoryEventPublisher()
+    validator = _AttendanceRecordValidator(
+        EnrollmentRepository(db), _session_repo(db, tenant_id), repo
+    )
+    try:
+        dtos = _run_command(
+            RecordAttendanceBatchHandler(repo, uow, publisher, validator),
+            RecordAttendanceBatchCommand(
+                tenant_id=tenant_id,
+                session_id=session_id,
+                entries=tuple(
+                    AttendanceEntry(
+                        enrollment_id=entry.enrollment_id,
+                        status=AttendanceStatus(entry.status.name),
+                        notes=entry.notes,
+                    )
+                    for entry in data.entries
+                ),
+                recorded_by=current_user.user_id.value
+                if current_user.user_id is not None
+                else None,
+            ),
+        )
+    except IntegrityError as exc:
+        # The unique index is the second half of the dual enforcement: if it
+        # fires, the roster was already recorded by a concurrent writer. The
+        # handler has rolled back, so nothing was written - report the same
+        # 409 the application-level probe would have.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Attendance for this session was recorded by another user; "
+                "no attendance was saved"
+            ),
+        ) from exc
+    return [_to_attendance_response(d) for d in dtos]
 
 
 @router.get(

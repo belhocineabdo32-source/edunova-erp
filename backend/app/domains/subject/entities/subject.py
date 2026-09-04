@@ -31,6 +31,13 @@ class Subject(AggregateRoot[SubjectId]):
     tenant_id: str
     code: str
     name: str
+    # RATIFIED canonical Group-code Subject Token (2026-08-19) — e.g.
+    # English -> EN. System-level, NOT tenant-configurable, distinct from
+    # ``code`` (Subject.code != Subject.token); NULL = unresolved (Group
+    # operational-code generation is rejected for such Subjects). Never
+    # settable through the public create/update commands — only system
+    # seed / migration populate it.
+    token: str | None = None
     description: str | None = None
     display_order: int = 1
     color: str | None = None
@@ -45,6 +52,7 @@ class Subject(AggregateRoot[SubjectId]):
         tenant_id: str,
         code: str,
         name: str,
+        token: str | None = None,
         description: str | None = None,
         display_order: int = 1,
         color: str | None = None,
@@ -63,6 +71,7 @@ class Subject(AggregateRoot[SubjectId]):
             tenant_id=tenant_id,
             code=code,
             name=name,
+            token=token,
             description=description,
             display_order=display_order,
             color=color,

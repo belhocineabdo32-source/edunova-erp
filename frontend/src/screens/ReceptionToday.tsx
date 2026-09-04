@@ -4,7 +4,10 @@
 // engine, not a task engine. Everything shown is STATE-DERIVED operational
 // context from EXISTING certified endpoints:
 //
-//   - GET /admission-requests       -> NEW admissions + today's registrations
+//   - GET /admission-requests/follow-ups?due_on=<local date>
+//                                     -> the parents to call today (ACT-19;
+//                                     one indexed server query, NOT a
+//                                     client-side filter over every request)
 //   - GET /enrollments              -> pending/waiting enrollments
 //   - GET /finance/contracts        -> outstanding invoices + today's payments
 //                                     (contracts embed invoices + payments)
@@ -29,14 +32,20 @@ import {
 } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
-import TopbarSearch from '../components/TopbarSearch'
-import QuickActions from '../components/QuickActions'
 
 const NEEDS_ENROLLMENT_STATUSES = ['PENDING', 'WAITING_PLACEMENT', 'WAITING_PAYMENT'] as const
 const LESSONS_TODAY_LIMIT = 100
 
 const todayDateKey = new Date().toDateString()
 const isToday = (iso?: string | null): boolean => (iso ? new Date(iso).toDateString() === todayDateKey : false)
+
+// ACT-19: the business day this cockpit means by "today". Built from LOCAL
+// date parts, never from toISOString() — that is UTC, and near midnight it
+// would ask the server for the wrong day. The server refuses to guess: "today"
+// is a business-day judgment and no school timezone is ratified, so the caller
+// states the day it means (ADR-033 §19.5).
+const localDueOn = (d: Date = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export default function ReceptionToday() {
   const { user } = useAuth()
@@ -48,8 +57,9 @@ export default function ReceptionToday() {
   const canViewInvoices = user?.permissions?.includes('finance.invoice_view') ?? false
   const canViewPayments = user?.permissions?.includes('finance.payment_view') ?? false
   const canViewLessons = user?.permissions?.includes('teaching.view') ?? false
+  const canCreateStudents = user?.permissions?.includes('students.create') ?? false
 
-  const [admissions, setAdmissions] = useState<AdmissionRequest[] | null>(null)
+  const [followUps, setFollowUps] = useState<AdmissionRequest[] | null>(null)
   const [enrollments, setEnrollments] = useState<Enrollment[] | null>(null)
   const [contracts, setContracts] = useState<FinanceContract[] | null>(null)
   const [lessons, setLessons] = useState<Lesson[] | null>(null)
@@ -69,14 +79,21 @@ export default function ReceptionToday() {
     if (canViewAdmissions) {
       tasks.push((async () => {
         try {
-          const r = await api.get<AdmissionRequest[]>('/api/v1/admission-requests')
+          // ACT-19: ask the server which parents to call today. The old code
+          // fetched every admission request and filtered it here — a
+          // per-request aggregate on the cockpit, the defect ACT-09/ACT-10
+          // exist to remove.
+          const r = await api.get<AdmissionRequest[]>(
+            '/api/v1/admission-requests/follow-ups',
+            { due_on: localDueOn() },
+          )
           if (r.ok) {
-            setAdmissions(r.data ?? [])
+            setFollowUps(r.data ?? [])
           } else {
-            setErrors((e) => ({ ...e, admissions: r.error?.message ?? 'Could not load admissions' }))
+            setErrors((e) => ({ ...e, admissions: r.error?.message ?? 'Could not load follow-ups' }))
           }
         } catch {
-          setErrors((e) => ({ ...e, admissions: 'Could not load admissions' }))
+          setErrors((e) => ({ ...e, admissions: 'Could not load follow-ups' }))
         }
       })())
     }
@@ -140,7 +157,9 @@ export default function ReceptionToday() {
   if (loading) return <LoadingState label="Loading Reception…" />
 
   // --- State-derived operational context (honest, no invented thresholds) ---
-  const newAdmissions = (admissions ?? []).filter((a) => a.status === 'NEW')
+  // ACT-19: the follow-up list arrives already scoped to today's business day
+  // by the server, so there is nothing to filter here. A request with no open
+  // follow-up is absent rather than defaulted in.
   const pendingEnrollments = (enrollments ?? []).filter((en) =>
     NEEDS_ENROLLMENT_STATUSES.includes((en.status ?? '') as (typeof NEEDS_ENROLLMENT_STATUSES)[number]),
   )
@@ -149,7 +168,6 @@ export default function ReceptionToday() {
   )
   const lessonsToday = (lessons ?? []).filter((l) => isToday(l.date)).sort((a, b) =>
     String(a.start_time ?? '').localeCompare(String(b.start_time ?? '')))
-  const registrationsToday = (admissions ?? []).filter((a) => isToday(a.created_at))
   const paymentsToday = (contracts ?? [])
     .flatMap((c) =>
       (c.invoices ?? []).flatMap((inv) =>
@@ -162,18 +180,30 @@ export default function ReceptionToday() {
 
   return (
     <div className="reception-today">
-      <header className="reception-header">
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ margin: 0 }}>Reception</h1>
           <p className="text-muted" style={{ margin: '4px 0 0', fontSize: 'var(--text-sm)' }}>
             Today · {dateLabel}
           </p>
         </div>
-        <div className="toolbar" style={{ padding: 0, gap: 8 }}>
-          <TopbarSearch />
-          <QuickActions />
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {canCreateStudents ? <Link className="btn btn-primary" to="/intake/new">＋ New Registration</Link> : null}
+          <Link className="btn btn-secondary" to="/students">Find Student</Link>
         </div>
       </header>
+
+      {/* Primary actions — HOT bar (D2, no database concepts exposed) */}
+      <section aria-label="Quick actions" style={{ marginTop: 16 }}>
+        <div className="card" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {canCreateStudents ? <Link className="btn btn-primary" to="/intake/new">New Registration</Link> : null}
+          <Link className="btn btn-secondary" to="/students">Find Student</Link>
+          {canViewLessons ? <Link className="btn btn-secondary" to="/schedule">Today&apos;s Classes</Link> : null}
+          {(canViewContracts || canViewPayments) ? <Link className="btn btn-secondary" to="/finance/accounts">Payments</Link> : null}
+          <Link className="btn btn-secondary" to="/attendance/workspace">Attendance</Link>
+          {!canViewLessons && !canViewContracts && !canViewPayments && !canCreateStudents ? <span className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>No quick actions available for your permissions.</span> : null}
+        </div>
+      </section>
 
       {/* NEEDS ATTENTION — state-derived operational tasks */}
       <section aria-label="Needs attention">
@@ -181,22 +211,26 @@ export default function ReceptionToday() {
         <div className="attention-grid">
           {canViewAdmissions ? (
             <div className="card attention-card">
-              <div className="card-title">New admissions</div>
+              {/* ACT-19: the panel now answers the question it claims to
+                  answer — these are the parents whose follow-up falls on
+                  today's business day, not every request that happens to be
+                  NEW. */}
+              <div className="card-title">Follow-ups today</div>
               {errors.admissions ? <ErrorState message={errors.admissions} /> : null}
-              {admissions === null ? (
+              {followUps === null ? (
                 <LoadingState label="Loading…" />
-              ) : newAdmissions.length === 0 ? (
-                <EmptyState title="No new admissions" />
+              ) : followUps.length === 0 ? (
+                <EmptyState title="No follow-ups today" />
               ) : (
                 <ul className="attention-list">
-                  {newAdmissions.slice(0, 5).map((a) => (
+                  {followUps.slice(0, 5).map((a) => (
                     <li key={a.id}>
                       <Link to={`/admissions/${a.id}`}>
                         {a.first_name} {a.last_name} <StatusBadge status={a.status} />
                       </Link>
                     </li>
                   ))}
-                  {newAdmissions.length > 5 ? <li className="text-muted">+{newAdmissions.length - 5} more</li> : null}
+                  {followUps.length > 5 ? <li className="text-muted">+{followUps.length - 5} more</li> : null}
                 </ul>
               )}
               <Link className="linklike" to="/admissions">Open admissions</Link>
@@ -293,31 +327,13 @@ export default function ReceptionToday() {
         </section>
       ) : null}
 
-      {/* TODAY'S ACTIVITY */}
+      {/* TODAY'S ACTIVITY
+          ACT-19 removed the "Registrations today" card: it filtered every
+          admission request by a client-side ``created_at`` of today, which is
+          the stand-in plan ACT-19 field 8 names for replacement. New
+          registrations live on /admissions, which is one click away above. */}
       <h2 style={{ marginTop: 24 }}>Today's activity</h2>
       <div className="attention-grid">
-        {canViewAdmissions ? (
-          <div className="card attention-card">
-            <div className="card-title">Registrations today</div>
-            {errors.admissions ? <ErrorState message={errors.admissions} /> : null}
-            {admissions === null ? (
-              <LoadingState label="Loading…" />
-            ) : registrationsToday.length === 0 ? (
-              <EmptyState title="No registrations found today" />
-            ) : (
-              <ul className="attention-list">
-                {registrationsToday.slice(0, 5).map((a) => (
-                  <li key={a.id}>
-                    <Link to={`/admissions/${a.id}`}>
-                      {a.first_name} {a.last_name} <StatusBadge status={a.status} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ) : null}
-
         {canViewPayments ? (
           <div className="card attention-card">
             <div className="card-title">Payments today</div>
@@ -341,16 +357,11 @@ export default function ReceptionToday() {
         ) : null}
       </div>
 
-      {/* QUICK ACCESS — reuse existing topbar search + context */}
-      <section aria-label="Quick access">
-        <h2 style={{ marginTop: 24 }}>Quick access</h2>
-        <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
-          {canViewStudents ? <Link className="btn btn-secondary" to="/students">Find a student</Link> : null}
-          <Link className="btn btn-secondary" to="/admissions">Registrations</Link>
-          <Link className="btn btn-secondary" to="/finance/contracts">Finance</Link>
-          <Link className="btn btn-secondary" to="/attendance">Attendance</Link>
-          {canViewLessons ? <Link className="btn btn-secondary" to="/lessons">Lessons</Link> : null}
-        </div>
+      {/* QUICK ACCESS — dense, uses existing routes; no duplicate screens */}
+      <section aria-label="Quick access" style={{ marginTop: 16 }}>
+        <p className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+          Every action above uses an existing route: New Registration → <code>/intake/new</code> · Find Student → <code>/students</code> · Today&apos;s Classes → <code>/schedule</code> · Payments → <code>/finance/accounts</code> · Attendance → <code>/attendance/workspace</code>. No new screens introduced.
+        </p>
       </section>
     </div>
   )

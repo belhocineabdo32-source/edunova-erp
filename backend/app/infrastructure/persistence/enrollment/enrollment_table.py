@@ -9,6 +9,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    UniqueConstraint,
 )
 
 from app.models.enrollment import EnrollmentStatus
@@ -35,6 +36,9 @@ enrollment_table = Table(
     Column("current_group_id", String(36), nullable=True),
     Column("level_code", String(20), nullable=False, default=""),
     Column("level_name", String(255), nullable=False, default=""),
+    # RATIFIED identifier system (migration m8d3e5f7a9b1):
+    # ENR-YYYY-NNNNNN — nullable for historical rows; unique per school.
+    Column("enrollment_number", String(25), nullable=True),
     Column("status", Enum(EnrollmentStatus, name="enrollmentstatus"), nullable=False, default="DRAFT"),
     Column("version", Integer, nullable=False, default=1),
     Column(
@@ -53,6 +57,13 @@ enrollment_table = Table(
     ),
     Column("updated_by", String(36), nullable=True),
     Index("ix_enrollments_tenant_id", "tenant_id"),
+    # Inlined for the sqlite test schema; PG carries the named constraint
+    # created by migration m8d3e5f7a9b1.
+    UniqueConstraint(
+        "school_id",
+        "enrollment_number",
+        name="uq_enrollments_school_id_enrollment_number",
+    ),
 )
 
 # Group-assignment history (ADR-029 §6.6) — same table as the legacy stack.

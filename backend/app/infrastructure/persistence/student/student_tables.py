@@ -51,8 +51,20 @@ students_table = Table(
     # mirror; BCMP-004/008/009 precedent).
     Column("school_id", String(36), nullable=False),
     Column("student_code", String(30), nullable=False),
+    # RATIFIED identifier system (migration m8d3e5f7a9b1): historical /
+    # source-system student identifier preserved separately from the
+    # canonical generated STU-YYYY-NNNNNN (student_code). Nullable —
+    # existing/imported rows keep their historical student_code in
+    # student_code and no invented legacy value.
+    Column("legacy_source_code", String(50), nullable=True),
     Column("first_name", String(100), nullable=False),
     Column("last_name", String(100), nullable=False),
+    # GO — EXECUTE — Student Identity & Registration Arabic Name Fields
+    # (2026-08-20): independent, NULLABLE Arabic identity attributes. Added
+    # by migration d4e5f6a7b8c9. Not derived from first_name/last_name;
+    # accepted as Unicode; never auto-generated/inferred.
+    Column("first_name_ar", String(100), nullable=True),
+    Column("last_name_ar", String(100), nullable=True),
     Column("gender", student_gender_type, nullable=False),
     Column("birth_date", Date, nullable=True),
     Column("email", String(255), nullable=True),

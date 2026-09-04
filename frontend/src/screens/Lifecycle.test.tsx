@@ -114,8 +114,9 @@ describe('Enrollment lifecycle (StudentDetail)', () => {
   it('shows only legal actions per the certified matrix', async () => {
     renderAt(`/students/${STUDENT}`, <StudentDetail />, ['students.view', 'enrollments.view', 'enrollments.update'])
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy())
-    // PENDING row → Activate + Cancel
-    expect(screen.getAllByRole('button', { name: 'Activate' }).length).toBeGreaterThan(0)
+    // PENDING row → Activate + Cancel. The enrollments panel is a lazy tab
+    // (ACT-14), so the rows arrive after the identity header.
+    expect((await screen.findAllByRole('button', { name: 'Activate' })).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: 'Cancel' }).length).toBeGreaterThan(0)
     // ACTIVE row → Pause, Complete (legal targets from ACTIVE)
     expect(screen.getAllByRole('button', { name: 'Pause' }).length).toBeGreaterThan(0)
@@ -125,13 +126,16 @@ describe('Enrollment lifecycle (StudentDetail)', () => {
   it('executes a legal transition and refreshes state', async () => {
     const calls = renderAt(`/students/${STUDENT}`, <StudentDetail />, ['students.view', 'enrollments.view', 'enrollments.update'])
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy())
-    fireEvent.click(screen.getAllByRole('button', { name: 'Activate' })[0])
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Activate' }))[0])
     await waitFor(() => expect(calls.some((c) => c.url.includes(`/enrollments/${ENR_PENDING}/activate`))).toBe(true))
   })
 
   it('hides all lifecycle actions without enrollments.update', async () => {
     renderAt(`/students/${STUDENT}`, <StudentDetail />, ['students.view', 'enrollments.view'])
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy())
+    // Wait for the lazy panel to render its rows, so the absence below is a
+    // real absence and not just an unmounted tab.
+    expect(await screen.findByText('Pending')).toBeTruthy()
     expect(screen.queryAllByRole('button', { name: 'Activate' }).length).toBe(0)
     expect(screen.queryAllByRole('button', { name: 'Complete' }).length).toBe(0)
   })
@@ -140,18 +144,18 @@ describe('Enrollment lifecycle (StudentDetail)', () => {
 describe('Group lifecycle (GroupDetail)', () => {
   beforeEach(() => vi.restoreAllMocks())
 
-  it('shows the legal PLANNING transition (→ OPEN) and executes it', async () => {
+  it('shows the legal PLANNING transition (→ Open) and executes it', async () => {
     const calls = renderAt(`/groups/${GROUP}`, <GroupDetail />, ['groups.view', 'groups.update'])
     await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
-    expect(screen.getByRole('button', { name: '→ OPEN' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '→ OPEN' }))
+    expect(screen.getByRole('button', { name: '→ Open' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '→ Open' }))
     await waitFor(() => expect(calls.some((c) => c.url.includes(`/groups/${GROUP}/status`) && String(c.init?.body).includes('"OPEN"'))).toBe(true))
   })
 
   it('hides transition buttons without groups.update', async () => {
     renderAt(`/groups/${GROUP}`, <GroupDetail />, ['groups.view'])
     await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: '→ OPEN' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '→ Open' })).toBeNull()
   })
 })
 
@@ -183,7 +187,7 @@ describe('Academic Years (list)', () => {
   it('renders the academic years list', async () => {
     renderAt('/academic-years', <AcademicYearsList />, ['academic_years.view'])
     await waitFor(() => expect(screen.getByText('AY2026')).toBeTruthy())
-    expect(screen.getByText('ACTIVE')).toBeTruthy()
+    expect(screen.getByText('Active')).toBeTruthy()
   })
 })
 

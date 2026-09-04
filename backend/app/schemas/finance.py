@@ -125,3 +125,35 @@ class ContractResponse(BaseModel):
     status: str
     created_at: datetime | None = None
     invoices: list[InvoiceResponse] = []
+
+
+class StudentAccountResponse(BaseModel):
+    """ACT-11 read model — the per-contract money roll-up (GET
+    /finance/student-accounts).
+
+    Three figures, all of which the caller could already assemble from
+    ``GET /finance/contracts``: ``total_amount`` (base - discount + fee),
+    ``paid_amount`` and ``remaining_amount``.
+
+    Note what is NOT here, and may not be added without a fresh
+    authorization: no ``due_date`` and nothing derived from one — an
+    overdue, ageing or delinquency figure is blocked by GD-1 (GOV-04); no
+    line-item breakdown (BR-FIN-007, NOT_DECIDED); no payer (E-14); and no
+    financial status, because UNPAID/PARTIALLY_PAID/PAID is a client
+    presentation derivation, not a field this frozen context owns."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    contract_id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    enrollment_id: str
+    currency: str
+    contract_status: str
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_amount: Decimal
+    # The invoice a payment is recorded against (the contract's most
+    # recent); null when the contract has no invoice.
+    invoice_id: str | None = None
+    invoice_balance: Decimal | None = None
+    created_at: datetime | None = None

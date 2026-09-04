@@ -133,12 +133,20 @@ class FakeEventPublisher:
         pass
 
 
+class _NoopValidator:
+    """ACADEMIC-01 — the reference validator is exercised end-to-end in the
+    API integrity tests; unit-level orchestration tests pass a no-op."""
+
+    def validate(self, **_kwargs):
+        return None
+
+
 class TestCreateEnrollmentHandler:
     def test_creates_enrollment(self):
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         result = handler.handle(
             CreateEnrollmentCommand(
@@ -163,7 +171,7 @@ class TestCreateEnrollmentHandler:
         repo = InMemoryEnrollmentRepository()
         uow = FakeUnitOfWork()
         publisher = FakeEventPublisher()
-        handler = CreateEnrollmentHandler(repo, uow, publisher)
+        handler = CreateEnrollmentHandler(repo, uow, publisher, _NoopValidator())
 
         handler.handle(
             CreateEnrollmentCommand(

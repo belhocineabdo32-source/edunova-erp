@@ -70,6 +70,18 @@ class ListPaymentsByInvoiceQuery(Query):
 
 
 @dataclass(frozen=True)
+class ListStudentAccountsQuery(Query):
+    """ACT-11 read model — GET /finance/student-accounts.
+
+    Tenant-scoped roll-up of the contract/invoice rows the caller may
+    already read. Carries no filter beyond the tenant: a date window, an
+    ageing bucket or an "overdue only" flag would each implement one side
+    of GD-1 (GOV-04) and is out of scope for this act."""
+
+    tenant_id: str
+
+
+@dataclass(frozen=True)
 class GetRefundByIdQuery(Query):
     """Ratified query (ADR-040 §13) — GET /finance/refunds/{id}.
 

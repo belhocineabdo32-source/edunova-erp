@@ -11,6 +11,8 @@ lists), and the lowercase-API ↔ PG-name-token schema-boundary mapping.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
@@ -429,3 +431,292 @@ class TestAttendanceTenantIsolation:
         _seed_group(engine, tenant=SCHOOL_A)
         _create_session(client, token_a)
         assert client.get("/sessions", headers=_auth(token_b)).json() == []
+
+
+# ---------------------------------------------------------------------------
+# CAP-02 — operational list pagination
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _captured_sql(engine):
+    """Every statement the engine executes inside the block (CAP-01 precedent)."""
+    captured: list[tuple[str, object]] = []
+
+    def before_cursor_execute(
+        conn, cursor, statement, parameters, context, executemany
+    ):
+        del conn, cursor, context, executemany
+        captured.append((statement, parameters))
+
+    event.listen(engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield captured
+    finally:
+        event.remove(engine, "before_cursor_execute", before_cursor_execute)
+
+
+def _session_reads(captured) -> list[tuple[str, object]]:
+    """The SELECTs the request ran against ``learning_sessions``."""
+    return [
+        (statement, parameters)
+        for statement, parameters in captured
+        if statement.lstrip().upper().startswith("SELECT")
+        and "FROM learning_sessions" in statement
+    ]
+
+
+def _bound(parameters) -> list:
+    """Bound values of one statement, driver paramstyle agnostic."""
+    if isinstance(parameters, dict):
+        return list(parameters.values())
+    if isinstance(parameters, (list, tuple)):
+        return list(parameters)
+    return [parameters]
+
+
+class TestSessionsPagination:
+    """CAP-02 - ``GET /sessions`` is one bounded page resolved by SQL.
+
+    The wire contract is untouched: the same ``limit``/``offset`` parameters
+    (same names, same ADR-043 bounds and defaults) and the same bare JSON
+    array, with no envelope and no total count. What changed is where the
+    bound is applied - the database now decides which rows travel, instead of
+    Python slicing an unbounded tenant read.
+
+    Nothing scheduling-related is added: no recurrence, no room as a resource,
+    no holiday calendar, no conflict detection, no lesson linkage.
+    """
+
+    SMALL = 6
+    OVER_DEFAULT = 22  # more rows than the ADR-043 default limit of 20
+
+    def _seed(self, client, test_engine, count: int):
+        _provision_user(
+            test_engine, "admin@example.com", "password1",
+            tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
+        )
+        token = _switch(
+            client, _login(client, "admin@example.com", "password1"), SCHOOL_A,
+        )
+        _seed_group(test_engine)
+        # Distinct, increasing ``starts_at`` so the ``starts_at`` desc order
+        # this route has always used is the exact reverse of creation order.
+        ids = [
+            _create_session(
+                client, token, starts_at=f"2026-08-03T09:{i:02d}:00",
+            )["id"]
+            for i in range(count)
+        ]
+        return token, ids
+
+    @pytest.fixture
+    def small(self, client, test_engine):
+        token, ids = self._seed(client, test_engine, self.SMALL)
+        return client, token, ids
+
+    @pytest.fixture
+    def over_default(self, client, test_engine):
+        token, ids = self._seed(client, test_engine, self.OVER_DEFAULT)
+        return client, token, ids
+
+    @staticmethod
+    def _page(client, token, **params) -> list[dict]:
+        resp = client.get("/sessions", params=params, headers=_auth(token))
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert isinstance(body, list), "the response shape stays a bare list"
+        return body
+
+    @classmethod
+    def _ids(cls, client, token, **params) -> list[str]:
+        return [s["id"] for s in cls._page(client, token, **params)]
+
+    def test_default_page_is_bounded(self, over_default):
+        client, token, ids = over_default
+        assert len(ids) == self.OVER_DEFAULT
+        newest_first = list(reversed(ids))
+        assert self._ids(client, token) == newest_first[:20]
+
+    def test_the_default_bound_is_not_the_tenant_total(self, over_default):
+        client, token, ids = over_default
+        assert self._ids(client, token, limit=100) == list(reversed(ids))
+
+    def test_explicit_limit_bounds_the_page(self, small):
+        client, token, ids = small
+        newest_first = list(reversed(ids))
+        assert self._ids(client, token, limit=1) == newest_first[:1]
+        assert self._ids(client, token, limit=4) == newest_first[:4]
+        assert self._ids(client, token, limit=100) == newest_first
+
+    def test_explicit_offset_walks_the_unchanged_order(self, small):
+        client, token, ids = small
+        newest_first = list(reversed(ids))
+        for offset in range(len(newest_first) + 2):
+            assert self._ids(client, token, limit=2, offset=offset) == (
+                newest_first[offset : offset + 2]
+            ), offset
+
+    def test_pages_neither_repeat_nor_drop_a_row(self, small):
+        client, token, ids = small
+        walked: list[str] = []
+        for offset in range(0, len(ids) + 2, 2):
+            walked.extend(self._ids(client, token, limit=2, offset=offset))
+        assert walked == list(reversed(ids))
+        assert len(set(walked)) == len(ids)
+
+    def test_offset_past_the_end_is_an_empty_page(self, small):
+        client, token, ids = small
+        assert self._ids(client, token, offset=len(ids)) == []
+        assert self._ids(client, token, limit=100, offset=1000) == []
+
+    def test_pagination_bounds_are_validated(self, small):
+        client, token, _ = small
+        for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
+            resp = client.get("/sessions", params=params, headers=_auth(token))
+            assert resp.status_code == 422, (params, resp.text)
+
+    def test_the_order_stays_starts_at_descending(self, small):
+        client, token, _ = small
+        starts = [s["starts_at"] for s in self._page(client, token, limit=100)]
+        assert starts == sorted(starts, reverse=True)
+        # ...and each page is a window on that same order.
+        page = self._page(client, token, limit=3, offset=1)
+        assert [s["starts_at"] for s in page] == starts[1:4]
+
+    def test_the_response_shape_is_unchanged(self, small):
+        client, token, _ = small
+        row = self._page(client, token, limit=1)[0]
+        # Legacy schema shape: no version, no pagination envelope keys.
+        assert "version" not in row
+        assert {"id", "group_id", "starts_at", "duration_minutes", "school_id"} <= (
+            set(row)
+        )
+
+    def test_pagination_does_not_bypass_the_view_permission(self, client, test_engine):
+        _provision_user(
+            test_engine, "viewer@example.com", "password1",
+            tenant_id=SCHOOL_A, permission_codes=(),
+        )
+        token = _switch(
+            client, _login(client, "viewer@example.com", "password1"), SCHOOL_A,
+        )
+        resp = client.get(
+            "/sessions", params={"limit": 1, "offset": 0}, headers=_auth(token),
+        )
+        assert resp.status_code == 403, resp.text
+        assert client.get(
+            "/sessions", params={"limit": 1, "offset": 0},
+        ).status_code == 401
+
+    def test_the_page_is_resolved_by_sql(self, small, test_engine):
+        client, token, _ = small
+        with _captured_sql(test_engine) as captured:
+            assert len(self._ids(client, token, limit=2, offset=1)) == 2
+        reads = _session_reads(captured)
+        assert len(reads) == 1, f"the page must be ONE bounded read, got {len(reads)}"
+        statement, parameters = reads[0]
+        upper = statement.upper()
+        assert "LIMIT" in upper and "OFFSET" in upper, statement
+        assert _bound(parameters)[-2:] == [2, 1], parameters
+        assert "TENANT_ID" in upper, statement
+
+    def test_no_read_of_sessions_is_unbounded(self, over_default, test_engine):
+        """The list never loads the tenant's sessions to slice them after."""
+        client, token, _ = over_default
+        for params in ({}, {"limit": 3}, {"limit": 3, "offset": 2}, {"offset": 21}):
+            with _captured_sql(test_engine) as captured:
+                resp = client.get("/sessions", params=params, headers=_auth(token))
+            assert resp.status_code == 200, resp.text
+            reads = _session_reads(captured)
+            assert reads, params
+            for statement, _parameters in reads:
+                upper = statement.upper()
+                assert "LIMIT" in upper, (params, statement)
+                assert "TENANT_ID" in upper, (params, statement)
+            # A bounded read cannot return more rows than the page it served.
+            assert len(resp.json()) <= params.get("limit", 20)
+
+
+class TestSessionsPaginationTenantIsolation:
+    """CAP-02 - a page of sessions is a page of the caller's tenant only.
+
+    The tenant predicate lives in the same statement as ``LIMIT``/``OFFSET``
+    (ADR-028 §9 / P3), so no offset can walk past one tenant's rows into
+    another's.
+    """
+
+    @pytest.fixture
+    def two_tenants(self, client, test_engine):
+        _provision_user(
+            test_engine, "admin-a@example.com", "password1",
+            tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
+        )
+        _provision_user(
+            test_engine, "admin-b@example.com", "password1",
+            tenant_id=SCHOOL_B, permission_codes=ADMIN_CODES,
+        )
+        token_a = _switch(
+            client, _login(client, "admin-a@example.com", "password1"), SCHOOL_A,
+        )
+        token_b = _switch(
+            client, _login(client, "admin-b@example.com", "password1"), SCHOOL_B,
+        )
+        _seed_group(test_engine, tenant=SCHOOL_A)
+        _seed_group(test_engine, group_id="grp-b", code="G-2", tenant=SCHOOL_B)
+        ids_a = [
+            _create_session(
+                client, token_a, starts_at=f"2026-08-03T09:{i:02d}:00",
+            )["id"]
+            for i in range(3)
+        ]
+        ids_b = [
+            _create_session(
+                client, token_b, group_id="grp-b",
+                starts_at=f"2026-08-03T10:{i:02d}:00",
+            )["id"]
+            for i in range(3)
+        ]
+        return client, token_a, token_b, ids_a, ids_b
+
+    @staticmethod
+    def _ids(client, token, **params) -> list[str]:
+        resp = client.get("/sessions", params=params, headers=_auth(token))
+        assert resp.status_code == 200, resp.text
+        return [s["id"] for s in resp.json()]
+
+    def test_a_page_holds_only_the_callers_rows(self, two_tenants):
+        client, token_a, token_b, ids_a, ids_b = two_tenants
+        assert self._ids(client, token_a, limit=100) == list(reversed(ids_a))
+        assert self._ids(client, token_b, limit=100) == list(reversed(ids_b))
+
+    def test_no_offset_reaches_another_tenants_rows(self, two_tenants):
+        client, token_a, token_b, ids_a, ids_b = two_tenants
+        for offset in (3, 4, 50):
+            assert self._ids(client, token_a, limit=100, offset=offset) == []
+            assert self._ids(client, token_b, limit=100, offset=offset) == []
+        # Every row a tenant can page to is its own.
+        for offset in range(3):
+            assert set(
+                self._ids(client, token_a, limit=1, offset=offset)
+            ) <= set(ids_a)
+            assert set(
+                self._ids(client, token_b, limit=1, offset=offset)
+            ) <= set(ids_b)
+
+    def test_the_tenant_predicate_shares_the_bounded_statement(
+        self, two_tenants, test_engine,
+    ):
+        client, token_a, _token_b, _ids_a, _ids_b = two_tenants
+        with _captured_sql(test_engine) as captured:
+            resp = client.get(
+                "/sessions", params={"limit": 2, "offset": 0},
+                headers=_auth(token_a),
+            )
+        assert resp.status_code == 200, resp.text
+        reads = _session_reads(captured)
+        assert len(reads) == 1
+        statement, parameters = reads[0]
+        upper = statement.upper()
+        assert "TENANT_ID" in upper and "LIMIT" in upper, statement
+        assert SCHOOL_A in _bound(parameters), parameters

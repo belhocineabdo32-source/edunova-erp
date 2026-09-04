@@ -1,3 +1,6 @@
+from app.domains.program.exceptions.invalid_book_configuration import (
+    InvalidBookConfigurationError,
+)
 from app.domains.program.exceptions.invalid_curriculum_configuration import (
     InvalidCurriculumConfigurationError,
 )
@@ -12,6 +15,7 @@ from app.domains.program.exceptions.invalid_scope_configuration import (
 )
 
 __all__ = [
+    "InvalidBookConfigurationError",
     "InvalidCurriculumConfigurationError",
     "InvalidLevelConfigurationError",
     "InvalidProgramConfigurationError",

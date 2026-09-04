@@ -3,12 +3,22 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type Program, type ProgramPayload } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Academic Configuration — Program create/edit form.
 // Consumes the certified ProgramCreate / ProgramUpdate contracts: code,
 // name, description, display_order, is_active (boolean only — no status
-// enum). The form NEVER sends tenant_id. Curricula are managed from the
-// program's Curricula screen (Phase 1) — the form does not touch them.
+// enum), requires_placement_test. The form NEVER sends tenant_id. Curricula
+// are managed from the program's Curricula screen (Phase 1) — the form does
+// not touch them.
+//
+// ACT-23 (ADR-033 §20 Amendment A2): `requires_placement_test` is the one
+// Program column §20.8 releases. The control declares *whether* a placement
+// test is required — never *how* it is scored — so there is deliberately no
+// score, band, grade, threshold, level-mapping or fee input here (§20.6/§20.10
+// leave all of that undecided, and the 500 DA placement fee is CR-A6, blocked
+// by GOV-09). Setting it requires programs.update, the same code that already
+// gates this form (§20.9 — zero new permission codes).
 export default function ProgramForm() {
   const { programId } = useParams<{ programId: string }>()
   const isEdit = programId !== undefined
@@ -23,6 +33,7 @@ export default function ProgramForm() {
   const [description, setDescription] = useState('')
   const [displayOrder, setDisplayOrder] = useState('1')
   const [isActive, setIsActive] = useState('true')
+  const [requiresPlacementTest, setRequiresPlacementTest] = useState(false)
   const [initial, setInitial] = useState<Program | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -42,12 +53,15 @@ export default function ProgramForm() {
       setDescription(r.data.description ?? '')
       setDisplayOrder(String(r.data.display_order))
       setIsActive(r.data.is_active ? 'true' : 'false')
+      // `?? false` covers a response served before the column existed; the
+      // shipped backend always sends a boolean (NOT NULL).
+      setRequiresPlacementTest(r.data.requires_placement_test ?? false)
     }
     void load()
   }, [isEdit, programId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} programs.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -68,6 +82,7 @@ export default function ProgramForm() {
       description: description.trim() === '' ? null : description.trim(),
       display_order: order,
       is_active: isActive === 'true',
+      requires_placement_test: requiresPlacementTest,
     }
     setBusy(true)
     const r = isEdit
@@ -112,6 +127,23 @@ export default function ProgramForm() {
               <option value="true">Active</option>
               <option value="false">Inactive</option>
             </select>
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="requires_placement_test">Placement test</label>
+            <select
+              id="requires_placement_test"
+              className="select"
+              style={{ width: '100%' }}
+              value={requiresPlacementTest ? 'true' : 'false'}
+              onChange={(e) => setRequiresPlacementTest(e.target.value === 'true')}
+            >
+              <option value="false">Not required</option>
+              <option value="true">Required</option>
+            </select>
+            <p className="text-muted" style={{ marginTop: 4 }}>
+              Declares that applicants to this program take a placement test. Scheduling
+              the test and recording its result happen on the admission request.
+            </p>
           </div>
         </div>
         <div className="toolbar" style={{ marginTop: 16 }}>

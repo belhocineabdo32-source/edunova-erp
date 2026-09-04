@@ -13,6 +13,8 @@ and commit-free behavior (no repository-level commit).
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+
 import pytest
 from sqlalchemy import text
 
@@ -201,6 +203,175 @@ class TestAdmissionRequestRepository:
             request_repo.remove(r)
         session.rollback()
         assert request_repo.get_by_id(r.id) is not None
+
+
+DUE = date(2026, 9, 1)
+
+
+class TestFollowUpDateProjectionPersistence:
+    """ACT-19 — ``admission_requests.next_follow_up_date`` and the reception
+    follow-up queue (ADR-033 §19.5, migration ``c3d4e5f6a9b1``).
+
+    The column is a stored projection of the latest contact attempt, so these
+    tests are about the two things persistence owns: that the value survives
+    the mapper verbatim in both directions, and that
+    ``list_by_follow_up_date`` is the indexed equality the reception cockpit
+    needs — not an aggregate over the append-only attempt history, and not the
+    "due or overdue" range §19.6 keeps forbidden."""
+
+    def _at(self, day: date | None, *, tenant: str = "school-1", **kw):
+        r = _request(tenant_id=tenant, **kw)
+        if day is not None:
+            r.schedule_contact(next_follow_up_date=day)
+        return r
+
+    def test_the_projection_round_trips_verbatim(self, session, request_repo) -> None:
+        r = self._at(DUE)
+        request_repo.add(r)
+        session.commit()
+        loaded = request_repo.get_by_id(r.id)
+        assert loaded is not None
+        assert loaded.next_follow_up_date == DUE
+        # Zero translation (ADR-027): the date is stored as itself.
+        row = session.execute(
+            text(
+                "SELECT next_follow_up_date FROM admission_requests "
+                "WHERE id = :id"
+            ),
+            {"id": str(r.id)},
+        ).first()
+        assert row is not None
+        assert str(row.next_follow_up_date).startswith("2026-09-01")
+
+    def test_a_request_without_a_follow_up_stores_null(
+        self, session, request_repo,
+    ) -> None:
+        r = _request()
+        request_repo.add(r)
+        session.commit()
+        assert request_repo.get_by_id(r.id).next_follow_up_date is None
+        row = session.execute(
+            text(
+                "SELECT next_follow_up_date FROM admission_requests "
+                "WHERE id = :id"
+            ),
+            {"id": str(r.id)},
+        ).first()
+        assert row.next_follow_up_date is None
+
+    def test_clearing_the_projection_persists_as_null(
+        self, session, request_repo,
+    ) -> None:
+        """A concluding ``record_contact`` leaves nothing open, and the UPDATE
+        must write NULL rather than leave yesterday's date behind — otherwise
+        the request would linger in the queue forever."""
+        r = self._at(DUE)
+        request_repo.add(r)
+        session.commit()
+        loaded = request_repo.get_by_id(r.id)
+        loaded.record_contact(result="confirmed, no callback needed")
+        request_repo.update(loaded)
+        session.commit()
+        assert request_repo.get_by_id(r.id).next_follow_up_date is None
+        assert request_repo.list_by_follow_up_date("school-1", DUE) == []
+
+    def test_list_by_follow_up_date_returns_that_days_requests(
+        self, session, request_repo,
+    ) -> None:
+        due = self._at(DUE)
+        request_repo.add(due)
+        session.commit()
+        rows = request_repo.list_by_follow_up_date("school-1", DUE)
+        assert [str(x.id) for x in rows] == [str(due.id)]
+        assert rows[0].next_follow_up_date == DUE
+
+    def test_a_null_follow_up_never_matches(self, session, request_repo) -> None:
+        """Field 12 — "a request with no follow-up date is absent rather than
+        defaulted into the queue". SQL NULL never satisfies an equality, so
+        legacy and never-contacted rows are structurally excluded."""
+        request_repo.add(_request())
+        request_repo.add(self._at(DUE))
+        session.commit()
+        assert len(request_repo.list_by_follow_up_date("school-1", DUE)) == 1
+
+    def test_it_is_an_equality_not_a_due_or_overdue_range(
+        self, session, request_repo,
+    ) -> None:
+        """Deliberately not ``<=``: "due on or before" IS the overdue concept,
+        and overdue is Operations Center vocabulary §19.6 keeps forbidden
+        (plan ACT-19 field 14). Yesterday's unanswered follow-up does not
+        silently join today's call list — asking for a day returns that day."""
+        yesterday = self._at(date(2026, 8, 31))
+        today = self._at(DUE)
+        tomorrow = self._at(date(2026, 9, 2))
+        for r in (yesterday, today, tomorrow):
+            request_repo.add(r)
+        session.commit()
+
+        assert [str(x.id) for x in request_repo.list_by_follow_up_date(
+            "school-1", DUE
+        )] == [str(today.id)]
+        assert [str(x.id) for x in request_repo.list_by_follow_up_date(
+            "school-1", date(2026, 8, 31)
+        )] == [str(yesterday.id)]
+        assert [str(x.id) for x in request_repo.list_by_follow_up_date(
+            "school-1", date(2026, 9, 2)
+        )] == [str(tomorrow.id)]
+        # A day nobody is scheduled on is simply empty.
+        assert request_repo.list_by_follow_up_date("school-1", date(2026, 9, 3)) == []
+
+    def test_it_is_tenant_scoped(self, session, request_repo) -> None:
+        """P3 — the follow-up index is scoped by tenant like every other read;
+        another school's call list is invisible, not merged in."""
+        mine = self._at(DUE)
+        theirs = self._at(DUE, tenant="school-2")
+        request_repo.add(mine)
+        SqlAlchemyAdmissionRequestRepository(session, tenant_id="school-2").add(theirs)
+        session.commit()
+
+        assert [str(x.id) for x in request_repo.list_by_follow_up_date(
+            "school-1", DUE
+        )] == [str(mine.id)]
+        other = SqlAlchemyAdmissionRequestRepository(session, tenant_id="school-2")
+        assert [str(x.id) for x in other.list_by_follow_up_date("school-2", DUE)] == [
+            str(theirs.id)
+        ]
+
+    def test_ordering_is_longest_waiting_first(self, session, request_repo) -> None:
+        """``created_at`` asc, ``id`` asc — the applicant who has been waiting
+        longest is called first, and the tie-break is deterministic. This is
+        the opposite of ``list_by_tenant``'s newest-first browse order,
+        because a call list is worked from the top."""
+        older = self._at(DUE)
+        newer = self._at(DUE)
+        older.created_at = datetime(2026, 8, 1, 9, 0, tzinfo=UTC)
+        newer.created_at = datetime(2026, 8, 20, 9, 0, tzinfo=UTC)
+        request_repo.add(newer)
+        request_repo.add(older)
+        session.commit()
+        rows = request_repo.list_by_follow_up_date("school-1", DUE)
+        assert [str(x.id) for x in rows] == [str(older.id), str(newer.id)]
+
+    def test_a_reschedule_moves_the_request_to_the_new_day(
+        self, session, request_repo,
+    ) -> None:
+        """§19.5 — the column is "never the place a correction is made": a
+        changed follow-up date is a NEW attempt, and the projection follows the
+        latest one, so the request leaves the old day's queue and joins the
+        new day's."""
+        r = self._at(DUE)
+        request_repo.add(r)
+        session.commit()
+
+        loaded = request_repo.get_by_id(r.id)
+        loaded.record_contact(result="no answer", next_follow_up_date=date(2026, 9, 8))
+        request_repo.update(loaded)
+        session.commit()
+
+        assert request_repo.list_by_follow_up_date("school-1", DUE) == []
+        assert [str(x.id) for x in request_repo.list_by_follow_up_date(
+            "school-1", date(2026, 9, 8)
+        )] == [str(r.id)]
 
 
 class TestAdmissionNoteRepository:

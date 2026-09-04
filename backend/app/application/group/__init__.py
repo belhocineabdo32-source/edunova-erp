@@ -4,16 +4,21 @@ from app.application.group.commands import (
     TransitionGroupCommand,
     UpdateGroupCommand,
 )
-from app.application.group.dtos import GroupDTO
+from app.application.group.dtos import GroupDTO, GroupOccupancyDTO
 from app.application.group.handlers import (
     CreateGroupHandler,
     DeleteGroupHandler,
     GetGroupByIdHandler,
+    GetGroupOccupancyHandler,
     ListGroupsHandler,
     TransitionGroupHandler,
     UpdateGroupHandler,
 )
-from app.application.group.queries import GetGroupByIdQuery, ListGroupsQuery
+from app.application.group.queries import (
+    GetGroupByIdQuery,
+    GetGroupOccupancyQuery,
+    ListGroupsQuery,
+)
 
 __all__ = [
     "CreateGroupCommand",
@@ -22,7 +27,10 @@ __all__ = [
     "DeleteGroupHandler",
     "GetGroupByIdHandler",
     "GetGroupByIdQuery",
+    "GetGroupOccupancyHandler",
+    "GetGroupOccupancyQuery",
     "GroupDTO",
+    "GroupOccupancyDTO",
     "ListGroupsHandler",
     "ListGroupsQuery",
     "TransitionGroupCommand",

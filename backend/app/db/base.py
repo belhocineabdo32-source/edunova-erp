@@ -1,28 +1,7 @@
 ﻿from app.db.session import Base
-from app.infrastructure.persistence.identity.tables import metadata as identity_metadata
-from app.infrastructure.persistence.teaching.lesson_table import (
-    metadata as teaching_metadata,
+from app.infrastructure.persistence.document_engine.certificate_tables import (
+    metadata as certificate_metadata,
 )
-from app.models import (  # noqa: F401
-    academic_year,
-    attendance,
-    billing,
-    class_model,
-    curriculum,
-    enrollment,
-    enrollment_group_assignment,
-    group,
-    learning_session,
-    level,
-    program,
-    school,
-    scope,
-    student,
-    subject,
-    teacher,
-    user,
-)
-
 from app.infrastructure.persistence.document_engine.data_source_table import (
     metadata as data_source_metadata,
 )
@@ -44,8 +23,37 @@ from app.infrastructure.persistence.document_engine.report_definition_table impo
 from app.infrastructure.persistence.document_engine.template_tables import (
     metadata as template_metadata,
 )
-from app.infrastructure.persistence.document_engine.certificate_tables import (
-    metadata as certificate_metadata,
+from app.infrastructure.persistence.identity.tables import metadata as identity_metadata
+from app.infrastructure.persistence.identifier.identifier_sequences_table import (
+    metadata as identifier_sequences_metadata,
+)
+from app.infrastructure.persistence.program.books_tables import (
+    metadata as books_metadata,
+)
+from app.infrastructure.persistence.academic_content.tables import (
+    metadata as academic_content_metadata,
+)
+from app.infrastructure.persistence.teaching.lesson_table import (
+    metadata as teaching_metadata,
+)
+from app.models import (  # noqa: F401
+    academic_year,
+    attendance,
+    billing,
+    class_model,
+    curriculum,
+    enrollment,
+    enrollment_group_assignment,
+    group,
+    learning_session,
+    level,
+    program,
+    school,
+    scope,
+    student,
+    subject,
+    teacher,
+    user,
 )
 
 for table in identity_metadata.tables.values():
@@ -76,6 +84,15 @@ for table in generation_request_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 for table in receipt_config_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in books_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in academic_content_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in identifier_sequences_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 print("=== REGISTERED TABLES ===")

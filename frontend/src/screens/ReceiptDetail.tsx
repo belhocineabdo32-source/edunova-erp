@@ -54,8 +54,6 @@ export default function ReceiptDetail() {
       {receipt ? (
         <div className="card">
           <div className="detail-grid">
-            <div><span className="label">ID</span><div>{receipt.id}</div></div>
-            <div><span className="label">Payment</span><div>{receipt.source_ref ?? '—'}</div></div>
             <div><span className="label">Lifecycle</span><div><StatusBadge status={receipt.lifecycle} /></div></div>
             <div><span className="label">MIME / Size</span><div>{receipt.mime} · {receipt.size} B</div></div>
             <div><span className="label">Generated</span><div>{receipt.generated_at ? new Date(receipt.generated_at).toLocaleString() : '—'}</div></div>

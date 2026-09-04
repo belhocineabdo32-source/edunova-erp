@@ -55,7 +55,7 @@ function renderAt(permissions: string[]) {
         <Harness>
           <Routes>
             <Route path="/attendance/sessions/new" element={<SessionForm />} />
-            <Route path="/attendance" element={<div data-testid="attendance-route">attendance</div>} />
+            <Route path="/attendance/workspace" element={<div data-testid="attendance-route">attendance</div>} />
           </Routes>
         </Harness>
       </AuthProvider>

@@ -405,7 +405,7 @@ class ListLessonsHandler(
     def handle(
         self, query: ListLessonsQuery
     ) -> Result[list[LessonDTO], Failure]:
-        lessons = self._repository.list_all()
+        lessons = self._repository.list_all(query.date_from, query.date_to)
         return Result.success([_lesson_to_dto(lesson) for lesson in lessons])
 
 
@@ -418,7 +418,9 @@ class ListLessonsByGroupHandler(
     def handle(
         self, query: ListLessonsByGroupQuery
     ) -> Result[list[LessonDTO], Failure]:
-        lessons = self._repository.list_by_group(query.group_id)
+        lessons = self._repository.list_by_group(
+            query.group_id, query.date_from, query.date_to
+        )
         return Result.success([_lesson_to_dto(lesson) for lesson in lessons])
 
 
@@ -431,7 +433,9 @@ class ListLessonsByTeacherHandler(
     def handle(
         self, query: ListLessonsByTeacherQuery
     ) -> Result[list[LessonDTO], Failure]:
-        lessons = self._repository.list_by_teacher(query.teacher_id)
+        lessons = self._repository.list_by_teacher(
+            query.teacher_id, query.date_from, query.date_to
+        )
         return Result.success([_lesson_to_dto(lesson) for lesson in lessons])
 
 
@@ -444,7 +448,9 @@ class ListLessonsByStatusHandler(
     def handle(
         self, query: ListLessonsByStatusQuery
     ) -> Result[list[LessonDTO], Failure]:
-        lessons = self._repository.list_by_status(query.status)
+        lessons = self._repository.list_by_status(
+            query.status, query.date_from, query.date_to
+        )
         return Result.success([_lesson_to_dto(lesson) for lesson in lessons])
 
 

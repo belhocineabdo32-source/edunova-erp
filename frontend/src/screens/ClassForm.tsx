@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type AcademicYear, type ClassItem, type ClassPayload, type ReferenceItem } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 
 // Class create/edit form — mirrors the certified ClassCreate/ClassUpdate
 // contracts (extra=forbid): code/name/program_id/academic_year_id required
@@ -70,7 +71,7 @@ export default function ClassForm() {
   }, [isEdit, classId])
 
   if (!canAct) {
-    return <EmptyState title="No access" hint={`You need ${requiredPermission} to ${isEdit ? 'edit' : 'add'} classes.`} />
+    return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -124,7 +125,8 @@ export default function ClassForm() {
       {error ? <ErrorState message={error} /> : null}
       {!canLoadRefs ? (
         <div className="alert alert-info" role="note">
-          You need programs.view and academic_years.view to load the class reference data required by the backend contract.
+          {permissionDenied(['programs.view', 'academic_years.view'])} The class
+          form needs those lists to offer a program and academic year.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>

@@ -63,6 +63,13 @@ class Enrollment(Base):
         nullable=False,
         default="",
     )
+    # RATIFIED identifier system (migration m8d3e5f7a9b1): ENR-YYYY-NNNNNN,
+    # nullable for historical rows.
+    enrollment_number: Mapped[str | None] = mapped_column(
+        String(25),
+        nullable=True,
+        index=False,
+    )
     student_id: Mapped[str] = mapped_column(
         ForeignKey("students.id"),
         nullable=False,

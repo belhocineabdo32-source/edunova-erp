@@ -94,6 +94,7 @@ def _program_dto(program: Program) -> ProgramDTO:
         display_order=program.display_order,
         is_active=program.is_active,
         version=program.version,
+        requires_placement_test=program.requires_placement_test,
         created_at=program.created_at,
         created_by=program.created_by,
         updated_at=program.updated_at,
@@ -259,6 +260,7 @@ class CreateProgramHandler(
                 description=command.description,
                 display_order=command.display_order,
                 is_active=command.is_active,
+                requires_placement_test=command.requires_placement_test,
             )
         except ValueError as e:
             return Result.failure(Failure(code="VALIDATION", message=str(e)))

@@ -126,6 +126,26 @@ class RoleListResponse(BaseModel):
     roles: list[RoleResponse]
 
 
+class RolePermissionGrantRequest(BaseModel):
+    """POST /api/v1/roles/{role_id}/permissions request body.
+
+    Grants one permission code to an existing role. This is the ordinary
+    role/permission administration mechanism: any well-formed
+    ``<module>.<action>`` code may be granted, because ``PermissionCode`` is
+    pattern-validated with no whitelist and permissions are stored as grant
+    rows rather than rows of a catalogue table. It is what makes a capability
+    such as ``admission.decide`` configurable for a Receptionist (or any other
+    non-system role) without a code change.
+    """
+
+    permission_code: str = Field(
+        ...,
+        min_length=3,
+        max_length=100,
+        description="Permission code to grant, e.g. 'admission.decide'",
+    )
+
+
 # ==========================
 # Role Assignment Request/Response
 # ==========================

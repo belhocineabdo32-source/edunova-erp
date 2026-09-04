@@ -7,6 +7,10 @@ scoped delete), boolean is_active lifecycle (plain PUT field — no status
 enum, no transitions), per-tenant code uniqueness (409, per-school),
 delete guard R-3 (409 referenced), and migration parity for the additive
 tenant_id/version columns.
+
+ACT-23 adds ``TestProgramRequiresPlacementTestFlag``: the one column ADR-033
+§20.8 releases, written with ``programs.update`` and read with
+``programs.view`` — zero new endpoints and zero new permission codes (§20.9).
 """
 
 from __future__ import annotations
@@ -257,6 +261,186 @@ class TestProgramsCrud:
         body = resp.json()
         assert body["display_order"] == 3
         assert body["is_active"] is False
+
+
+class TestProgramRequiresPlacementTestFlag:
+    """ACT-23 — ``requires_placement_test`` at the API boundary.
+
+    ADR-033 §20.8 (Amendment A2) releases exactly one Program column; §20.9
+    assigns it ``programs.update`` to write and ``programs.view`` to read, with
+    **zero new permission codes**. The endpoint count, the URLs and the error
+    map are all unchanged — the flag is a plain field on the existing bodies.
+    """
+
+    @pytest.fixture
+    def admin_ctx(self, client, test_engine):
+        _provision_user(
+            test_engine, "admin@example.com", "password1",
+            tenant_id=SCHOOL_A, permission_codes=ADMIN_CODES,
+        )
+        token = _switch(
+            client, _login(client, "admin@example.com", "password1"), SCHOOL_A,
+        )
+        return client, token
+
+    def test_create_defaults_the_flag_to_false(self, admin_ctx):
+        """Plan ACT-23 field 12 / field 15: a client that says nothing creates
+        exactly what it created before ACT-23 — a program requiring nothing."""
+        client, token = admin_ctx
+        resp = client.post("/programs", json=PROGRAM_PAYLOAD, headers=_auth(token))
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["requires_placement_test"] is False
+
+    def test_create_with_the_flag_set(self, admin_ctx):
+        client, token = admin_ctx
+        resp = client.post(
+            "/programs",
+            json={**PROGRAM_PAYLOAD, "requires_placement_test": True},
+            headers=_auth(token),
+        )
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["requires_placement_test"] is True
+        # Readable on GET and in the list — §20.9's ``programs.view`` half.
+        got = client.get(f"/programs/{body['id']}", headers=_auth(token))
+        assert got.status_code == 200
+        assert got.json()["requires_placement_test"] is True
+        listed = client.get("/programs", headers=_auth(token)).json()
+        assert [p["requires_placement_test"] for p in listed] == [True]
+
+    def test_put_sets_and_clears_the_flag(self, admin_ctx):
+        client, token = admin_ctx
+        pid = client.post(
+            "/programs", json=PROGRAM_PAYLOAD, headers=_auth(token),
+        ).json()["id"]
+
+        turned_on = client.put(
+            f"/programs/{pid}",
+            json={"requires_placement_test": True},
+            headers=_auth(token),
+        )
+        assert turned_on.status_code == 200, turned_on.text
+        assert turned_on.json()["requires_placement_test"] is True
+
+        turned_off = client.put(
+            f"/programs/{pid}",
+            json={"requires_placement_test": False},
+            headers=_auth(token),
+        )
+        assert turned_off.status_code == 200, turned_off.text
+        assert turned_off.json()["requires_placement_test"] is False
+
+    def test_put_without_the_field_leaves_it_untouched(self, admin_ctx):
+        """The router forwards only ``exclude_unset`` keys, so a legacy client
+        that never heard of the flag cannot clear it by omission."""
+        client, token = admin_ctx
+        pid = client.post(
+            "/programs",
+            json={**PROGRAM_PAYLOAD, "requires_placement_test": True},
+            headers=_auth(token),
+        ).json()["id"]
+        resp = client.put(
+            f"/programs/{pid}", json={"name": "Alpha Plus"}, headers=_auth(token),
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["name"] == "Alpha Plus"
+        assert resp.json()["requires_placement_test"] is True
+
+    def test_setting_the_flag_needs_programs_update(self, client, test_engine):
+        """§20.9: the write code is ``programs.update`` and no new code is
+        introduced. A creator without it is refused, exactly as for any other
+        field on the same PUT."""
+        _provision_user(
+            test_engine, "creator2@example.com", "password1",
+            tenant_id=SCHOOL_A,
+            permission_codes=("programs.view", "programs.create"),
+        )
+        token = _switch(
+            client, _login(client, "creator2@example.com", "password1"), SCHOOL_A,
+        )
+        pid = client.post(
+            "/programs", json=PROGRAM_PAYLOAD, headers=_auth(token),
+        ).json()["id"]
+        resp = client.put(
+            f"/programs/{pid}",
+            json={"requires_placement_test": True},
+            headers=_auth(token),
+        )
+        assert resp.status_code == 403
+
+    def test_reading_the_flag_needs_programs_view(self, client, test_engine):
+        _provision_user(
+            test_engine, "nobody@example.com", "password1",
+            tenant_id=SCHOOL_A, permission_codes=(),
+        )
+        token = _switch(
+            client, _login(client, "nobody@example.com", "password1"), SCHOOL_A,
+        )
+        assert client.get("/programs", headers=_auth(token)).status_code == 403
+
+    def test_the_response_exposes_the_flag_but_not_the_version(self, admin_ctx):
+        """ADR-028 P4 / ADR-031 §10: the released column is exposed, the
+        ConcurrencyToken is not. The response key set grows by exactly one."""
+        client, token = admin_ctx
+        body = client.post(
+            "/programs",
+            json={**PROGRAM_PAYLOAD, "requires_placement_test": True},
+            headers=_auth(token),
+        ).json()
+        assert set(body) == {
+            "id", "school_id", "code", "name", "description",
+            "display_order", "is_active", "requires_placement_test",
+            "created_at", "updated_at",
+        }
+
+    def test_the_flag_gates_nothing_on_this_surface(self, admin_ctx):
+        """Plan ACT-23 field 12: "the flag alone gates nothing yet, since the
+        gate is ACT-25". A program that requires a placement test still
+        deactivates and still deletes — §20.7 puts the only authorized gate on
+        Admission's own ``Confirm`` command."""
+        client, token = admin_ctx
+        pid = client.post(
+            "/programs",
+            json={**PROGRAM_PAYLOAD, "requires_placement_test": True},
+            headers=_auth(token),
+        ).json()["id"]
+        deactivated = client.put(
+            f"/programs/{pid}", json={"is_active": False}, headers=_auth(token),
+        )
+        assert deactivated.status_code == 200, deactivated.text
+        assert deactivated.json()["is_active"] is False
+        assert deactivated.json()["requires_placement_test"] is True
+        assert client.delete(
+            f"/programs/{pid}", headers=_auth(token),
+        ).status_code == 204
+
+    def test_no_placement_policy_field_is_accepted_as_a_program_field(
+        self, admin_ctx,
+    ):
+        """§20.8: the released list is complete — "A placement term absent from
+        it is still forbidden". Unknown body keys are ignored by the schema
+        rather than stored, so the assertion is that none of them appears on the
+        response or changes the flag."""
+        client, token = admin_ctx
+        pid = client.post(
+            "/programs",
+            json={
+                **PROGRAM_PAYLOAD,
+                "placement_policy": {"bands": [1, 2]},
+                "placement_score": 80,
+                "placement_band": "B1",
+                "placement_grade": "A",
+                "placement_fee": 500,
+                "recommended_level_id": "lvl-1",
+            },
+            headers=_auth(token),
+        ).json()
+        assert pid["requires_placement_test"] is False
+        for forbidden in (
+            "placement_policy", "placement_score", "placement_band",
+            "placement_grade", "placement_fee", "recommended_level_id",
+        ):
+            assert forbidden not in pid, forbidden
 
 
 class TestProgramsTenantIsolation:

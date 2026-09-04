@@ -217,6 +217,25 @@ class TestUpdateSubject:
         assert len(publisher.published) == 1
         assert isinstance(publisher.published[0], SubjectUpdated)
 
+    def test_update_preserves_canonical_token(self) -> None:
+        # RATIFIED (2026-08-19): changing subject.code/name must never
+        # change the canonical Group-code token; the update command has no
+        # token field by design (system-managed).
+        repo = _repo()
+        subject = _seed_subject(repo, code="Eng", name="English", token="EN")
+        result = _update_handler(repo, _FakeUoW(), _FakePublisher()).handle(
+            UpdateSubjectCommand(
+                tenant_id=TENANT_A, subject_id=str(subject.id), code="EG1",
+                name="English Advanced",
+            )
+        )
+        assert result.is_success
+        updated = repo.get_by_id(subject.id)
+        assert updated is not None
+        assert updated.code == "EG1"
+        assert updated.name == "English Advanced"
+        assert updated.token == "EN"
+
     def test_update_duplicate_code_is_conflict(self) -> None:
         repo = _repo()
         _seed_subject(repo, code="MATH", name="Mathematics")

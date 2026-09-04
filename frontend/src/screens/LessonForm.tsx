@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type Lesson, type LessonPayload, type LevelRef, type ReferenceItem, type TeacherRef } from '../api/client'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionDenied } from '../auth/permissionMessages'
 // Operational exposure — Lesson creation form.
 // Mirrors the certified LessonCreate contract (extra=forbid):
 // group_id + lesson_number + level_code + program_code + teacher_id +
@@ -61,7 +62,7 @@ export default function LessonForm() {
   }, [canLoadRefs])
 
   if (!canCreate) {
-    return <EmptyState title="No access" hint="You need teaching.create to schedule lessons." />
+    return <EmptyState title="No access" hint={permissionDenied('teaching.create', { contact: true })} />
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -112,8 +113,8 @@ export default function LessonForm() {
       {error ? <ErrorState message={error} /> : null}
       {!canLoadRefs ? (
         <div className="alert alert-info" role="note">
-          You need groups.view, programs.view, levels.view and teachers.view to load the
-          lesson reference data required by the backend contract.
+          {permissionDenied(['groups.view', 'programs.view', 'levels.view', 'teachers.view'])} The
+          lesson form needs those lists to offer a group, program, level and teacher.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>
