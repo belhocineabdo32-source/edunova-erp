@@ -43,6 +43,25 @@ export default defineConfig({
       '/admission-requests': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/assessments': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
       '/finance': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      // R-1 — Guardian HTTP surface. There is no guardians.py; the routes are
+      // declared in students.py on the same root-mounted router (GET|POST
+      // /guardians, GET|PUT /guardians/{id}, /guardians/{id}/students).
+      '/guardians': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      // R-1 — Admission placement sub-resources. Root-mounted in admission.py:
+      // /placement-tests/{id}/result and /placement-results/{id}/level-overrides
+      // are top-level segments, not children of /admission-requests.
+      '/placement-tests': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/placement-results': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      // R-1 — ADR-045 Document Engine (T1-T5). Each router carries its own
+      // prefix and is root-mounted in app/main.py:118-123. /reports and
+      // /operational-forms come from one factory (reports.py CATEGORY_PATHS)
+      // and are reached by ConfigList/ConfigForm/ConfigRunner via `/api/v1/${category}`.
+      '/templates': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/reports': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/operational-forms': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/documents': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/receipts': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
+      '/certificates': { target: process.env.VITE_API_URL || 'http://localhost:8000', changeOrigin: true, bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : undefined) },
     },
   },
   test: {
