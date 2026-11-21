@@ -27,6 +27,12 @@ from app.infrastructure.persistence.identity.tables import metadata as identity_
 from app.infrastructure.persistence.identifier.identifier_sequences_table import (
     metadata as identifier_sequences_metadata,
 )
+from app.infrastructure.persistence.enrollment.attendance_consequence_table import (
+    metadata as attendance_consequence_metadata,
+)
+from app.infrastructure.persistence.enrollment.lesson_entitlement_table import (
+    metadata as lesson_entitlement_metadata,
+)
 from app.infrastructure.persistence.program.books_tables import (
     metadata as books_metadata,
 )
@@ -93,6 +99,12 @@ for table in academic_content_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 for table in identifier_sequences_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in lesson_entitlement_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in attendance_consequence_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 print("=== REGISTERED TABLES ===")
