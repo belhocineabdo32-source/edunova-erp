@@ -94,10 +94,12 @@ _INITIAL_STATUSES = tuple(sorted(EnrollmentStatus.INITIAL_STATES))
 class EnrollmentCreate(BaseModel):
     student_id: str = Field(min_length=1, max_length=36)
     subject_id: str = Field(min_length=1, max_length=36)
-    program_id: str = Field(min_length=1, max_length=36)
-    level_id: str = Field(min_length=1, max_length=36)
-    level_code: str = Field(min_length=1, max_length=20)
-    level_name: str = Field(default="", max_length=255)
+    # D2 optional academic depth — omitted/NULL means the real structure has
+    # no Program/Level; no placeholder is accepted or invented.
+    program_id: str | None = Field(default=None, max_length=36)
+    level_id: str | None = Field(default=None, max_length=36)
+    level_code: str | None = Field(default=None, max_length=20)
+    level_name: str | None = Field(default=None, max_length=255)
     group_id: str | None = Field(default=None, max_length=36)
     initial_status: str = Field(default="PENDING", pattern="^(PENDING|WAITING_PLACEMENT|WAITING_PAYMENT)$")
 
@@ -124,8 +126,9 @@ class EnrollmentResponse(BaseModel):
     tenant_id: str
     student_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth.
+    program_id: str | None
+    level_id: str | None
     group_id: str | None
     current_group_id: str | None
     level_code: str
@@ -353,8 +356,8 @@ def create_enrollment(
             subject_id=data.subject_id,
             program_id=data.program_id,
             level_id=data.level_id,
-            level_code=data.level_code,
-            level_name=data.level_name,
+            level_code=data.level_code or "",
+            level_name=data.level_name or "",
             tenant_id=tenant_id,
             group_id=data.group_id,
             initial_status=data.initial_status,

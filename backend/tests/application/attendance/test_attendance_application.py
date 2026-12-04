@@ -19,6 +19,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.domains.attendance.value_objects import AttendanceStatus
 from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.persistence.attendance.attendance_record_repository import (
@@ -126,11 +127,11 @@ def _app(session, publisher, tenant="tenant-a"):
     uow = SessionUnitOfWork(session)
     return {
         "create_session": CreateLearningSessionHandler(
-            session_repo, uow, publisher,
+            session_repo, uow, publisher, DomainEventDispatcher(),
             _LearningSessionReferenceValidator(GroupRepository(session)),
         ),
         "record_attendance": RecordAttendanceHandler(
-            attendance_repo, uow, publisher,
+            attendance_repo, uow, publisher, DomainEventDispatcher(),
             _AttendanceRecordValidator(
                 EnrollmentRepository(session), session_repo, attendance_repo
             ),

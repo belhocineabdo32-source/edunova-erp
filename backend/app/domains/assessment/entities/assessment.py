@@ -43,8 +43,11 @@ class Assessment(AggregateRoot[AssessmentId]):
     """
 
     tenant_id: str
-    program_id: str
-    level_id: str
+    # D2-C Subject-only assessment anchor. Program/Level are optional; NULL
+    # means the real academic structure does not use them.
+    subject_id: str | None = None
+    program_id: str | None = None
+    level_id: str | None = None
     status: AssessmentStatus = AssessmentStatus.SCHEDULED
     group_id: str | None = None
     scheduled_date: date | None = None
@@ -57,9 +60,10 @@ class Assessment(AggregateRoot[AssessmentId]):
     def create(
         *,
         tenant_id: str,
-        program_id: str,
-        level_id: str,
         student_ids: Iterable[str],
+        subject_id: str | None = None,
+        program_id: str | None = None,
+        level_id: str | None = None,
         group_id: str | None = None,
         scheduled_date: date | None = None,
         assessment_id: AssessmentId | None = None,
@@ -68,10 +72,20 @@ class Assessment(AggregateRoot[AssessmentId]):
 
         Program/level/group/student same-tenant existence probes happen at
         the application layer (``_AssessmentReferenceValidator``, ADR-034
-        §5.4 — parity 404). Roster invariant: at least one student (island
+        §5.4 — parity 404). D2-C adds the Subject-only anchor: an assessment
+        without a Program must carry a Subject, and a Level always requires
+        its Program. Roster invariant: at least one student (island
         invariant, ADR-034 §5.2) — the roster is persisted as per-student
         result rows at create. No status transition happens here."""
 
+        if program_id is None and subject_id is None:
+            raise InvalidAssessmentConfigurationError(
+                "subject_id or program_id is required"
+            )
+        if level_id is not None and program_id is None:
+            raise InvalidAssessmentConfigurationError(
+                "level_id requires program_id"
+            )
         student_ids = tuple(student_ids)
         if not student_ids:
             raise InvalidAssessmentResultError(
@@ -86,6 +100,7 @@ class Assessment(AggregateRoot[AssessmentId]):
         assessment = Assessment(
             id=final_id,
             tenant_id=tenant_id,
+            subject_id=subject_id,
             program_id=program_id,
             level_id=level_id,
             group_id=group_id,
@@ -107,6 +122,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(assessment.id),
                 tenant_id=tenant_id,
+                subject_id=subject_id,
                 program_id=program_id,
                 level_id=level_id,
                 group_id=group_id,
@@ -129,6 +145,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,
@@ -146,6 +163,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,
@@ -171,6 +189,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,
@@ -195,6 +214,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,
@@ -214,6 +234,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,
@@ -265,6 +286,7 @@ class Assessment(AggregateRoot[AssessmentId]):
                 aggregate_type="Assessment",
                 assessment_id=str(self.id),
                 tenant_id=self.tenant_id,
+                subject_id=self.subject_id,
                 program_id=self.program_id,
                 level_id=self.level_id,
                 group_id=self.group_id,

@@ -7,6 +7,10 @@ from app.domains.admission.value_objects.admission_management_decision_value imp
     AdmissionManagementDecisionValue,
 )
 from app.domains.admission.value_objects.admission_status import AdmissionStatus
+from app.domains.admission.value_objects.applicant_gender import ApplicantGender
+from app.domains.admission.value_objects.guardian_relationship import (
+    AdmissionGuardianRelationship,
+)
 from app.domains.admission.value_objects.placement_test_status import (
     PlacementTestStatus,
 )
@@ -30,14 +34,30 @@ class AdmissionRequestDTO:
     last_name_ar: str | None = None
     guardian_name: str | None = None
     guardian_phone: str | None = None
+    # ACT-01 (OWNER DECISION 1) — the captured gender, or None for a request
+    # that predates the capture. None is a fact about the record, not a gap to
+    # be filled at the boundary: the DTO never substitutes a label.
+    gender: ApplicantGender | None = None
     # ACT-27 (ADR-037 §18.6): the identity-only guardian reference. An id
     # and nothing more — no name, no phone, no composed guardian object.
     # R-4 forbids Admission from carrying guardian data as an entity, and a
     # DTO that composed the guardian in would be exactly that.
     guardian_id: str | None = None
+    # ACT-01 (OWNER DECISION 2) — the captured relationship for the guardian
+    # reference above. Read-only here as everywhere: an id and a label, still
+    # no composed guardian object (R-4).
+    guardian_relationship: AdmissionGuardianRelationship | None = None
     subject_id: str | None = None
     student_id: str | None = None
     enrollment_id: str | None = None
+    # ACT-01 — the field names this request still owes before it can
+    # materialize a Student, computed from the record and never stored. Empty
+    # means ready (or already materialized). This exists so the operator is
+    # TOLD what is missing instead of meeting a generic refusal: OWNER
+    # DECISION 3 requires that "the UI/API must clearly identify which
+    # required information is missing", and a UI cannot derive this list
+    # without re-implementing the rule.
+    missing_intake_data: tuple[str, ...] = ()
     # ACT-19 (ADR-033 §19.5): the current open follow-up date — a stored
     # projection of the latest contact attempt. Read-only out here: it is
     # written only by ScheduleContact/RecordContact, and a correction is a

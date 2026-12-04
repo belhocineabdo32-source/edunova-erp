@@ -20,6 +20,7 @@ from app.application.student.queries import (
     GetGuardianByIdQuery,
     GetStudentByIdQuery,
     ListGuardianStudentsQuery,
+    ListGuardiansQuery,
     ListSiblingsQuery,
     ListStudentGuardiansQuery,
     ListStudentsQuery,
@@ -617,6 +618,30 @@ class SearchGuardiansHandler(
     ) -> Result[list[GuardianDTO], Failure]:
         guardians = self._repository.search(
             query.tenant_id, query.term, query.limit
+        )
+        return Result.success([_guardian_dto(g) for g in guardians])
+
+
+class ListGuardiansHandler(
+    QueryHandler[ListGuardiansQuery, Result[list[GuardianDTO], Failure]]
+):
+    """``students.view`` (§18.9) — GET /guardians without ``q``.
+
+    The browse read: passes the tenant id and page bounds to
+    ``GuardianRepository.list_by_tenant`` and maps whatever comes back,
+    in the repository's order (newest first, ``created_at`` desc + ``id``
+    asc, one SQL page). No counts, no pagination metadata, no matching and
+    no de-duplication — the operator browses and opens a guardian; reuse
+    stays operator-selected against the search read."""
+
+    def __init__(self, repository: GuardianRepository) -> None:
+        self._repository = repository
+
+    def handle(
+        self, query: ListGuardiansQuery
+    ) -> Result[list[GuardianDTO], Failure]:
+        guardians = self._repository.list_by_tenant(
+            query.tenant_id, query.limit, query.offset
         )
         return Result.success([_guardian_dto(g) for g in guardians])
 

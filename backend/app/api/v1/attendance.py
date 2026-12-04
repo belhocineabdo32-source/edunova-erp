@@ -55,6 +55,7 @@ from app.application.attendance.queries import (
     ListLearningSessionsPageQuery,
 )
 from app.db.session import get_db
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.domains.attendance.identifiers import LearningSessionId
 from app.domains.attendance.value_objects.attendance_status import AttendanceStatus
 from app.domains.shared.current_user import ICurrentUser
@@ -248,7 +249,7 @@ def create_session(
     validator = _LearningSessionReferenceValidator(GroupRepository(db))
     return _to_session_response(
         _run_command(
-            CreateLearningSessionHandler(repo, uow, publisher, validator),
+            CreateLearningSessionHandler(repo, uow, publisher, DomainEventDispatcher(), validator),
             CreateLearningSessionCommand(
                 tenant_id=tenant_id,
                 group_id=data.group_id,
@@ -282,7 +283,7 @@ def record_attendance(
     )
     return _to_attendance_response(
         _run_command(
-            RecordAttendanceHandler(repo, uow, publisher, validator),
+            RecordAttendanceHandler(repo, uow, publisher, DomainEventDispatcher(), validator),
             RecordAttendanceCommand(
                 tenant_id=tenant_id,
                 enrollment_id=data.enrollment_id,
@@ -339,7 +340,7 @@ def record_session_attendance(
     )
     try:
         dtos = _run_command(
-            RecordAttendanceBatchHandler(repo, uow, publisher, validator),
+            RecordAttendanceBatchHandler(repo, uow, publisher, DomainEventDispatcher(), validator),
             RecordAttendanceBatchCommand(
                 tenant_id=tenant_id,
                 session_id=session_id,

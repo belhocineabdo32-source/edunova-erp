@@ -286,7 +286,7 @@ def test_placement_flag_migration_is_single_head() -> None:
     # Chain head moved by ACT-26 (``a7b8c9d0e1f2``) and then ACT-27
     # (``b8c9d0e1f2a3``). This revision is no longer the tip, but it is still
     # the only ancestor that touches ``programs``.
-    assert heads == ["b8c9d0e1f2a3"]
+    assert heads == ["x1y2z3a4b5c6"]  # chain head moved by I-002 (lesson entitlements)
 
 
 def test_placement_flag_revision_follows_the_management_decisions_record() -> None:

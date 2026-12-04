@@ -3,16 +3,22 @@ from app.domains.shared.identifier import EnrollmentId
 
 
 class CreateEnrollmentCommand(Command):
-    """ADR-029 §6.3/§6.4 — group optional, ratified initial states, refs + tenant."""
+    """ADR-029 §6.3/§6.4 — group optional, ratified initial states, refs + tenant.
+
+    D2 optional academic depth: Subject is required; Program/Level and the
+    level snapshot are optional and absent when the real structure does not
+    use them.
+    """
 
     def __init__(
         self,
+        *,
         student_id: str,
         subject_id: str,
-        program_id: str,
-        level_id: str,
-        level_code: str,
         tenant_id: str,
+        program_id: str | None = None,
+        level_id: str | None = None,
+        level_code: str = "",
         level_name: str = "",
         group_id: str | None = None,
         initial_status: str = "PENDING",

@@ -17,6 +17,10 @@ class ProgramDTO:
     # and consumer uses keywords. Read with ``programs.view``, written with
     # ``programs.update`` (§20.9 — zero new permission codes).
     requires_placement_test: bool = False
+    # R-2.2: the authoritative Subject → Program reference, carried on the read
+    # side so a selector filters on structured data instead of a name-keyed
+    # frontend map. ``None`` means "not recorded" and is exposed as such.
+    subject_id: str | None = None
     created_at: datetime | None = None
     created_by: str | None = None
     updated_at: datetime | None = None

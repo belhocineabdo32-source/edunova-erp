@@ -44,7 +44,16 @@ class GuardianRepository(IReadRepository[Guardian, GuardianId], ABC):
     def update(self, guardian: Guardian) -> None: ...
 
     @abstractmethod
-    def list_by_tenant(self, tenant_id: str) -> list[Guardian]: ...
+    def list_by_tenant(
+        self, tenant_id: str, limit: int = 20, offset: int = 0
+    ) -> list[Guardian]:
+        """Browse the tenant's guardians — ``GET /guardians`` without ``?q``.
+
+        The unfiltered page in the Students limit/offset convention
+        (ADR-043 pilot pagination): ``created_at`` desc + ``id`` asc, one
+        SQL page, no pagination metadata. Defaults keep existing callers
+        (e.g. the ACT-16 demo seed probe) working unchanged."""
+        ...
 
     @abstractmethod
     def search(

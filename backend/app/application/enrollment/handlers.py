@@ -83,23 +83,33 @@ def _ref_label(ref: object | None, fallback: str) -> str:
     return _label(getattr(ref, "code", None), getattr(ref, "name", None), fallback)
 
 
+def _optional_context_label(
+    ref: object | None, ref_id: str | None, kind: str,
+) -> str:
+    if ref_id is None:
+        return f"(no {kind} selected)"
+    return _ref_label(ref, ref_id)
+
+
 class _EnrollmentReferenceValidator:
-    """ACADEMIC-01 — enrollment academic-context integrity.
+    """ACADEMIC-01 / D2 — enrollment academic-context integrity.
 
-    Enforces that an enrollment never combines unrelated academic entities
-    (ADR-030 §4 invariant 3 parity, extended to the full enrollment surface):
+    Subject is always required. Program and Level are optional, but an
+    enrollment never combines unrelated academic entities:
 
-    * student / subject / program / level must exist in the same tenant
-    * level must belong to the selected program (level → curriculum →
-      program resolution — same algorithm as the Group reference validator)
+    * student / subject must exist in the same tenant
+    * an optional program must exist in the same tenant and may not belong to
+      a different recorded Subject
+    * an optional level requires its program, must exist in the same tenant,
+      and must resolve level -> curriculum -> program consistently
     * the denormalized ``level_code`` / ``level_name`` must match the linked
-      level (no client-side spoofing of the stored snapshot)
-    * an optional group must belong to the same subject / program / level as
-      the enrollment (group is part of the same academic context)
+      level, and must be empty when no level is selected
+    * an optional group must have exactly the same nullable subject / program /
+      level coordinates as the enrollment
 
-    Mirrors ``app.application.group.handlers._ReferenceValidator`` (legacy
-    read-only repositories); the backend is authoritative — frontend
-    filtering alone is never sufficient.
+    A Program whose ``subject_id`` is NULL remains usable under an explicitly
+    chosen Subject (R-2/D1 held-program behavior); NULL is never treated as
+    membership of every Subject and no mapping is inferred.
     """
 
     def __init__(
@@ -129,10 +139,10 @@ class _EnrollmentReferenceValidator:
         tenant_id: str,
         student_id: str,
         subject_id: str,
-        program_id: str,
-        level_id: str,
-        level_code: str,
-        level_name: str,
+        program_id: str | None,
+        level_id: str | None,
+        level_code: str | None,
+        level_name: str | None,
         group_id: str | None,
     ) -> Failure | None:
         student = self._students.get_by_id(student_id)
@@ -143,37 +153,66 @@ class _EnrollmentReferenceValidator:
         if subject is None or subject.school_id != tenant_id:
             return self._tenant_failure("Subject", subject_id)
 
-        program = self._programs.get_by_id(program_id)
-        if program is None or program.school_id != tenant_id:
-            return self._tenant_failure("Program", program_id)
+        normalized_level_code = level_code or ""
+        normalized_level_name = level_name or ""
 
-        level = self._levels.get_by_id(level_id)
-        if level is None or level.school_id != tenant_id:
-            return self._tenant_failure("Level", level_id)
+        program = None
+        if program_id is not None:
+            program = self._programs.get_by_id(program_id)
+            if program is None or program.school_id != tenant_id:
+                return self._tenant_failure("Program", program_id)
+            recorded_subject_id = getattr(program, "subject_id", None)
+            if recorded_subject_id is not None and recorded_subject_id != subject_id:
+                return Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Program {_label(program.code, program.name, program_id)} "
+                        f"does not belong to subject "
+                        f"{_ref_label(subject, subject_id)}"
+                    ),
+                )
 
-        # Level → Curriculum → Program resolution (ADR-044 Phase 1 Q2 parity).
-        curriculum = self._curricula.get_by_id(level.curriculum_id)
-        if curriculum is None or curriculum.school_id != tenant_id:
-            return self._tenant_failure("Curriculum", level.curriculum_id)
-        if curriculum.program_id != program_id:
+        level = None
+        if level_id is not None:
+            if program_id is None:
+                return Failure(
+                    code="VALIDATION",
+                    message="Level requires a Program",
+                )
+            level = self._levels.get_by_id(level_id)
+            if level is None or level.school_id != tenant_id:
+                return self._tenant_failure("Level", level_id)
+
+            # Level → Curriculum → Program resolution (ADR-044 Phase 1 Q2 parity).
+            curriculum = self._curricula.get_by_id(level.curriculum_id)
+            if curriculum is None or curriculum.school_id != tenant_id:
+                return self._tenant_failure("Curriculum", level.curriculum_id)
+            if curriculum.program_id != program_id:
+                return Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Level {_label(level.code, level.name, level_id)} does not "
+                        f"belong to program {_label(program.code, program.name, program_id)} "
+                        "(level↔program consistency via curriculum)"
+                    ),
+                )
+
+            # The stored denormalized snapshot must reflect the linked level.
+            if (level.code or "") != normalized_level_code or (
+                level.name or ""
+            ) != normalized_level_name:
+                return Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Level code/name does not match the selected level "
+                        f"{_label(level.code, level.name, level_id)}"
+                    ),
+                )
+        elif normalized_level_code or normalized_level_name:
             return Failure(
                 code="VALIDATION",
                 message=(
-                    f"Level {_label(level.code, level.name, level_id)} does not "
-                    f"belong to program {_label(program.code, program.name, program_id)} "
-                    "(level↔program consistency via curriculum)"
-                ),
-            )
-
-        # The stored denormalized snapshot must reflect the linked level.
-        if (level.code or "") != (level_code or "") or (
-            level.name or ""
-        ) != (level_name or ""):
-            return Failure(
-                code="VALIDATION",
-                message=(
-                    f"Level code/name does not match the selected level "
-                    f"{_label(level.code, level.name, level_id)}"
+                    "Level code/name must be empty when no level is selected"
                 ),
             )
 
@@ -196,14 +235,14 @@ class _EnrollmentReferenceValidator:
         group_id: str,
         *,
         subject_id: str,
-        program_id: str,
-        level_id: str,
+        program_id: str | None,
+        level_id: str | None,
         subject: object | None = None,
         program: object | None = None,
         level: object | None = None,
     ) -> Failure | None:
-        """ACADEMIC-01 — a group reference must exist inside the tenant and
-        sit on the *same* academic coordinates as the enrollment.
+        """ACADEMIC-01 / D2 — a group reference must exist inside the tenant and
+        sit on the *same* nullable academic coordinates as the enrollment.
 
         ``subject`` / ``program`` / ``level`` are label-only hints: the create
         path has already resolved them, the assignment path has not, so they
@@ -225,21 +264,23 @@ class _EnrollmentReferenceValidator:
                 ),
             )
         if group.program_id != program_id:
-            program = program or self._programs.get_by_id(program_id)
+            if program_id is not None and program is None:
+                program = self._programs.get_by_id(program_id)
             return Failure(
                 code="VALIDATION",
                 message=(
                     f"Group {group_label} does not belong to program "
-                    f"{_ref_label(program, program_id)}"
+                    f"{_optional_context_label(program, program_id, 'program')}"
                 ),
             )
         if group.level_id != level_id:
-            level = level or self._levels.get_by_id(level_id)
+            if level_id is not None and level is None:
+                level = self._levels.get_by_id(level_id)
             return Failure(
                 code="VALIDATION",
                 message=(
                     f"Group {group_label} does not belong to level "
-                    f"{_ref_label(level, level_id)}"
+                    f"{_optional_context_label(level, level_id, 'level')}"
                 ),
             )
         return None
@@ -249,8 +290,8 @@ class _EnrollmentReferenceValidator:
         tenant_id: str,
         group_id: str,
         subject_id: str,
-        program_id: str,
-        level_id: str,
+        program_id: str | None,
+        level_id: str | None,
     ) -> Failure | None:
         """ACADEMIC-01 for ADR-029 §6.2 group assignment / reassignment.
 
@@ -336,8 +377,8 @@ class CreateEnrollmentHandler(
                 subject_id=command.subject_id,
                 program_id=command.program_id,
                 level_id=command.level_id,
-                level_code=command.level_code,
-                level_name=command.level_name,
+                level_code=command.level_code or "",
+                level_name=command.level_name or "",
                 tenant_id=command.tenant_id,
                 group_id=command.group_id,
                 initial_status=command.initial_status,

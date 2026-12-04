@@ -103,6 +103,7 @@ def _assessment_dto(assessment: Assessment) -> AssessmentDTO:
     return AssessmentDTO(
         id=str(assessment.id),
         tenant_id=assessment.tenant_id,
+        subject_id=assessment.subject_id,
         program_id=assessment.program_id,
         level_id=assessment.level_id,
         status=assessment.status,
@@ -118,17 +119,26 @@ def _assessment_dto(assessment: Assessment) -> AssessmentDTO:
 
 class _AssessmentReferenceValidator:
     """ADR-034 §5.4 invariants 1–4 (read-only, BCMP-004/005/006
-    ``_ReferenceValidator`` precedent — parity 404):
+    ``_ReferenceValidator`` precedent — parity 404), extended for D2-C
+    optional academic depth:
 
-    1. ``program_id`` references an existing same-tenant program -> 404
-    2. ``level_id`` references an existing same-tenant level -> 404
-       (plus level↔program pairing parity, ADR-034 §8 — BCMP-003
-       precedent -> INVALID_STATE 422)
-    3. ``group_id`` (when present) references an existing same-tenant
+    1. ``subject_id`` (when present) references an existing same-tenant
+       subject -> 404
+    2. ``program_id`` (when present) references an existing same-tenant
+       program -> 404; if both ``subject_id`` and ``program_id`` are
+       present and ``program.subject_id`` is not None, they must match
+    3. ``level_id`` (when present) references an existing same-tenant
+       level -> 404 (plus level↔program pairing parity, ADR-034 §8 —
+       BCMP-003 precedent -> INVALID_STATE 422); requires ``program_id``
+    4. ``group_id`` (when present) references an existing same-tenant
        group -> 404
-    4. every ``student_id`` in the roster references an existing
+    5. every ``student_id`` in the roster references an existing
        same-tenant student -> 404 (the roster is persisted as per-student
        result rows — no unanchored results)
+
+    At least one of ``subject_id`` or ``program_id`` is required (D2-C:
+    Subject-only assessments store ``subject_id``; existing program/level
+    assessments keep their anchors).
     """
 
     def __init__(
@@ -138,36 +148,74 @@ class _AssessmentReferenceValidator:
         curricula: CurriculumRepository,
         groups: GroupRepository,
         students: StudentRepository,
+        subjects: SubjectRepository | None = None,
     ) -> None:
         self._programs = programs
         self._levels = levels
         self._curricula = curricula
         self._groups = groups
         self._students = students
+        self._subjects = subjects
 
     def validate(
         self,
         tenant_id: str,
-        program_id: str,
-        level_id: str,
         student_ids: list[str],
+        subject_id: str | None = None,
+        program_id: str | None = None,
+        level_id: str | None = None,
         group_id: str | None = None,
     ) -> Failure | None:
-        program = self._programs.get_by_id(program_id)
-        if program is None or program.school_id != tenant_id:
-            return _not_found("Program", program_id)
-        level = self._levels.get_by_id(level_id)
-        if level is None or level.school_id != tenant_id:
-            return _not_found("Level", level_id)
-        # ADR-044 Phase 1 (Q2): Level → Curriculum → Program resolution.
-        curriculum = self._curricula.get_by_id(level.curriculum_id)
-        if curriculum is None or curriculum.school_id != tenant_id:
-            return _not_found("Curriculum", level.curriculum_id)
-        if curriculum.program_id != program_id:
+        if subject_id is None and program_id is None:
             return Failure(
-                code="INVALID_STATE",
-                message="The level does not belong to the program",
+                code="VALIDATION",
+                message="subject_id or program_id is required",
             )
+
+        if subject_id is not None and self._subjects is not None:
+            subject = self._subjects.get_by_id(subject_id)
+            if subject is None or subject.school_id != tenant_id:
+                return _not_found("Subject", subject_id)
+
+        program = None
+        if program_id is not None:
+            program = self._programs.get_by_id(program_id)
+            if program is None or program.school_id != tenant_id:
+                return _not_found("Program", program_id)
+            # If both subject and program are present and program has a
+            # recorded subject, they must match (R-2 integrity).
+            recorded_subject_id = getattr(program, "subject_id", None)
+            if (
+                subject_id is not None
+                and recorded_subject_id is not None
+                and recorded_subject_id != subject_id
+            ):
+                return Failure(
+                    code="INVALID_STATE",
+                    message=(
+                        f"Program {program_id} does not belong to subject "
+                        f"{subject_id}"
+                    ),
+                )
+
+        if level_id is not None:
+            if program_id is None:
+                return Failure(
+                    code="INVALID_STATE",
+                    message="level_id requires program_id",
+                )
+            level = self._levels.get_by_id(level_id)
+            if level is None or level.school_id != tenant_id:
+                return _not_found("Level", level_id)
+            # ADR-044 Phase 1 (Q2): Level → Curriculum → Program resolution.
+            curriculum = self._curricula.get_by_id(level.curriculum_id)
+            if curriculum is None or curriculum.school_id != tenant_id:
+                return _not_found("Curriculum", level.curriculum_id)
+            if curriculum.program_id != program_id:
+                return Failure(
+                    code="INVALID_STATE",
+                    message="The level does not belong to the program",
+                )
         if group_id is not None:
             group = self._groups.get_by_id(group_id)
             if group is None or group.school_id != tenant_id:
@@ -199,16 +247,18 @@ class CreateAssessmentHandler(
     ) -> Result[AssessmentDTO, Failure]:
         failure = self._validator.validate(
             command.tenant_id,
-            command.program_id,
-            command.level_id,
             list(command.student_ids),
-            command.group_id,
+            subject_id=command.subject_id,
+            program_id=command.program_id,
+            level_id=command.level_id,
+            group_id=command.group_id,
         )
         if failure is not None:
             return Result.failure(failure)
         try:
             assessment = Assessment.create(
                 tenant_id=command.tenant_id,
+                subject_id=command.subject_id,
                 program_id=command.program_id,
                 level_id=command.level_id,
                 student_ids=command.student_ids,

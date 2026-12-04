@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,32 @@ from app.domains.admission.value_objects.admission_management_decision_value imp
 #   bound (<= 2000).
 
 
+class ApplicantGender(str, Enum):
+    """PG name-token verbatim (R-8) — the live ``gender`` labels (ADR-037 §5).
+
+    Re-declared at this layer exactly as ``app.schemas.guardian`` re-declares
+    ``guardianrelationship``: one vocabulary, restated per layer, never a
+    second source of truth. **Two labels and no third**: there is no
+    ``UNKNOWN``, no ``UNSPECIFIED`` and no empty-string member, because a
+    request that does not know the applicant's gender omits the field — it
+    does not record a placeholder that would later be read as an answer.
+    """
+
+    MALE = "MALE"
+    FEMALE = "FEMALE"
+
+
+class ApplicantGuardianRelationship(str, Enum):
+    """PG name-token verbatim (R-8) — the ``guardianrelationship`` labels of
+    ADR-037 §18.5, Product Truth §4 verbatim. **Three labels; nothing else may
+    be added to the type under this authorization.** No label is a rank
+    (§18.10 item 4)."""
+
+    FATHER = "FATHER"
+    MOTHER = "MOTHER"
+    OTHER = "OTHER"
+
+
 class AdmissionRequestCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -32,6 +59,13 @@ class AdmissionRequestCreate(BaseModel):
     # ACT-04 (P-07): capture-only Arabic identity, no auto-translation.
     first_name_ar: str | None = Field(default=None, max_length=100)
     last_name_ar: str | None = Field(default=None, max_length=100)
+    # ACT-01 (OWNER DECISION 1): the gender the operator selected. Optional in
+    # the SCHEMA and required by the FORM: a request may legitimately be typed
+    # by an API client that has not got it yet, and the consequence is simply
+    # that no Student can be materialized until it arrives — the refusal names
+    # the field. Optional here is therefore never "defaulted later"; there is
+    # no default to fall back to, at this layer or any other.
+    gender: ApplicantGender | None = None
     guardian_name: str | None = Field(default=None, max_length=150)
     guardian_phone: str | None = Field(default=None, max_length=50)
     # ACT-27 (ADR-037 §18.6): the identity-only reference to a guardian the
@@ -44,6 +78,14 @@ class AdmissionRequestCreate(BaseModel):
     # accepted here and a guardian is created through the Students BC's own
     # surface or not at all.
     guardian_id: str | None = Field(default=None, max_length=36)
+    # ACT-01 (OWNER DECISION 2): the relationship of the referenced guardian to
+    # the applicant — ``father``/``mother``/``other``, and nothing else.
+    # Meaningful only beside ``guardian_id``: ADR-037 §18.5 makes the
+    # relationship an attribute of the (student, guardian) PAIR, so it does not
+    # describe the free-text ``guardian_name``/``guardian_phone`` pair above,
+    # which participates in no link (§18.6). The handler refuses a relationship
+    # sent without a guardian rather than storing an orphan value.
+    guardian_relationship: ApplicantGuardianRelationship | None = None
     student_id: str | None = None
 
 
@@ -62,6 +104,10 @@ class AdmissionRequestResponse(BaseModel):
     phone: str | None = None
     first_name_ar: str | None = None
     last_name_ar: str | None = None
+    # ACT-01: the captured gender, echoed back as the label that was stored.
+    # NULL means the request predates ACT-01 or was created without it — it
+    # never means MALE, and ``missing_intake_data`` below says so explicitly.
+    gender: ApplicantGender | None = None
     guardian_name: str | None = None
     guardian_phone: str | None = None
     # ACT-27: the reference, returned as an id and nothing else. The
@@ -69,9 +115,18 @@ class AdmissionRequestResponse(BaseModel):
     # ``GET /guardians/{id}``; composing them in here would make Admission
     # carry guardian data, which ADR-033 R-4 forbids.
     guardian_id: str | None = None
+    # ACT-01: the relationship recorded for that reference.
+    guardian_relationship: ApplicantGuardianRelationship | None = None
     student_id: str | None = None
     # ACT-05: read-only forward reference to the produced enrollment.
     enrollment_id: str | None = None
+    # ACT-01 (OWNER DECISION 3): the field names this request still owes before
+    # it can materialize a Student — derived from the record on every read,
+    # never stored and never a status. Empty means ready, or already
+    # materialized. It exists so the UI can *name* what is missing instead of
+    # presenting a generic refusal, which is the difference between an operator
+    # supplying the gender and an operator inventing one.
+    missing_intake_data: list[str] = Field(default_factory=list)
     # ACT-19 (ADR-033 §19.5): the current open follow-up date — the stored
     # projection of the latest contact attempt. Response-only: it is never
     # accepted on any admission body (``AdmissionRequestCreate`` and
@@ -104,8 +159,14 @@ class EnrollmentConfirmationCreate(BaseModel):
       the handler rather than in a schema validator so that it holds for every
       caller of the command, not only the ones arriving over HTTP.
     * ``student_id`` — the student the enrollment is for. Empty-safe when the
-      request captured one; required when it did not, because Admission
-      materializes no student (``students`` is Student BC territory, §4).
+      request captured one, which after ACT-01 is the normal case: confirmation
+      materialized the Student through the Student BC's own surface and
+      recorded it here, so the receptionist enrolls with an empty body and
+      never searches the Students dataset. It is required only for a request
+      that has no Student on record — a pre-ACT-01 confirmation, or one whose
+      enrollment is being confirmed for a student registered by hand. Admission
+      still writes no ``students`` row itself (§4): the row comes from
+      ``StudentIntakePort``, never from this router.
 
     A value that contradicts what the request captured is refused rather than
     substituted (Registration UX-01 D1), so this body can narrow a missing
@@ -117,6 +178,38 @@ class EnrollmentConfirmationCreate(BaseModel):
     enrollment_id: str | None = None
     student_id: str | None = None
     subject_id: str | None = None
+
+
+class StudentMaterializationCreate(BaseModel):
+    """ACT-01 — ``POST /admission-requests/{id}/student`` (OWNER DECISION 3).
+
+    **An empty body is the ordinary request.** A request captured through the
+    ACT-01 intake already holds everything needed, so the caller asserts
+    nothing and the endpoint is idempotent: sent twice, the second call returns
+    the same request with the same Student.
+
+    **The two fields are the missing-data path and nothing else.** They exist
+    for requests confirmed before ACT-01, whose gender was never captured:
+    OWNER DECISION 3 forbids backfilling them and requires that an operator
+    supply the data instead, per record. So a value sent here is *recorded on
+    the admission request* as well as used — the Student's gender always traces
+    to the Admission row it came from, and ``missing_intake_data`` empties
+    because the record changed.
+
+    A value that CONTRADICTS one the request already captured is refused, never
+    substituted (Registration UX-01 D1), and a ``guardian_relationship`` sent
+    for a request that references no guardian is refused as well — the
+    relationship describes the (student, guardian) pair (ADR-037 §18.5), and
+    there is no pair.
+
+    Omitting a field the request still needs is **not** an instruction to
+    choose one: the refusal names the field.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    gender: ApplicantGender | None = None
+    guardian_relationship: ApplicantGuardianRelationship | None = None
 
 
 class AdmissionNoteCreate(BaseModel):

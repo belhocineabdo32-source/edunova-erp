@@ -7,8 +7,9 @@ class GroupDTO:
     id: str
     tenant_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth.
+    program_id: str | None
+    level_id: str | None
     code: str
     name: str
     branch: str | None

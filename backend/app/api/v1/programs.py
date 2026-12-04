@@ -21,6 +21,15 @@ still ``programs.view/create/update/delete`` (§20.9), and the flag is a plain
 PUT field on the same footing as ``is_active``. Nothing here reads the flag or
 acts on it: the gate on admission approval is Admission's own guard (§20.7,
 ACT-25), and no ``PlacementPolicy`` exists to consult (§20.8).
+
+R-2.2 adds one more field on the same terms — ``subject_id``, the authoritative
+Subject → Program reference (Product Truth V3 §8.1). Still five routes, still
+the same four permission codes, still no new command: it is a plain create/PUT
+field. A supplied id must resolve to a Subject in the caller's own tenant or the
+request is rejected 400 (VALIDATION); ``null`` is accepted and means "not
+recorded". ``list_programs`` deliberately keeps returning inactive programs —
+R-2.3 filters at the point of offering, in the creation selectors, so that
+historical and administrative views stay complete.
 """
 
 from __future__ import annotations
@@ -62,6 +71,9 @@ from app.infrastructure.persistence.program.program_repository import (
     SqlAlchemyProgramRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
+from app.repositories.subject_repository import (
+    SubjectRepository as LegacySubjectRepository,
+)
 from app.schemas.program import (
     ProgramCreate,
     ProgramResponse,
@@ -88,6 +100,10 @@ def _to_response(dto: ProgramDTO) -> ProgramResponse:
         # ``version`` is still absent from the response: the flag is exposed,
         # the ConcurrencyToken is not (ADR-028 P4).
         requires_placement_test=dto.requires_placement_test,
+        # R-2.2 — the authoritative Subject → Program reference. Exposed as the
+        # id only: the frontend joins it against the Subject list it already
+        # loads, instead of keying a hardcoded map off ``name``.
+        subject_id=dto.subject_id,
         created_at=dto.created_at or datetime.now(),
         updated_at=dto.updated_at or datetime.now(),
     )
@@ -97,8 +113,13 @@ def _repo(db: Session, tenant_id: str) -> SqlAlchemyProgramRepository:
     return SqlAlchemyProgramRepository(db, tenant_id=tenant_id)
 
 
-def _validator(repo: SqlAlchemyProgramRepository) -> _ProgramReferenceValidator:
-    return _ProgramReferenceValidator(repo)
+def _validator(
+    db: Session, repo: SqlAlchemyProgramRepository,
+) -> _ProgramReferenceValidator:
+    """R-2.2: the validator now also needs a Subject reader. The legacy
+    ``SubjectRepository`` is constructed read-only from the same session — no
+    second writer, no Subject mutation from this router."""
+    return _ProgramReferenceValidator(repo, LegacySubjectRepository(db))
 
 
 def _probe_owned(db: Session, program_id: str, tenant_id: str) -> None:
@@ -188,7 +209,7 @@ def create_program(
     uow = SessionUnitOfWork(db)
     publisher = InMemoryEventPublisher()
     return _run_command(
-        CreateProgramHandler(repo, uow, publisher, _validator(repo)),
+        CreateProgramHandler(repo, uow, publisher, _validator(db, repo)),
         CreateProgramCommand(
             tenant_id=tenant_id,
             code=data.code,
@@ -197,6 +218,7 @@ def create_program(
             display_order=data.display_order,
             is_active=data.is_active,
             requires_placement_test=data.requires_placement_test,
+            subject_id=data.subject_id,
         ),
     )
 
@@ -215,7 +237,7 @@ def update_program(
     publisher = InMemoryEventPublisher()
     changes = data.model_dump(exclude_unset=True)
     return _run_command(
-        UpdateProgramHandler(repo, uow, publisher, _validator(repo)),
+        UpdateProgramHandler(repo, uow, publisher, _validator(db, repo)),
         UpdateProgramCommand(ProgramId(program_id), changes),
     )
 

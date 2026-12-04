@@ -11,16 +11,19 @@ from app.application.command import Command
 class CreateAssessmentCommand(Command):
     """Ratified command (ADR-034 §7) — POST /assessments.
 
-    Tenant comes from the ambient ICurrentUser (ADR-027). Program/level
-    (and optional group + the student roster) same-tenant existence is
-    enforced by ``_AssessmentReferenceValidator`` (ADR-034 §5.4 — parity
-    404). The roster (>= 1 student) is persisted as per-student result
-    rows at create."""
+    Tenant comes from the ambient ICurrentUser (ADR-27). Subject is
+    required for Subject-only assessments; Program/Level are optional and
+    may be omitted when the real academic structure does not use them
+    (D2-C). Same-tenant existence is enforced by
+    ``_AssessmentReferenceValidator`` (ADR-034 §5.4 — parity 404). The
+    roster (>= 1 student) is persisted as per-student result rows at create.
+    """
 
     tenant_id: str
-    program_id: str
-    level_id: str
     student_ids: tuple[str, ...]
+    subject_id: str | None = None
+    program_id: str | None = None
+    level_id: str | None = None
     group_id: str | None = None
     scheduled_date: date | None = None
 

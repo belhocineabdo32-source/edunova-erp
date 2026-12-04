@@ -63,6 +63,21 @@ class GetGuardianByIdQuery(Query):
 
 
 @dataclass(frozen=True)
+class ListGuardiansQuery(Query):
+    """GET /guardians (no ``q``) — browse the tenant's guardians (§4.3).
+
+    The unfiltered read of ``GuardianRepository.list_by_tenant`` in the
+    Students limit/offset convention (ADR-043): newest first, one SQL page,
+    no pagination metadata, no counts — the operator browses and opens a
+    guardian for detail (§18.5 — a guardian is reusable across students,
+    never merged or auto-linked here)."""
+
+    tenant_id: str
+    limit: int = 20
+    offset: int = 0
+
+
+@dataclass(frozen=True)
 class SearchGuardiansQuery(Query):
     """GET /guardians?q=… — the search-and-reuse read (§4.3 capability row).
 

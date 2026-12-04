@@ -23,6 +23,15 @@ from app.domains.shared.identifier import ProgramId
 # plain boolean detail on the same footing as ``is_active`` — set and cleared
 # by ``programs.update`` (§20.9), with no transition, no guard and no
 # side effect.
+#
+# R-2.2 adds exactly one more member: ``subject_id`` — the reference anchor that
+# makes Subject → Program authoritative. Product Truth V3 §8.1 records
+# ``Subject → Program → Curriculum → Level`` as DECIDED; the column is what the
+# codebase was missing, and PA-01 P1-2 recorded the gap. Governance note, carried
+# to the R-2 report rather than settled here: the ADR-031 §9 approved-terms list
+# does not yet name ``subject_id``, so a formal one-column amendment on the
+# ACT-23 / ADR-033 §20.8 precedent remains an outstanding follow-up. Nothing else
+# about Program is released — no Subject embedding, no second axis, no lifecycle.
 _MUTABLE_DETAILS = frozenset(
     {
         "code",
@@ -31,6 +40,7 @@ _MUTABLE_DETAILS = frozenset(
         "display_order",
         "is_active",
         "requires_placement_test",
+        "subject_id",
     }
 )
 
@@ -48,6 +58,14 @@ class Program(AggregateRoot[ProgramId]):
     and deciding how belongs to Admission (§20.2), which owns the test record,
     the result and the gate. So this flag has no companion: no scoring, no
     band, no threshold, no level mapping and no fee lives on Program.
+
+    R-2.2: ``subject_id`` is a **reference-identity anchor only**, on the exact
+    contract ADR-036 R-4 ratified for ``enrollments.subject_id`` and
+    ``groups.subject_id`` — an id, validated for same-tenant existence at the
+    application boundary, never a Subject object embedded here and never a
+    Subject field copied here. Nullable: the programs that exist today are
+    preserved as they are, and a program whose Subject is genuinely unrecorded
+    stays NULL rather than acquiring an invented one.
     """
 
     tenant_id: str
@@ -61,6 +79,11 @@ class Program(AggregateRoot[ProgramId]):
     # placement requirement for every program that exists and, once ACT-25
     # builds the gate, halt admissions across the board (plan ACT-23 field 15).
     requires_placement_test: bool = False
+    # R-2.2 (migration t3c4d5e6f7a8): the Subject this Program belongs to —
+    # ``VARCHAR(36) NULL``, reference identity to ``subjects.id``. NULL is a
+    # first-class value meaning "not recorded", not a defect to be filled in by
+    # guesswork; the aggregate never derives it from ``name``.
+    subject_id: str | None = None
     created_at: datetime | None = None
     created_by: str | None = None
     updated_at: datetime | None = None
@@ -76,6 +99,7 @@ class Program(AggregateRoot[ProgramId]):
         display_order: int = 1,
         is_active: bool = True,
         requires_placement_test: bool = False,
+        subject_id: str | None = None,
         program_id: ProgramId | None = None,
     ) -> Program:
         program = Program(
@@ -87,6 +111,7 @@ class Program(AggregateRoot[ProgramId]):
             display_order=display_order,
             is_active=is_active,
             requires_placement_test=requires_placement_test,
+            subject_id=subject_id,
         )
         program.record_event(
             ProgramCreated(
@@ -100,6 +125,7 @@ class Program(AggregateRoot[ProgramId]):
                 display_order=display_order,
                 is_active=is_active,
                 requires_placement_test=requires_placement_test,
+                subject_id=subject_id,
             )
         )
         return program
@@ -113,7 +139,15 @@ class Program(AggregateRoot[ProgramId]):
         clearing it is a detail edit, and clearing it is deliberately not
         guarded. A placement record already taken lives in Admission and is
         never rewritten from here (ADR-033 §20.2) — the flag says what the
-        program requires from now on, not what any past applicant did."""
+        program requires from now on, not what any past applicant did.
+
+        ``subject_id`` (R-2.2) is also a plain detail edit. Same-tenant
+        existence of the Subject is checked at the application boundary before
+        this runs — the aggregate holds no repository and so cannot check it —
+        exactly as Group validates its own ``subject_id`` (ADR-030 §4
+        invariant 3). Setting it to ``None`` is permitted: an assignment made
+        in error must be retractable, and no historical Enrollment, Group or
+        Admission row reads this column."""
         unknown = set(changes) - _MUTABLE_DETAILS
         if unknown:
             raise InvalidProgramConfigurationError(

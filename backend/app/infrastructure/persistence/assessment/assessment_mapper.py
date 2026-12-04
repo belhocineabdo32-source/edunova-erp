@@ -17,6 +17,7 @@ def row_to_assessment(row) -> Assessment:
     assessment = Assessment(
         id=AssessmentId(row["id"]),
         tenant_id=row["tenant_id"],
+        subject_id=row["subject_id"],
         program_id=row["program_id"],
         level_id=row["level_id"],
         group_id=row["group_id"],
@@ -63,10 +64,12 @@ def assessment_to_row(assessment: Assessment, *, tenant_id: str) -> dict:
     """Aggregate -> storage row. Zero-translation mapper (ADR-034 §12):
     ``tenant_id`` is written from the aggregate's tenant (ADR-027); status
     is the ``assessmentstatus`` name-token verbatim; reference columns are
-    identity only (no snapshots — R-2); no type/unit dimension (R-3)."""
+    identity only (no snapshots — R-2); no type/unit dimension (R-3).
+    D2-C: ``subject_id`` is the Subject-only academic anchor."""
     return {
         "id": str(assessment.id),
         "tenant_id": tenant_id,
+        "subject_id": assessment.subject_id,
         "program_id": assessment.program_id,
         "level_id": assessment.level_id,
         "group_id": assessment.group_id,

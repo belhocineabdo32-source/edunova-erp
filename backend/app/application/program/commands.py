@@ -20,6 +20,11 @@ class CreateProgramCommand(Command):
     # list is Admission's three and contains no Program command, and a boolean
     # detail is edited through the existing PUT surface (§20.9).
     requires_placement_test: bool = False
+    # R-2.2: defaulted ``None`` — an omitted field means "Subject not recorded",
+    # never a guessed one. No ``AssignProgramSubject`` command either: the
+    # reference is a detail on the existing create/PUT surface, on the same
+    # reasoning as the flag above.
+    subject_id: str | None = None
 
 
 @dataclass(frozen=True)

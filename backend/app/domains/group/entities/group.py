@@ -41,8 +41,9 @@ class Group(AggregateRoot[GroupId]):
 
     tenant_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth: Program/Level are absent, never placeholders.
+    program_id: str | None = None
+    level_id: str | None = None
     code: str
     name: str
     # RATIFIED identifier system: authoritative Educational Segment
@@ -73,10 +74,10 @@ class Group(AggregateRoot[GroupId]):
         *,
         tenant_id: str,
         subject_id: str,
-        program_id: str,
-        level_id: str,
         code: str,
         name: str,
+        program_id: str | None = None,
+        level_id: str | None = None,
         segment: str | None = None,
         legacy_source_code: str | None = None,
         branch: str | None = None,

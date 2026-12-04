@@ -113,3 +113,9 @@ class WorkflowExecutionId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "WorkflowExecutionId")
         super().__init__(value)
+
+
+class LessonEntitlementId(Identifier[str]):
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "LessonEntitlementId")
+        super().__init__(value)

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from app.application.command import CommandHandler
+from app.application.domain_event_dispatcher import DomainEventDispatcher
+from app.application.event_publisher import EventPublisher
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
@@ -14,7 +17,6 @@ from app.application.finance.dtos import (
     RefundDTO,
     StudentAccountDTO,
 )
-from app.application.finance.read_models import StudentAccountReadModel
 from app.application.finance.queries import (
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
@@ -28,8 +30,7 @@ from app.application.finance.queries import (
     ListRefundsByInvoiceQuery,
     ListStudentAccountsQuery,
 )
-from app.application.command import CommandHandler
-from app.application.event_publisher import EventPublisher
+from app.application.finance.read_models import StudentAccountReadModel
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
 from app.domains.finance.entities.financial_contract import FinancialContract
@@ -51,6 +52,7 @@ from app.domains.finance.repositories import (
     PaymentRepository,
     RefundRepository,
 )
+from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.domains.shared.result import Failure, Result
 from app.repositories.enrollment_repository import EnrollmentRepository
@@ -200,12 +202,14 @@ class CreateContractHandler(
         invoices: InvoiceRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
         validator: _FinanceReferenceValidator,
     ) -> None:
         self._contracts = contracts
         self._invoices = invoices
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
         self._validator = validator
 
     def handle(
@@ -254,9 +258,8 @@ class CreateContractHandler(
             return Result.failure(_handle_domain_error(e))
         self._contracts.add(contract)
         self._invoices.add(invoice)
-        self._uow.commit()
-        self._event_publisher.publish_many(
-            [*contract.pull_events(), *invoice.pull_events()]
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, contract, invoice
         )
         return Result.success(
             _contract_dto(
@@ -285,6 +288,7 @@ class CancelContractHandler(
         refunds: RefundRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
     ) -> None:
         self._contracts = contracts
         self._invoices = invoices
@@ -292,6 +296,7 @@ class CancelContractHandler(
         self._refunds = refunds
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
 
     def handle(
         self, command: CancelContractCommand
@@ -334,8 +339,9 @@ class CancelContractHandler(
         except InvalidFinanceStateError as e:
             return Result.failure(_handle_domain_error(e))
         self._contracts.update(contract)
-        self._uow.commit()
-        self._event_publisher.publish_many(contract.pull_events())
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, contract
+        )
         return Result.success(
             _contract_dto(
                 contract,
@@ -353,7 +359,13 @@ class RecordPaymentHandler(
     invoice: overpayment rejected (VALIDATION 400 — legacy
     ``PaymentAmountException`` parity); balance reduces; PAID exactly at
     balance == 0 (InvoiceSettled emitted). Publishes PaymentRecorded (+
-    InvoiceSettled) post-commit."""
+    InvoiceSettled) post-commit.
+
+    I-002: resolves the Invoice -> FinancialContract -> enrollment_id
+    correlation chain and includes enrollment_id on PaymentRecorded
+    (DOMAIN_EVENT_CATALOG alignment). PaymentRecorded is persisted to
+    the Transactional Outbox; cross-BC delivery is handled by
+    OutboxProcessor, NOT by this handler."""
 
     def __init__(
         self,
@@ -361,11 +373,47 @@ class RecordPaymentHandler(
         payments: PaymentRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+        contracts: FinancialContractRepository,
     ) -> None:
         self._invoices = invoices
         self._payments = payments
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+        self._contracts = contracts
+
+    def _resolve_enrollment_id(self, invoice: Invoice) -> str:
+        """Resolve the enrollment correlation identity from the
+        Invoice -> FinancialContract chain, refusing a cancelled contract.
+
+        Both contract_id (Invoice) and enrollment_id (FinancialContract)
+        are non-nullable — the chain is structurally guaranteed.
+
+        ADR-035 §5: CANCELLED is terminal and voids the financial
+        relationship. Cancellation does not restate its invoices (there is
+        no ratified invoice-void path), so an invoice under a cancelled
+        contract keeps its ``PENDING``/``PARTIALLY_PAID`` status and would
+        otherwise accept a payment against a contract that no longer
+        exists. The status is read here, inside the same transaction as the
+        payment write, so the check and the write share one snapshot;
+        a lifecycle violation is raised as ``InvalidFinanceStateError``,
+        which maps to CONFLICT 409 — the certified lifecycle convention
+        (``_handle_domain_error``)."""
+        contract = self._contracts.get_by_id(
+            FinancialContractId(invoice.contract_id)
+        )
+        if contract is None:
+            raise InvalidFinanceResultError(
+                f"FinancialContract {invoice.contract_id} not found "
+                f"for Invoice {invoice.id}"
+            )
+        if contract.status == ContractStatus.CANCELLED:
+            raise InvalidFinanceStateError(
+                f"Cannot record a payment against Invoice {invoice.id}: "
+                f"FinancialContract {contract.id} is CANCELLED"
+            )
+        return contract.enrollment_id
 
     def handle(
         self, command: RecordPaymentCommand
@@ -387,10 +435,12 @@ class RecordPaymentHandler(
                 )
             )
         try:
+            enrollment_id = self._resolve_enrollment_id(invoice)
             invoice.apply_payment(command.amount)
             payment = Payment.create(
                 tenant_id=command.tenant_id,
                 invoice_id=str(invoice.id),
+                enrollment_id=enrollment_id,
                 amount=command.amount,
                 method=method,
                 reference=command.reference,
@@ -399,9 +449,8 @@ class RecordPaymentHandler(
             return Result.failure(_handle_domain_error(e))
         self._payments.add(payment)
         self._invoices.update(invoice)
-        self._uow.commit()
-        self._event_publisher.publish_many(
-            [*payment.pull_events(), *invoice.pull_events()]
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, payment, invoice
         )
         return Result.success(_payment_dto(payment))
 
@@ -673,6 +722,7 @@ class CreateRefundHandler(
         refunds: RefundRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
     ) -> None:
         self._contracts = contracts
         self._invoices = invoices
@@ -680,6 +730,7 @@ class CreateRefundHandler(
         self._refunds = refunds
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
 
     def handle(
         self, command: CreateRefundCommand
@@ -765,8 +816,9 @@ class CreateRefundHandler(
         except InvalidFinanceResultError as e:
             return Result.failure(_handle_domain_error(e))
         self._refunds.add(refund)
-        self._uow.commit()
-        self._event_publisher.publish_many(refund.pull_events())
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, refund
+        )
         return Result.success(
             CreateRefundResult(dto=_refund_dto(refund), replayed=False)
         )

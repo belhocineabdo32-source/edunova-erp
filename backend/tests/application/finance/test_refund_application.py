@@ -26,6 +26,7 @@ from app.application.finance.commands import (
     CreateRefundCommand,
     RecordPaymentCommand,
 )
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.handlers import (
     CancelContractHandler,
     CreateContractHandler,
@@ -116,12 +117,13 @@ def _paid_ctx(paid: Decimal = Decimal("100.00"), **ctx_kw) -> tuple[dict, str]:
     ctx = _make_ctx()
     CreateContractHandler(
         ctx["contracts"], ctx["invoices"], ctx["uow"],
-        ctx["publisher"], ctx["validator"],
+        ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
     ).handle(_create_command())
     invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
     RecordPaymentHandler(
         ctx["invoices"], ctx["payments"], ctx["uow"],
-        ctx["publisher"],
+        ctx["publisher"], DomainEventDispatcher(),
+        ctx["contracts"],
     ).handle(
         RecordPaymentCommand(
             tenant_id=TENANT_A,
@@ -138,6 +140,7 @@ def _refund_handler(ctx) -> CreateRefundHandler:
     return CreateRefundHandler(
         ctx["contracts"], ctx["invoices"], ctx["payments"],
         ctx["refunds"], ctx["uow"], ctx["publisher"],
+        DomainEventDispatcher(),
     )
 
 
@@ -145,6 +148,7 @@ def _cancel_handler(ctx) -> CancelContractHandler:
     return CancelContractHandler(
         ctx["contracts"], ctx["invoices"], ctx["payments"],
         ctx["refunds"], ctx["uow"], ctx["publisher"],
+        DomainEventDispatcher(),
     )
 
 
@@ -198,7 +202,7 @@ class TestCreateRefund:
         ctx = _make_ctx()
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         result = _refund_handler(ctx).handle(
@@ -212,7 +216,8 @@ class TestCreateRefund:
         ctx, invoice_id = _paid_ctx(Decimal("60.00"))
         RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,

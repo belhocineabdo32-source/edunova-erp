@@ -2,11 +2,12 @@
 
 Greenfield router (the island's fictional ``/api/v1/admission`` pipeline
 had NO production runtime counterpart — Discovery §4; nothing to bridge;
-ACL: NO — D1, ADR-033 §12). 18 endpoints (6 ratified by ADR-033, the
+ACL: NO — D1, ADR-033 §12). 25 endpoints (6 ratified by ADR-033, the
 ACT-06 notes read, the five added by ACT-17 for the Amendment A1 pipeline,
 the three added by ACT-18 for the BR-105/109 contact history, the
-ACT-19 reception follow-up queue, and the two added by ACT-21 for the
-management-decision record):
+ACT-19 reception follow-up queue, the two added by ACT-21 for the
+management-decision record, the six added by ACT-24 for the placement
+pipeline, and the one added by ACT-01 for Student materialization):
 
   GET  /admission-requests                     (admission.view)
   GET  /admission-requests/follow-ups          (admission.view — ACT-19,
@@ -39,6 +40,16 @@ management-decision record):
   GET  /admission-requests/{id}/management-decisions
                                                (admission.view  + probe
                                                 - ACT-21, §19.5)
+  POST /admission-requests/{id}/student        (admission.create +
+                                                students.create — ACT-01,
+                                                OWNER DECISION 3 — materializes
+                                                the Student of an admission
+                                                confirmed before ACT-01; not a
+                                                transition)
+
+(the six placement endpoints added by ACT-24 are listed in their own section
+below rather than here, so this list is the pipeline as of ACT-21 plus ACT-01's
+one write; ``app.openapi()`` is the count of record either way.)
 
 Patterns (attendance/BCMP-005 precedent):
   * every endpoint permission-gated. ADR-033 §19.7 is the explicit ruling:
@@ -82,6 +93,19 @@ Patterns (attendance/BCMP-005 precedent):
     superseded decision is a new row, never an edit, so the history stays
     complete
   * no transition writes an enrollment row or creates a group (E-1)
+  * **ACT-01 — Admission is the single operational student intake.** The
+    ``students`` row for a new applicant is written on ``/confirm`` (and, for a
+    request confirmed before ACT-01, on ``/{id}/student``) through the Student
+    BC's OWN ratified application surface via
+    ``StudentBcIntakeAdapter`` — this router holds no student repository for a
+    write and no route here INSERTs into ``students`` or
+    ``student_guardians``. The adapter flushes and the route commits (ACT-22's
+    boundary), so each is one transaction with one commit. Two rules the router
+    enforces rather than assumes: **no gender is ever defaulted** (an absent
+    gender is a skip on confirm and a named 400 on ``/{id}/student``, never a
+    fabricated ``MALE``), and ``students.create`` is demanded on exactly the
+    paths that exercise it — unconditionally on ``/{id}/student``, and on
+    ``/confirm`` only where the confirmation would actually materialize
   * ``school_id`` mirrors ``tenant_id`` in responses (zero translation,
     ADR-027); the ConcurrencyToken ``version`` is never exposed (ADR-028
     P4); ``created_by``/``enrolled_by``/``cancelled_by``/``changed_by`` are
@@ -119,6 +143,7 @@ from app.application.admission.commands import (
     CreateAdmissionRequestCommand,
     DeclineAdmissionRequestCommand,
     DeferAdmissionRequestCommand,
+    MaterializeAdmissionStudentCommand,
     OverridePlacementLevelCommand,
     QueueForFollowUpCommand,
     RecordContactCommand,
@@ -155,6 +180,7 @@ from app.application.admission.handlers import (
     ListAdmissionStatusHistoryHandler,
     ListPlacementLevelOverridesHandler,
     ListPlacementTestsHandler,
+    MaterializeAdmissionStudentHandler,
     OverridePlacementLevelHandler,
     QueueForFollowUpHandler,
     RecordContactHandler,
@@ -183,6 +209,12 @@ from app.domains.admission.identifiers import (
     PlacementResultId,
     PlacementTestId,
 )
+from app.domains.admission.value_objects.applicant_gender import (
+    ApplicantGender as DomainApplicantGender,
+)
+from app.domains.admission.value_objects.guardian_relationship import (
+    AdmissionGuardianRelationship as DomainGuardianRelationship,
+)
 from app.domains.identity.authorization import (
     AuthorizationService,
     RequirePermission,
@@ -193,6 +225,9 @@ from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.result import Failure, Result
 from app.infrastructure.integration.enrollment_intake_adapter import (
     EnrollmentBcIntakeAdapter,
+)
+from app.infrastructure.integration.student_intake_adapter import (
+    StudentBcIntakeAdapter,
 )
 from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.persistence.admission.admission_contact_attempt_repository import (  # noqa: E501
@@ -248,6 +283,7 @@ from app.schemas.admission import (
     PlacementResultResponse,
     PlacementTestCreate,
     PlacementTestResponse,
+    StudentMaterializationCreate,
 )
 
 router = APIRouter(tags=["Admission"])
@@ -275,11 +311,20 @@ def _to_request_response(dto: AdmissionRequestDTO) -> AdmissionRequestResponse:
         phone=dto.phone,
         first_name_ar=dto.first_name_ar,
         last_name_ar=dto.last_name_ar,
+        # ACT-01: the labels are identical on both sides (R-8), so the schema
+        # enum is constructed from the domain member's value — no mapping.
+        gender=(dto.gender.value if dto.gender is not None else None),
         guardian_name=dto.guardian_name,
         guardian_phone=dto.guardian_phone,
         guardian_id=dto.guardian_id,
+        guardian_relationship=(
+            dto.guardian_relationship.value
+            if dto.guardian_relationship is not None
+            else None
+        ),
         student_id=dto.student_id,
         enrollment_id=dto.enrollment_id,
+        missing_intake_data=list(dto.missing_intake_data),
         next_follow_up_date=dto.next_follow_up_date,
         created_at=dto.created_at,
         updated_at=dto.updated_at,
@@ -614,10 +659,52 @@ def _require_enrollment_creation(
         raise ForbiddenHTTP("Permission required: enrollments.create")
 
 
+def _require_student_creation(
+    authorization_service: AuthorizationService, current_user: ICurrentUser
+) -> None:
+    """ACT-01 — ``_require_enrollment_creation``'s doctrine, one BC earlier.
+
+    Asking the Student BC to write a ``students`` row is exercising *its*
+    authority, so the paths that do it require ``students.create`` in addition
+    to their own admission code. The code is not new — ``POST /students`` and
+    ``POST /guardians`` already gate on it — and no admission code is added
+    either (§19.7 authorizes no new vocabulary for these acts)."""
+    result = authorization_service.authorize(
+        current_user, RequirePermission(PermissionCode(value="students.create"))
+    )
+    if not result.is_allowed:
+        raise ForbiddenHTTP("Permission required: students.create")
+
+
+def _materializes_student(db: Session, request_id: str, tenant_id: str) -> bool:
+    """Whether confirming this request would ask the Student BC to write.
+
+    Read rather than assumed, because the answer decides whether the second
+    permission is required and the rule is "required exactly on the path that
+    uses it". Two confirmations materialize nothing and therefore need nothing:
+    one whose request captured no gender (it stays CONFIRMED without a Student
+    — OWNER DECISION 3) and one whose Student already exists. Demanding
+    ``students.create`` for either would break working callers to protect
+    nothing, which is the trap ACT-22 field 10 already named.
+
+    Missing or foreign -> ``False``. The handler answers 404 from its own
+    tenant-scoped read, and a permission refusal must never be the thing that
+    reveals whether a request exists in another tenant."""
+    request = _request_repo(db, tenant_id).get_by_id(
+        AdmissionRequestId(request_id)
+    )
+    if request is None:
+        return False
+    return request.student_id is None and request.applicant.gender is not None
+
+
 # ---------------------------------------------------------------------------
-# Endpoints (24 on this router; app-wide OpenAPI 158 -> 161 paths and
+# Endpoints (25 on this router; app-wide OpenAPI 158 -> 161 paths and
 # 211 -> 217 methods - ACT-24 added three paths carrying a write and a read
-# each, counted empirically from ``app.openapi()``)
+# each, counted empirically from ``app.openapi()``; ACT-01 then added one more
+# path carrying a single write - POST /admission-requests/{id}/student -
+# taking the app-wide count 170 -> 171 paths and 229 -> 230 methods, the app
+# having grown elsewhere since ACT-24 measured it)
 # ---------------------------------------------------------------------------
 
 
@@ -733,9 +820,19 @@ def create_admission_request(
                 phone=data.phone,
                 first_name_ar=data.first_name_ar,
                 last_name_ar=data.last_name_ar,
+                gender=(
+                    DomainApplicantGender(data.gender.value)
+                    if data.gender is not None
+                    else None
+                ),
                 guardian_name=data.guardian_name,
                 guardian_phone=data.guardian_phone,
                 guardian_id=data.guardian_id,
+                guardian_relationship=(
+                    DomainGuardianRelationship(data.guardian_relationship.value)
+                    if data.guardian_relationship is not None
+                    else None
+                ),
                 program_id=data.program_id,
                 level_id=data.level_id,
                 subject_id=data.subject_id,
@@ -967,6 +1064,9 @@ def confirm_admission_request(
     current_user: ICurrentUser = Depends(require_permission("admission.decide")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    authorization_service: AuthorizationService = Depends(
+        get_authorization_service
+    ),
 ):
     """``Confirm`` — NEW/WAITING/CONTACTED -> CONFIRMED (ADR-033 §19.4).
 
@@ -992,7 +1092,26 @@ def confirm_admission_request(
     This is the one transition route that does not go through
     ``_run_transition``: the guard needs the Program reader and the two
     placement readers, and the other three transitions must not be given
-    them."""
+    them.
+
+    **ACT-01 — the Student, materialized here.** Admission is the single
+    operational entry point for registering a student, so the confirmation
+    that accepts the applicant is also what turns the applicant into a
+    Student — through the Student BC's own application surface, inside this
+    route's single transaction. Two consequences the route makes explicit:
+
+    * ``students.create`` is required **only when this confirmation would
+      actually materialize** (``_materializes_student``). A confirmation whose
+      request captured no gender materializes nothing and stays CONFIRMED
+      (OWNER DECISION 3), and one whose Student already exists materializes
+      nothing either; demanding a second code for those would break working
+      callers to protect nothing — ``_require_enrollment_creation``'s doctrine.
+    * the Student is written by ``StudentBcIntakeAdapter``, not by this
+      router. No ``students`` INSERT is reachable from here, and no gender is
+      defaulted anywhere along the path: absent gender is a skip, never a
+      fabricated ``MALE``."""
+    if _materializes_student(db, request_id, tenant_id):
+        _require_student_creation(authorization_service, current_user)
     handler = ConfirmAdmissionRequestHandler(
         _request_repo(db, tenant_id),
         SessionUnitOfWork(db),
@@ -1003,6 +1122,9 @@ def confirm_admission_request(
         # satisfy itself (ACT-25 field 14).
         _placement_tests_repo(db, tenant_id),
         _placement_results_repo(db, tenant_id),
+        # ACT-01 — the Student BC's own surface, sharing this transaction
+        # (CallerCommittedUnitOfWork inside; the commit stays here).
+        StudentBcIntakeAdapter(db),
     )
     return _to_request_response(
         _run_command(
@@ -1662,4 +1784,100 @@ def list_placement_level_overrides(
         ),
     )
     return [_to_placement_level_override_response(d) for d in dtos]
+
+
+# ---------------------------------------------------------------------------
+# ACT-01 — the Student for an admission confirmed before ACT-01 existed
+# (OWNER DECISION 3)
+#
+# One endpoint on one new path, and it is deliberately the only one. In the
+# normal flow confirmation materializes the Student, so nothing calls this;
+# it exists for the requests already sitting at CONFIRMED without the intake
+# data ACT-01 requires. OWNER DECISION 3 rules those requests "remain
+# CONFIRMED", forbids inferring or fabricating what they lack, and gives the
+# completion path as "operator supplies missing data -> Student
+# materialization -> Enrollment". This is that middle step.
+#
+# No new status, no new edge and no history row: §19.4's exhaustive matrix is
+# untouched, because a CONFIRMED request that gains its Student is still
+# CONFIRMED. No new permission vocabulary either (§19.7) — the two codes it
+# gates on both already exist.
+#
+# There is no bulk route here and none may be added: a route that materialized
+# many students at once would be the backfill OWNER DECISION 3 forbids, whether
+# or not the operator typed each value.
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/admission-requests/{request_id}/student",
+    response_model=AdmissionRequestResponse,
+)
+def materialize_admission_student(
+    request_id: str,
+    data: StudentMaterializationCreate | None = None,
+    current_user: ICurrentUser = Depends(require_permission("admission.create")),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+    authorization_service: AuthorizationService = Depends(
+        get_authorization_service
+    ),
+):
+    """Materialize the Student of a CONFIRMED admission request (ACT-01).
+
+    **Two permissions, both existing.** ``admission.create`` because supplying
+    intake data is reception work recording its own (§19.7), **and**
+    ``students.create`` because the call ends in a ``students`` row written by
+    the Student BC. Unlike ``/confirm``, the second code is required
+    unconditionally: producing the Student is this route's entire purpose, so
+    there is no caller it could break — the shape
+    ``_require_enrollment_creation`` asks for, applied to the path that always
+    uses the authority.
+
+    **An empty body is the normal request** and the endpoint is idempotent:
+    called twice, the second call creates no Student, duplicates no guardian
+    link and returns the same request. The two optional fields are the
+    missing-data path only — a value that contradicts one already captured is
+    refused rather than substituted, and omitting a field the request still
+    needs is not an instruction to choose one.
+
+    **Nothing is defaulted.** A request that still lacks its gender is refused
+    with **400** naming the fields in ``missing_intake_data``; no ``MALE`` is
+    assumed, no Student appears, and the request is left exactly as it was
+    found. Any other status is **409** with the state's own name; missing or
+    cross-tenant is **404** from the handler's own tenant-scoped read.
+
+    One transaction: the adapter flushes and this route's ``SessionUnitOfWork``
+    commits (ACT-22's boundary), so the Student, the guardian link, the
+    ``student_id`` linkage and any supplied field land together or not at
+    all."""
+    _require_student_creation(authorization_service, current_user)
+    handler = MaterializeAdmissionStudentHandler(
+        _request_repo(db, tenant_id),
+        SessionUnitOfWork(db),
+        # ACT-01 — the Student BC's own surface. This router writes no
+        # ``students`` row and holds no student repository for one.
+        StudentBcIntakeAdapter(db),
+    )
+    return _to_request_response(
+        _run_command(
+            handler,
+            MaterializeAdmissionStudentCommand(
+                tenant_id=tenant_id,
+                request_id=request_id,
+                gender=(
+                    DomainApplicantGender(data.gender.value)
+                    if data is not None and data.gender is not None
+                    else None
+                ),
+                guardian_relationship=(
+                    DomainGuardianRelationship(data.guardian_relationship.value)
+                    if data is not None
+                    and data.guardian_relationship is not None
+                    else None
+                ),
+                created_by=_current_user_id(current_user),
+            ),
+        )
+    )
 

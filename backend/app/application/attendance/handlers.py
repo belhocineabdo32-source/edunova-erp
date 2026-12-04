@@ -15,6 +15,7 @@ from app.application.attendance.queries import (
     ListLearningSessionsQuery,
 )
 from app.application.command import CommandHandler
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.event_publisher import EventPublisher
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
@@ -179,11 +180,13 @@ class CreateLearningSessionHandler(
         repository: LearningSessionRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
         validator: _LearningSessionReferenceValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
         self._validator = validator
 
     def handle(
@@ -209,8 +212,9 @@ class CreateLearningSessionHandler(
         ) as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.add(session)
-        self._uow.commit()
-        self._event_publisher.publish_many(session.pull_events())
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, session
+        )
         return Result.success(_learning_session_dto(session))
 
 
@@ -222,11 +226,13 @@ class RecordAttendanceHandler(
         repository: AttendanceRecordRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
         validator: _AttendanceRecordValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
         self._validator = validator
 
     def handle(
@@ -252,8 +258,9 @@ class RecordAttendanceHandler(
         ) as e:
             return Result.failure(_handle_domain_error(e))
         self._repository.add(record)
-        self._uow.commit()
-        self._event_publisher.publish_many(record.pull_events())
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, record
+        )
         return Result.success(_attendance_record_dto(record))
 
 
@@ -283,11 +290,13 @@ class RecordAttendanceBatchHandler(
         repository: AttendanceRecordRepository,
         uow: UnitOfWork,
         event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
         validator: _AttendanceRecordValidator,
     ) -> None:
         self._repository = repository
         self._uow = uow
         self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
         self._validator = validator
 
     def handle(
@@ -351,15 +360,17 @@ class RecordAttendanceBatchHandler(
         try:
             for record in records:
                 self._repository.add(record)
-            self._uow.commit()
+            # Dispatch all records atomically: outbox writes happen
+            # within the same transaction as the business state.
+            self._dispatcher.dispatch(
+                self._uow, self._event_publisher, *records
+            )
         except Exception:
             # Nothing partially written may survive - including a unique
             # constraint firing between the probe above and the insert.
             self._uow.rollback()
             raise
 
-        for record in records:
-            self._event_publisher.publish_many(record.pull_events())
         return Result.success([_attendance_record_dto(r) for r in records])
 
 

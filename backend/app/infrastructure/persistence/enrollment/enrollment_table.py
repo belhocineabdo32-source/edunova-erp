@@ -31,8 +31,11 @@ enrollment_table = Table(
     Column("tenant_id", String(36), nullable=False, default=""),
     Column("student_id", String(36), nullable=False, default=""),
     Column("subject_id", String(36), nullable=False, default=""),
-    Column("program_id", String(36), nullable=False, default=""),
-    Column("level_id", String(36), nullable=False, default=""),
+    # D2 optional academic depth (migration d2a1b2c3d4e5): Program/Level are
+    # NULL when the real structure does not use them. Empty strings are not
+    # used as placeholders.
+    Column("program_id", String(36), nullable=True),
+    Column("level_id", String(36), nullable=True),
     Column("current_group_id", String(36), nullable=True),
     Column("level_code", String(20), nullable=False, default=""),
     Column("level_name", String(255), nullable=False, default=""),

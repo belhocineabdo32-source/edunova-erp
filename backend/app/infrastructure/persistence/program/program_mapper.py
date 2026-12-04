@@ -23,6 +23,10 @@ def row_to_program(row) -> Program:
         # ACT-23: the DB column is NOT NULL, so ``bool()`` here only normalizes
         # SQLite's 0/1 storage — it is not a nullable-column fallback.
         requires_placement_test=bool(row["requires_placement_test"]),
+        # R-2.2: nullable by design. Read through unchanged — no coercion of
+        # NULL to "" and no fallback to any other column, because "no Subject
+        # recorded" and "Subject X" must stay distinguishable end to end.
+        subject_id=row["subject_id"],
         created_at=row["created_at"],
         created_by=row["created_by"],
         updated_at=row["updated_at"],
@@ -52,6 +56,9 @@ def program_to_row(program: Program, *, tenant_id: str) -> dict:
         # ACT-23 (ADR-033 §20.6) — written on every insert and update, so the
         # column is never left to its server default by this writer.
         "requires_placement_test": program.requires_placement_test,
+        # R-2.2 — likewise written on every insert and update, ``None``
+        # included: an explicit NULL is how an assignment is retracted.
+        "subject_id": program.subject_id,
         "created_at": program.created_at or now,
         "created_by": program.created_by,
         "updated_at": program.updated_at or now,

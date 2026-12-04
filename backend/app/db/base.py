@@ -33,6 +33,9 @@ from app.infrastructure.persistence.enrollment.attendance_consequence_table impo
 from app.infrastructure.persistence.enrollment.lesson_entitlement_table import (
     metadata as lesson_entitlement_metadata,
 )
+from app.infrastructure.persistence.outbox.outbox_tables import (
+    metadata as outbox_metadata,
+)
 from app.infrastructure.persistence.program.books_tables import (
     metadata as books_metadata,
 )
@@ -105,6 +108,9 @@ for table in lesson_entitlement_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 for table in attendance_consequence_metadata.tables.values():
+    table.to_metadata(Base.metadata)
+
+for table in outbox_metadata.tables.values():
     table.to_metadata(Base.metadata)
 
 print("=== REGISTERED TABLES ===")

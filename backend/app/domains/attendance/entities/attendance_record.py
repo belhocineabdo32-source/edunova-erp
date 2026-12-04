@@ -24,7 +24,12 @@ class AttendanceRecord(AggregateRoot[AttendanceRecordId]):
     Enrollment BC and ``session_id`` FK identity to LearningSession (this
     BC) — identity only, no navigation/ORM relationship in the domain layer.
     ``tenant_id`` == ``school_id`` (ADR-027 zero translation — mapper
-    guarantees equality on every write)."""
+    guarantees equality on every write).
+
+    I-003: ``update_status()`` supports attendance corrections. The
+    correction emits a NEW AttendanceRecorded event with a different
+    event_id, carrying previous_status and incremented version. This
+    follows the InboxProcessor design: corrections are NOT duplicates."""
 
     tenant_id: str
     enrollment_id: str
@@ -76,6 +81,53 @@ class AttendanceRecord(AggregateRoot[AttendanceRecordId]):
                 status=status.value,
                 recorded_at=now.isoformat(),
                 recorded_by=recorded_by,
+                version=1,
             )
         )
         return record
+
+    def update_status(
+        self,
+        new_status: AttendanceStatus,
+        *,
+        recorded_by: str | None = None,
+        notes: str | None = None,
+    ) -> None:
+        """Correct the attendance status (I-003).
+
+        Stores the previous status, updates to the new status,
+        increments the version, and emits a NEW AttendanceRecorded
+        event with a different event_id (not a duplicate).
+
+        The emitted event carries:
+        - previous_status: the status being corrected from
+        - version: the incremented revision number
+
+        This follows the InboxProcessor design: corrections carry a
+        different event_id and are processed as new facts."""
+        if notes is not None and len(notes) > _NOTES_MAX_LENGTH:
+            raise InvalidAttendanceConfigurationError(
+                f"notes must be at most {_NOTES_MAX_LENGTH} characters"
+            )
+        previous_status = self.status.value
+        self.status = new_status
+        if notes is not None:
+            self.notes = notes
+        self._increment_version()
+        now = datetime.now(UTC)
+        self.recorded_at = now
+        self.record_event(
+            AttendanceRecorded(
+                aggregate_id=str(self.id),
+                aggregate_type="AttendanceRecord",
+                attendance_id=str(self.id),
+                tenant_id=self.tenant_id,
+                enrollment_id=self.enrollment_id,
+                session_id=self.session_id,
+                status=new_status.value,
+                recorded_at=now.isoformat(),
+                recorded_by=recorded_by,
+                previous_status=previous_status,
+                version=self._version,
+            )
+        )

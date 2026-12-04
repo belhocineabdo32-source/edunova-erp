@@ -11,8 +11,10 @@ class GroupCreated(DomainEvent):
     group_id: GroupId
     tenant_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth — NULL means the real structure has no
+    # Program/Level; it is never replaced by a placeholder.
+    program_id: str | None = None
+    level_id: str | None = None
     code: str
     # RATIFIED identifier system — additive defaults keep legacy
     # instantiations/consumers compatible.

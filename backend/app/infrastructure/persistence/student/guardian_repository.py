@@ -68,7 +68,17 @@ class SqlAlchemyGuardianRepository(GuardianRepository):
     def exists_by_id(self, id: GuardianId) -> bool:
         return self.get_by_id(id) is not None
 
-    def list_by_tenant(self, tenant_id: str) -> list[Guardian]:
+    def list_by_tenant(
+        self, tenant_id: str, limit: int = 20, offset: int = 0
+    ) -> list[Guardian]:
+        """Browse the tenant's guardians — the ``GET /guardians`` page.
+
+        The unfiltered read in the Students limit/offset convention
+        (ADR-043 pilot pagination): newest first (``created_at`` desc,
+        ``id`` asc for a stable order) with ``limit``/``offset`` as the
+        statement's ``LIMIT``/``OFFSET``, so the whole tenant is never
+        materialized to be sliced afterwards. Flat page — no pagination
+        metadata wrapper, mirroring Students (ADR-043)."""
         rows = (
             self._session.execute(
                 select(_guardians)
@@ -76,6 +86,8 @@ class SqlAlchemyGuardianRepository(GuardianRepository):
                 .order_by(
                     _guardians.c.created_at.desc(), _guardians.c.id.asc()
                 )
+                .limit(limit)
+                .offset(offset)
             )
             .mappings()
             .all()

@@ -91,6 +91,18 @@ class Program(Base):
         nullable=False,
     )
 
+    # R-2.2 (migration t3c4d5e6f7a8): the Subject this Program belongs to —
+    # the authoritative Subject → Program relationship Product Truth V3 §8.1
+    # records as DECIDED. Reference identity to ``subjects.id`` on the ADR-036
+    # R-4 anchor contract: nullable, no cascade (deleting a referenced Subject
+    # is refused by Subject's own reference guard, not silently propagated
+    # here), and no ORM ``relationship()`` — Program does not embed Subject.
+    subject_id: Mapped[str | None] = mapped_column(
+        ForeignKey("subjects.id"),
+        nullable=True,
+        index=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(UTC),

@@ -133,7 +133,14 @@ def seed_placement_path(ctx: DemoContext) -> PlacementPath:
                 programs,
                 SessionUnitOfWork(session),
                 InMemoryEventPublisher(),
-                _ProgramReferenceValidator(programs),
+                # R-2.2: the validator's Subject reader is a required
+                # dependency. This seed passes no ``subject_id``, so the
+                # reader is never probed — it is supplied because a validator
+                # that could be built without one would accept a cross-tenant
+                # reference from any other caller.
+                _ProgramReferenceValidator(
+                    programs, LegacySubjectRepository(session),
+                ),
             ),
             CreateProgramCommand(
                 tenant_id=tenant_id,

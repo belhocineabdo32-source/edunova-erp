@@ -81,6 +81,76 @@ class TestStatusVocabularyParity:
             assert status_from_storage(token) in EnrollmentStatus.terminal_statuses()
 
 
+class TestStatusFromStorageLegacyEnumMemberProductionPath:
+    """F7 regression — reproduce the SQLAlchemy production input type.
+
+    The Core enrollment table binds the legacy Python enum, so ``row["status"]``
+    arrives as a ``LegacyEnrollmentStatus`` member rather than a plain storage
+    string. The read mapper must translate that member through its uppercase
+    name into the DDD/API status vocabulary.
+    """
+
+    def test_waiting_placement_member_maps_to_uppercase_domain_status(self):
+        mapped = status_from_storage(LegacyEnrollmentStatus.WAITING_PLACEMENT)
+        assert mapped == EnrollmentStatus.WAITING_PLACEMENT
+        assert not isinstance(mapped, LegacyEnrollmentStatus)
+
+    def test_waiting_payment_member_maps_to_uppercase_domain_status(self):
+        mapped = status_from_storage(LegacyEnrollmentStatus.WAITING_PAYMENT)
+        assert mapped == EnrollmentStatus.WAITING_PAYMENT
+        assert not isinstance(mapped, LegacyEnrollmentStatus)
+
+    def test_transferred_member_maps_to_uppercase_domain_status(self):
+        mapped = status_from_storage(LegacyEnrollmentStatus.TRANSFERRED)
+        assert mapped == EnrollmentStatus.TRANSFERRED
+        assert not isinstance(mapped, LegacyEnrollmentStatus)
+
+    def test_intentional_legacy_equivalence_members_are_preserved(self):
+        assert (
+            status_from_storage(LegacyEnrollmentStatus.DRAFT)
+            == EnrollmentStatus.PENDING
+        )
+        assert (
+            status_from_storage(LegacyEnrollmentStatus.GRADUATED)
+            == EnrollmentStatus.COMPLETED
+        )
+
+    def test_every_legacy_member_maps_to_valid_uppercase_domain_status(self):
+        expected = {
+            LegacyEnrollmentStatus.DRAFT: EnrollmentStatus.PENDING,
+            LegacyEnrollmentStatus.WAITING_PLACEMENT: EnrollmentStatus.WAITING_PLACEMENT,
+            LegacyEnrollmentStatus.WAITING_PAYMENT: EnrollmentStatus.WAITING_PAYMENT,
+            LegacyEnrollmentStatus.ACTIVE: EnrollmentStatus.ACTIVE,
+            LegacyEnrollmentStatus.PAUSED: EnrollmentStatus.PAUSED,
+            LegacyEnrollmentStatus.COMPLETED: EnrollmentStatus.COMPLETED,
+            LegacyEnrollmentStatus.CANCELLED: EnrollmentStatus.CANCELLED,
+            LegacyEnrollmentStatus.TRANSFERRED: EnrollmentStatus.TRANSFERRED,
+            LegacyEnrollmentStatus.GRADUATED: EnrollmentStatus.COMPLETED,
+            LegacyEnrollmentStatus.PENDING: EnrollmentStatus.PENDING,
+            LegacyEnrollmentStatus.PROMOTED: EnrollmentStatus.PROMOTED,
+            LegacyEnrollmentStatus.WITHDRAWN: EnrollmentStatus.WITHDRAWN,
+            LegacyEnrollmentStatus.FAILED: EnrollmentStatus.FAILED,
+        }
+
+        for member, domain_status in expected.items():
+            mapped = status_from_storage(member)
+            assert mapped == domain_status
+            assert mapped in EnrollmentStatus.valid_statuses()
+            assert mapped == mapped.upper()
+            assert not isinstance(mapped, LegacyEnrollmentStatus)
+
+    def test_write_filter_tokens_for_regressed_states_remain_uppercase(self):
+        assert (
+            status_to_storage(EnrollmentStatus.WAITING_PLACEMENT)
+            == "WAITING_PLACEMENT"
+        )
+        assert (
+            status_to_storage(EnrollmentStatus.WAITING_PAYMENT)
+            == "WAITING_PAYMENT"
+        )
+        assert status_to_storage(EnrollmentStatus.TRANSFERRED) == "TRANSFERRED"
+
+
 class TestLegacyReaderParity:
     """The attendance BC reads enrollments via the legacy ORM model — DDD
     rows must be legible with correct status/tenant/version semantics."""

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 
 from app.domains.admission.entities.admission_contact_attempt import (
@@ -28,11 +28,17 @@ from app.domains.admission.events.admission_request_status_changed import (
     AdmissionRequestStatusChanged,
 )
 from app.domains.admission.events.enrollment_requested import EnrollmentRequested
-from app.domains.admission.exceptions import InvalidAdmissionStateError
+from app.domains.admission.exceptions import (
+    InvalidAdmissionConfigurationError,
+    InvalidAdmissionStateError,
+)
 from app.domains.admission.identifiers import AdmissionRequestId
 from app.domains.admission.value_objects.admission_status import AdmissionStatus
 from app.domains.admission.value_objects.applicant import Applicant
 from app.domains.admission.value_objects.guardian_data import GuardianData
+from app.domains.admission.value_objects.guardian_relationship import (
+    AdmissionGuardianRelationship,
+)
 from app.domains.shared.aggregate_root import AggregateRoot
 from app.domains.shared.domain_event import DomainEvent
 
@@ -89,6 +95,19 @@ class AdmissionRequest(AggregateRoot[AdmissionRequestId]):
     # either direction (§18.6): referencing a guardian does not rewrite the
     # seed fields, and typing a seed name does not produce a reference.
     guardian_id: str | None = None
+    # ACT-01 (OWNER DECISION 2): the relationship the eventual
+    # ``student_guardians`` link will carry. It sits HERE, beside
+    # ``guardian_id``, because ADR-037 §18.5 makes ``relationship`` an
+    # attribute of the (student, guardian) PAIR — so it belongs to the
+    # structured reference above, not to the free-text ``GuardianData`` VO,
+    # which mirrors two ``students`` columns and takes part in no link. §18.6's
+    # "the two never synchronise in either direction" is therefore untouched.
+    #
+    # Optional, and it gates only the structured link: no ``guardian_id`` means
+    # no relationship is owed, and a ``guardian_id`` without one materializes
+    # the Student and reports the missing input rather than defaulting to
+    # OTHER — the three labels are a vocabulary, not a ranking (§18.10).
+    guardian_relationship: AdmissionGuardianRelationship | None = None
     student_id: str | None = None
     # ACT-05 (E-4): the enrollment this request produced. Set ONLY by the
     # par.8 confirmation intake - Admission never writes enrollment
@@ -124,6 +143,7 @@ class AdmissionRequest(AggregateRoot[AdmissionRequestId]):
         subject_id: str | None = None,
         guardian: GuardianData | None = None,
         guardian_id: str | None = None,
+        guardian_relationship: AdmissionGuardianRelationship | None = None,
         student_id: str | None = None,
         request_id: AdmissionRequestId | None = None,
     ) -> "AdmissionRequest":
@@ -136,7 +156,21 @@ class AdmissionRequest(AggregateRoot[AdmissionRequestId]):
 
         ``guardian_id`` (ACT-27, ADR-037 §18.6) is probed the same way and
         is optional in the same sense: a request may name a guardian, type
-        the free-text pair, do both, or do neither."""
+        the free-text pair, do both, or do neither.
+
+        ``guardian_relationship`` (ACT-01, OWNER DECISION 2) is the one
+        guardian input that is **not** independent: it describes the (student,
+        guardian) pair (ADR-037 §18.5), so without ``guardian_id`` there is no
+        pair for it to describe and it is refused rather than stored. The
+        converse is allowed — a request may reference a guardian and have the
+        relationship supplied later — because that is precisely the gap OWNER
+        DECISION 3 has the operator fill, and it is reported by
+        ``missing_intake_data`` in the meantime."""
+        if guardian_relationship is not None and guardian_id is None:
+            raise InvalidAdmissionConfigurationError(
+                "A guardian relationship requires a guardian: none was "
+                "referenced"
+            )
         now = datetime.now(UTC)
         request = AdmissionRequest(
             id=request_id or AdmissionRequestId(str(uuid.uuid4())),
@@ -147,6 +181,7 @@ class AdmissionRequest(AggregateRoot[AdmissionRequestId]):
             subject_id=subject_id,
             guardian=guardian,
             guardian_id=guardian_id,
+            guardian_relationship=guardian_relationship,
             student_id=student_id,
             created_at=now,
             updated_at=now,
@@ -415,6 +450,112 @@ class AdmissionRequest(AggregateRoot[AdmissionRequestId]):
                 ),
             ),
         )
+
+    def record_materialized_student(self, student_id: str) -> None:
+        """ACT-01 — capture the Student this request materialized.
+
+        **Not a transition.** ``student_id`` is a reference, and §19.4's matrix
+        is exhaustive: materialization adds no state, no edge and no label, so
+        this method touches ``status`` not at all and appends no history row. A
+        CONFIRMED request that gains its Student is still CONFIRMED, and
+        ``CONFIRMED -> ENROLLED`` remains the only enrollment-adjacent edge.
+
+        **Idempotent by refusal, not by overwrite.** Assigning a second, other
+        Student to a request that already has one is the duplicate ACT-01
+        exists to prevent, so it raises rather than silently re-pointing the
+        reference; assigning the SAME id again is a no-op, which is what makes
+        a retried materialization safe. The caller checks first — this guard is
+        the backstop that makes "exactly one Student after successful
+        materialization" hold even if a caller forgets to.
+
+        E-1 is intact: the ``students`` row is written by the Student BC's own
+        application surface, reached through ``StudentIntakePort``. What
+        Admission writes here is its own column.
+        """
+        if not student_id or not student_id.strip():
+            raise InvalidAdmissionConfigurationError("student_id is required")
+        if self.student_id is not None and self.student_id != student_id:
+            raise InvalidAdmissionStateError(
+                f"This admission request is already associated with student "
+                f"{self.student_id}"
+            )
+        if self.student_id == student_id:
+            return
+        self.student_id = student_id
+        self._increment_version()
+        self.updated_at = datetime.now(UTC)
+
+    def supply_intake_data(
+        self,
+        *,
+        gender: ApplicantGender | None = None,
+        guardian_relationship: AdmissionGuardianRelationship | None = None,
+    ) -> None:
+        """ACT-01 (OWNER DECISION 3) — the operator fills in what intake never
+        captured, before a Student can be materialized.
+
+        **This is not a backfill and it is deliberately not shaped like one.**
+        A backfill is a bulk act that decides values for records nobody looked
+        at; this takes one record, one operator and values that operator
+        supplied. Nothing is inferred from a name, a title, a sibling, a
+        guardian or a prior request; nothing is defaulted; and no request is
+        touched unless somebody asks for this one by id. That is the whole
+        distinction OWNER DECISION 3 draws — *"operator supplies missing
+        data"*, never *"the system decides"*.
+
+        **Also not a transition** (§19.4's matrix is exhaustive and unchanged),
+        and not a correction facility either: a value that CONTRADICTS one the
+        request already captured is refused, never substituted — Registration
+        UX-01 D1's "no silent substitution" rule, applied here for the same
+        reason ``RequestEnrollment`` applies it to ``subject_id``. Supplying a
+        value identical to the stored one is a no-op, so a retried
+        materialization that re-sends what it sent before writes nothing. This
+        is also what makes the method safe *after* materialization: once a
+        Student exists the gender is stored, so any later value either matches
+        or is refused, and the ``students`` row can never drift from the
+        Admission record it came from.
+
+        A relationship without a guardian is a configuration error, not a
+        missing value: ADR-037 §18.5 makes ``relationship`` an attribute of the
+        (student, guardian) pair, and there is no pair to describe when the
+        request references no guardian.
+
+        **All-or-nothing.** Every check runs before any assignment, so a call
+        that supplies two values and is refused for the second leaves the first
+        unwritten too. The transaction would have rolled the row back anyway;
+        this makes the in-memory aggregate agree with the row, which matters
+        because a refusal is answered over a live session the caller may keep
+        reading from.
+        """
+        set_gender = gender is not None and self.applicant.gender != gender
+        if set_gender and self.applicant.gender is not None:
+            raise InvalidAdmissionStateError(
+                f"This admission request already captured the gender "
+                f"{self.applicant.gender.value}"
+            )
+        set_relationship = (
+            guardian_relationship is not None
+            and self.guardian_relationship != guardian_relationship
+        )
+        if set_relationship:
+            if self.guardian_id is None:
+                raise InvalidAdmissionConfigurationError(
+                    "A guardian relationship requires a guardian: this "
+                    "admission request references none"
+                )
+            if self.guardian_relationship is not None:
+                raise InvalidAdmissionStateError(
+                    f"This admission request already captured the guardian "
+                    f"relationship {self.guardian_relationship.value}"
+                )
+        if not (set_gender or set_relationship):
+            return
+        if set_gender:
+            self.applicant = replace(self.applicant, gender=gender)
+        if set_relationship:
+            self.guardian_relationship = guardian_relationship
+        self._increment_version()
+        self.updated_at = datetime.now(UTC)
 
     def add_note(
         self,

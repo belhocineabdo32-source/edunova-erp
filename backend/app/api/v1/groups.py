@@ -95,13 +95,18 @@ class GroupCreate(GroupBase):
     """RATIFIED identifier system: when ``segment`` (K/T/S/GA) is provided
     the operational code ``EN-K-L2-G02`` is generated server-side and any
     client ``code`` is preserved as ``legacy_source_code``; otherwise a
-    manual ``code`` is used (legacy/manual path)."""
+    manual ``code`` is used (legacy/manual path).
+
+    D2 optional academic depth: ``subject_id`` is always required;
+    ``program_id`` and ``level_id`` are optional and may be omitted/NULL when
+    the real academic structure does not use them.
+    """
 
     code: str | None = Field(default=None, max_length=20)
     segment: str | None = None
     subject_id: str
-    program_id: str
-    level_id: str
+    program_id: str | None = None
+    level_id: str | None = None
 
 
 class GroupUpdate(BaseModel):
@@ -128,8 +133,8 @@ class GroupResponse(GroupBase):
     segment: str | None = None
     legacy_source_code: str | None = None
     subject_id: str
-    program_id: str
-    level_id: str
+    program_id: str | None = None
+    level_id: str | None = None
     created_at: datetime
     updated_at: datetime
     version: int = 1
@@ -352,6 +357,14 @@ def create_group(
     segment = data.segment
     legacy = None
     if segment is not None:
+        if data.level_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Level is required to generate an operational group code "
+                    "from an educational segment"
+                ),
+            )
         subject = SubjectRepository(db).get_by_id(data.subject_id)
         # RATIFIED: the Group-code subject segment is the canonical
         # Subject.token, used verbatim — never subject.code/subject.name.
@@ -365,6 +378,14 @@ def create_group(
                 ),
             )
         level = LevelRepository(db).get_by_id(data.level_id)
+        if level is None or not level.code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Level is required to generate an operational group code "
+                    "from an educational segment"
+                ),
+            )
         code = IdentifierSequenceService(
             IdentifierSequenceRepository(db)
         ).next_group_code(
@@ -373,7 +394,7 @@ def create_group(
             subject.token,
             segment,
             data.level_id,
-            level.code if level is not None else None,
+            level.code,
         )
         legacy = data.code or None
     elif data.code is not None:

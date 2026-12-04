@@ -19,7 +19,12 @@ class ProgramCreated(DomainEvent):
     published shape is broken — and, as with every event in this BC, there is
     no in-tree consumer, so nothing observes the flag here. Admission reads
     the flag through the Program read side and records the value it used on
-    its own row (``requires_flag_at_scheduling``, ACT-24) instead."""
+    its own row (``requires_flag_at_scheduling``, ACT-24) instead.
+
+    R-2.2 adds ``subject_id`` on that identical footing: additive, defaulted to
+    ``None``, no v2, no second event, still no in-tree consumer. It carries the
+    reference id only — never a Subject code, name or token, which would copy a
+    domain fact this event does not own."""
 
     program_id: ProgramId
     tenant_id: str
@@ -29,3 +34,4 @@ class ProgramCreated(DomainEvent):
     display_order: int
     is_active: bool
     requires_placement_test: bool = False
+    subject_id: str | None = None

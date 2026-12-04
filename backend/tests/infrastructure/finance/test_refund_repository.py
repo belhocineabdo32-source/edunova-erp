@@ -111,6 +111,7 @@ def _seed_refund(
     payment = Payment.create(
         tenant_id=tenant_id,
         invoice_id=str(invoice.id),
+        enrollment_id="enr-1",
         amount=amount,
         method=PaymentMethod.CASH,
     )

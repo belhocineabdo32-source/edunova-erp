@@ -372,18 +372,30 @@ class TestWiredResolution:
         self, session, publisher
     ) -> None:
         """A DTO that composed the guardian in would put guardian data back
-        inside Admission, which is precisely what R-4 forbids."""
+        inside Admission, which is precisely what R-4 forbids.
+
+        ACT-01 (OWNER DECISION 2) adds ``guardian_relationship`` to the
+        allowed set and nothing else: the relationship is an attribute of the
+        (student, guardian) pair (§18.5), captured at intake, not a copy of a
+        field the ``guardians`` row owns. A ``guardian_full_name`` or a
+        ``guardian_created_at`` on this DTO would still fail here."""
         _seed_refs(session)
         _seed_guardian(session)
         dto = _created(session, publisher, _create_cmd(guardian_id=GUARDIAN))
         assert dto.guardian_id == GUARDIAN
         assert dto.guardian_name is None
         assert dto.guardian_phone is None
+        assert dto.guardian_relationship is None
         fields = set(vars(dto))
         assert "guardian" not in fields
         assert not any(
             f.startswith("guardian_") and f
-            not in {"guardian_id", "guardian_name", "guardian_phone"}
+            not in {
+                "guardian_id",
+                "guardian_name",
+                "guardian_phone",
+                "guardian_relationship",
+            }
             for f in fields
         ), sorted(fields)
 

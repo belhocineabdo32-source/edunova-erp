@@ -101,6 +101,7 @@ def seed(session, repos):
         payment = Payment.create(
             tenant_id=tenant_id,
             invoice_id=str(invoice.id),
+            enrollment_id=enrollment,
             amount=Decimal("100.00"),
             method=PaymentMethod.CASH,
         )

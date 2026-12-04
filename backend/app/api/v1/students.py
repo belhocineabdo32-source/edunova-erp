@@ -34,7 +34,7 @@ router, gated by the *same three* permission codes — §18.9 authorizes **zero
 new permission codes** and §18.8 forbids a ``guardians.*`` family:
 
   POST   /guardians                                  (students.create)
-  GET    /guardians?q=                               (students.view)
+  GET    /guardians[/?q=]                            (students.view)
   GET    /guardians/{guardian_id}                    (students.view)
   PUT    /guardians/{guardian_id}                    (students.update)
   GET    /guardians/{guardian_id}/students           (students.view)
@@ -88,6 +88,7 @@ from app.application.student.handlers import (
     GetGuardianByIdHandler,
     GetStudentByIdHandler,
     LinkGuardianToStudentHandler,
+    ListGuardiansHandler,
     ListGuardianStudentsHandler,
     ListSiblingsHandler,
     ListStudentGuardiansHandler,
@@ -102,6 +103,7 @@ from app.application.student.queries import (
     GetGuardianByIdQuery,
     GetStudentByIdQuery,
     ListGuardianStudentsQuery,
+    ListGuardiansQuery,
     ListSiblingsQuery,
     ListStudentGuardiansQuery,
     SearchGuardiansQuery,
@@ -535,23 +537,61 @@ def register_guardian(
 
 
 @router.get("/guardians", response_model=list[GuardianResponse])
-def search_guardians(
-    q: str = Query(min_length=1, description="Search term (§18.10 item 1: several rows are a valid answer)"),
-    limit: int = Query(default=50, ge=1, le=100),
+def list_or_search_guardians(
+    q: str | None = Query(
+        default=None,
+        min_length=1,
+        description=(
+            "Search term (§18.10 item 1: several rows are a valid answer). "
+            "Omit it to browse the tenant's guardians."
+        ),
+    ),
     current_user: ICurrentUser = Depends(require_permission("students.view")),
     tenant_id: str = Depends(get_current_tenant),
     db: Session = Depends(get_db),
+    limit: int | None = Query(
+        default=None,
+        ge=1,
+        le=100,
+        description=(
+            "Pilot pagination: max rows (ADR-043). Omit it for the default "
+            "page — browse 20 (the platform page), search 50 (the search "
+            "default). Bounds 1..100 when given."
+        ),
+    ),
+    offset: int = Query(default=0, ge=0, description="Pilot pagination: row offset (ADR-043)"),
 ):
-    """The search-and-reuse read (§4.3 capability row).
+    """The browse read and the search read are one SQL page.
 
-    **§18.10 item 1: this read "may legitimately return several rows".** It is
-    not a dedup probe: no normalisation, no fuzzy matching, no ranking, no
-    "same person" verdict and no merge edge anywhere behind it. The operator
-    reads the list and selects."""
-    dtos = _run_query(
-        SearchGuardiansHandler(_guardian_repo(db, tenant_id)),
-        SearchGuardiansQuery(tenant_id=tenant_id, term=q, limit=limit),
-    )
+    ``q`` omitted — browse the tenant's guardians through
+    ``GuardianRepository.list_by_tenant`` (newest first, ``created_at``
+    desc + ``id`` asc), the Students limit/offset convention (ADR-043):
+    the statement carries the tenant predicate and ``LIMIT``/``OFFSET``,
+    so no request materializes the tenant's guardians to slice them in
+    Python. ``q`` given — the search-and-reuse read unchanged (§4.3
+    capability row): **several rows are a valid answer** (§18.10 item 1),
+    no normalisation, no fuzzy matching, no ranking, no merge edge. An
+    empty ``q`` is rejected by validation (``min_length=1``), matching
+    ``GET /students``. ``GuardianResponse`` is unchanged — no counts, no
+    pagination metadata. An explicit ``limit`` always wins; when it is
+    omitted the page is 20 for the browse read (ADR-043) and 50 for the
+    search read (its historical default)."""
+    # One wire parameter, two defaults. ``None`` marks an omitted ``limit``
+    # (an explicit value is always forwarded verbatim).
+    if limit is None:
+        limit = 50 if q is not None else 20
+    if q is None:
+        dtos = _run_query(
+            ListGuardiansHandler(_guardian_repo(db, tenant_id)),
+            ListGuardiansQuery(
+                tenant_id=tenant_id, limit=limit, offset=offset
+            ),
+        )
+    else:
+        dtos = _run_query(
+            SearchGuardiansHandler(_guardian_repo(db, tenant_id)),
+            SearchGuardiansQuery(tenant_id=tenant_id, term=q, limit=limit),
+        )
     return [_to_guardian_response(d) for d in dtos]
 
 

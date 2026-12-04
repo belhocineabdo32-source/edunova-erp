@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.domains.admission.exceptions import InvalidAdmissionConfigurationError
+from app.domains.admission.value_objects.applicant_gender import ApplicantGender
 
 _FIRST_NAME_MAX = 100  # production `students.first_name` VARCHAR(100)
 _LAST_NAME_MAX = 100  # production `students.last_name` VARCHAR(100)
@@ -26,6 +27,12 @@ class Applicant:
     # transliterated from the Latin names (Student BC precedent).
     first_name_ar: str | None = None
     last_name_ar: str | None = None
+    # ACT-01 (OWNER DECISION 1): the one ``students`` NOT NULL column intake
+    # did not previously capture. Optional here and only here: pre-ACT-01
+    # requests carry none and are not backfilled, so absence blocks Student
+    # materialization instead of being resolved by a default. Never inferred
+    # from a name, a title or anything else.
+    gender: ApplicantGender | None = None
 
     def __post_init__(self) -> None:
         if not self.first_name or not self.first_name.strip():

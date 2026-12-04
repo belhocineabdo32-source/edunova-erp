@@ -58,6 +58,9 @@ from app.repositories.curriculum_repository import (
 from app.repositories.program_repository import (
     ProgramRepository as LegacyProgramRepository,
 )
+from app.repositories.subject_repository import (
+    SubjectRepository as LegacySubjectRepository,
+)
 
 # Parent-relationship validation parity (ADR-031 §5 create/update guards +
 # ADR-044 Phase 1 Q1/Q2/Q3). The legacy repositories are used read-only
@@ -95,6 +98,7 @@ def _program_dto(program: Program) -> ProgramDTO:
         is_active=program.is_active,
         version=program.version,
         requires_placement_test=program.requires_placement_test,
+        subject_id=program.subject_id,
         created_at=program.created_at,
         created_by=program.created_by,
         updated_at=program.updated_at,
@@ -158,14 +162,45 @@ def _scope_dto(scope: Scope) -> ScopeDTO:
 
 class _ProgramReferenceValidator:
     """Legacy-parity existence check (ADR-031 §5 Create/UpdateProgram) — the
-    duplicate-code check is per-tenant (uq_program_code_per_school)."""
+    duplicate-code check is per-tenant (uq_program_code_per_school).
 
-    def __init__(self, programs: ProgramRepository) -> None:
+    R-2.2 adds the Subject reference check. ``subjects`` is a **required**
+    dependency, not an optional one: a validator that could be constructed
+    without it would silently accept a cross-tenant ``subject_id``, which is
+    precisely the tenant-safety property this repair has to hold. The legacy
+    ``SubjectRepository`` is read-only here (ADR-036 R-4 — Program is a
+    reference consumer of ``subjects``, never its writer), mirroring how Group
+    validates its own ``subject_id`` (ADR-030 §4 invariant 3)."""
+
+    def __init__(
+        self,
+        programs: ProgramRepository,
+        subjects: LegacySubjectRepository,
+    ) -> None:
         self._programs = programs
+        self._subjects = subjects
 
     def code_taken(self, tenant_id: str, code: str, exclude_id: str | None) -> bool:
         existing = self._programs.get_by_code(tenant_id, code)
         return existing is not None and (exclude_id is None or existing.id != exclude_id)
+
+    def validate_subject(
+        self, tenant_id: str, subject_id: str | None,
+    ) -> Failure | None:
+        """``None`` is valid and is not probed — "no Subject recorded" is a
+        legitimate state (R-2.2), and the two programs whose Subject is not
+        authoritatively recorded rely on it. A supplied id must resolve to a
+        Subject in the SAME tenant; a cross-tenant id reads as absent, so the
+        message deliberately does not distinguish the two cases."""
+        if subject_id is None:
+            return None
+        subject = self._subjects.get_by_id(subject_id)
+        if subject is None or subject.school_id != tenant_id:
+            return Failure(
+                code="VALIDATION",
+                message=f"Subject {subject_id} not found in tenant",
+            )
+        return None
 
 
 class _CurriculumReferenceValidator:
@@ -252,6 +287,13 @@ class CreateProgramHandler(
                     ),
                 )
             )
+        # R-2.2: same-tenant Subject existence, checked before the aggregate is
+        # built so a bad reference never reaches the repository.
+        subject_failure = self._validator.validate_subject(
+            command.tenant_id, command.subject_id
+        )
+        if subject_failure is not None:
+            return Result.failure(subject_failure)
         try:
             program = Program.create(
                 tenant_id=command.tenant_id,
@@ -261,6 +303,7 @@ class CreateProgramHandler(
                 display_order=command.display_order,
                 is_active=command.is_active,
                 requires_placement_test=command.requires_placement_test,
+                subject_id=command.subject_id,
             )
         except ValueError as e:
             return Result.failure(Failure(code="VALIDATION", message=str(e)))
@@ -304,6 +347,14 @@ class UpdateProgramHandler(
                     ),
                 )
             )
+        # R-2.2: only probed when the caller actually supplies the field, so an
+        # unrelated PUT (e.g. renaming) never re-validates a stored reference.
+        if "subject_id" in changes:
+            subject_failure = self._validator.validate_subject(
+                program.tenant_id, changes["subject_id"]
+            )
+            if subject_failure is not None:
+                return Result.failure(subject_failure)
         try:
             program.apply_update(changes)
         except (InvalidProgramConfigurationError, ValueError) as e:

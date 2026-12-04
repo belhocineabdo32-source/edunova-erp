@@ -21,6 +21,12 @@ from sqlalchemy import (
 # column ADR-033 §20.8 releases from the ADR-031 §9 freeze. §20.6 puts it on
 # `programs` and nowhere else: `curricula`, `levels` and `scopes` gain nothing,
 # so their core tables are untouched by this act.
+#
+# R-2.2 adds `subject_id` (migration t3c4d5e6f7a8) — reference identity to
+# `subjects.id`, nullable. As above, the FK is created in PG by the migration
+# and is deliberately absent here (same shape-mirroring rule as
+# `groups.subject_id` / `admission_requests.subject_id`). Only `programs` gains
+# it: `curricula`, `levels` and `scopes` reach their Subject through Program.
 metadata = MetaData()
 
 program_table = Table(
@@ -42,6 +48,10 @@ program_table = Table(
         nullable=False,
         server_default=false(),
     ),
+    # R-2.2: VARCHAR(36) NULL. Nullable is the preservation property — every
+    # program that exists keeps existing, and the two whose Subject is not
+    # authoritatively recorded stay NULL rather than being guessed.
+    Column("subject_id", String(36), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("created_by", String(36), nullable=True),
     Column("updated_at", DateTime(timezone=True), nullable=False),

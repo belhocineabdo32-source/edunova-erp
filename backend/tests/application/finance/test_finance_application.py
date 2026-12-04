@@ -27,6 +27,7 @@ from app.application.finance.commands import (
     CreateContractCommand,
     RecordPaymentCommand,
 )
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.handlers import (
     CancelContractHandler,
     CreateContractHandler,
@@ -303,7 +304,7 @@ class TestCreateContract:
     def test_happy_path_creates_contract_and_invoice(self, ctx) -> None:
         result = CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         assert result.is_failure is False
         contract = result.unwrap()
@@ -326,7 +327,7 @@ class TestCreateContract:
     def test_missing_enrollment_404(self, ctx) -> None:
         result = CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command(enrollment_id="nope"))
         assert result.is_failure is True
         error = result.error_or_none()
@@ -335,7 +336,7 @@ class TestCreateContract:
     def test_cross_tenant_enrollment_404(self, ctx) -> None:
         result = CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command(enrollment_id="enr-b"))
         assert result.is_failure is True
         error = result.error_or_none()
@@ -344,7 +345,7 @@ class TestCreateContract:
     def test_duplicate_contract_per_enrollment_409(self, ctx) -> None:
         handler = CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         )
         first = handler.handle(_create_command())
         assert first.is_failure is False
@@ -356,7 +357,7 @@ class TestCreateContract:
     def test_negative_total_400(self, ctx) -> None:
         result = CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(
             _create_command(
                 base_amount=Decimal("100.00"),
@@ -372,13 +373,14 @@ class TestRecordPayment:
     def test_partial_payment(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         ctx["publisher"].published.clear()
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         result = RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -401,13 +403,14 @@ class TestRecordPayment:
     def test_full_payment_settles_invoice(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         ctx["publisher"].published.clear()
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         result = RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -428,12 +431,13 @@ class TestRecordPayment:
     def test_overpayment_400(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         result = RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -449,12 +453,13 @@ class TestRecordPayment:
     def test_unknown_method_400(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         result = RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -470,7 +475,8 @@ class TestRecordPayment:
     def test_missing_invoice_404(self, ctx) -> None:
         result = RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -483,18 +489,94 @@ class TestRecordPayment:
         error = result.error_or_none()
         assert error is not None and error.code == "NOT_FOUND"
 
+    def test_cancelled_contract_rejects_payment_409(self, ctx) -> None:
+        """A CANCELLED contract must not accept a new payment.
+
+        Cancellation is terminal and does not restate its invoices, so the
+        invoice keeps ``PENDING`` and would otherwise remain payable. The
+        refusal is a lifecycle conflict (409), and it must leave no payment
+        row and no balance change behind."""
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
+        ).handle(_create_command())
+        contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        balance_before = invoice.balance
+        status_before = invoice.status
+
+        cancelled = CancelContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["payments"],
+            ctx["refunds"], ctx["uow"], ctx["publisher"],
+            DomainEventDispatcher(),
+        ).handle(
+            CancelContractCommand(
+                tenant_id=TENANT_A, contract_id=str(contract.id)
+            )
+        )
+        assert cancelled.is_failure is False
+        ctx["publisher"].published.clear()
+
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
+        ).handle(
+            RecordPaymentCommand(
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("100.00"),
+                method="CASH",
+            )
+        )
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "CONFLICT"
+
+        # No side effects: no payment row, no balance/status change, no event.
+        assert ctx["payments"].list_by_invoice(TENANT_A, str(invoice.id)) == []
+        unchanged = ctx["invoices"].get_by_id(InvoiceId(str(invoice.id)))
+        assert unchanged is not None
+        assert unchanged.balance == balance_before
+        assert unchanged.status == status_before
+        assert ctx["publisher"].published == []
+
+    def test_active_contract_still_accepts_payment(self, ctx) -> None:
+        """Regression guard: the cancelled-contract check must not touch the
+        ordinary ACTIVE path."""
+        CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
+        ).handle(_create_command())
+        invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
+        result = RecordPaymentHandler(
+            ctx["invoices"], ctx["payments"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
+        ).handle(
+            RecordPaymentCommand(
+                tenant_id=TENANT_A,
+                invoice_id=str(invoice.id),
+                amount=Decimal("100.00"),
+                method="CASH",
+            )
+        )
+        assert result.is_failure is False
+        assert len(ctx["payments"].list_by_invoice(TENANT_A, str(invoice.id))) == 1
+
 
 class TestCancelContract:
     def test_cancel_without_payments(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         ctx["publisher"].published.clear()
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
             ctx["refunds"], ctx["uow"], ctx["publisher"],
+            DomainEventDispatcher(),
         ).handle(
             CancelContractCommand(
                 tenant_id=TENANT_A, contract_id=str(contract.id)
@@ -508,12 +590,13 @@ class TestCancelContract:
     def test_cancel_blocked_when_paid_409(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         RecordPaymentHandler(
             ctx["invoices"], ctx["payments"], ctx["uow"],
-            ctx["publisher"],
+            ctx["publisher"], DomainEventDispatcher(),
+            ctx["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -526,6 +609,7 @@ class TestCancelContract:
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
             ctx["refunds"], ctx["uow"], ctx["publisher"],
+            DomainEventDispatcher(),
         ).handle(
             CancelContractCommand(
                 tenant_id=TENANT_A, contract_id=str(contract.id)
@@ -541,6 +625,7 @@ class TestCancelContract:
         result = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
             ctx["refunds"], ctx["uow"], ctx["publisher"],
+            DomainEventDispatcher(),
         ).handle(
             CancelContractCommand(tenant_id=TENANT_A, contract_id="missing")
         )
@@ -551,12 +636,13 @@ class TestCancelContract:
     def test_cancel_twice_409(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         handler = CancelContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
             ctx["refunds"], ctx["uow"], ctx["publisher"],
+            DomainEventDispatcher(),
         )
         first = handler.handle(
             CancelContractCommand(
@@ -578,7 +664,7 @@ class TestQueries:
     def test_get_contract_by_id(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         result = GetContractByIdHandler(
@@ -594,7 +680,7 @@ class TestQueries:
     def test_get_contract_cross_tenant_404(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
         result = GetContractByIdHandler(
@@ -611,7 +697,7 @@ class TestQueries:
     def test_get_contract_by_enrollment(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         result = GetContractByEnrollmentHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
@@ -637,7 +723,7 @@ class TestQueries:
     def test_list_contracts_tenant_scoped(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         result = ListContractsHandler(
             ctx["contracts"], ctx["invoices"], ctx["payments"],
@@ -652,7 +738,7 @@ class TestQueries:
     def test_get_invoice_and_lists(self, ctx) -> None:
         CreateContractHandler(
             ctx["contracts"], ctx["invoices"], ctx["uow"],
-            ctx["publisher"], ctx["validator"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
         ).handle(_create_command())
         invoice = ctx["invoices"].list_by_tenant(TENANT_A)[0]
         got = GetInvoiceByIdHandler(
@@ -690,7 +776,7 @@ def test_tenant_parity_guard_in_queries_present(ctx) -> None:
     # data from another tenant).
     CreateContractHandler(
         ctx["contracts"], ctx["invoices"], ctx["uow"],
-        ctx["publisher"], ctx["validator"],
+        ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
     ).handle(_create_command())
     contract = ctx["contracts"].list_by_tenant(TENANT_A)[0]
     result = ListInvoicesByContractHandler(

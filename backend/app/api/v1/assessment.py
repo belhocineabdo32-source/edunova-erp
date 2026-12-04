@@ -99,6 +99,7 @@ from app.repositories.group_repository import GroupRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.level_repository import LevelRepository
 from app.repositories.program_repository import ProgramRepository
+from app.repositories.subject_repository import SubjectRepository
 from app.repositories.student_repository import StudentRepository
 from app.schemas.assessment import (
     AssessmentCreate,
@@ -149,10 +150,12 @@ def _to_note_response(dto: AssessmentNoteDTO) -> AssessmentNoteResponse:
 def _to_assessment_response(dto: AssessmentDTO) -> AssessmentResponse:
     """Schema boundary — ``school_id`` mirrors ``tenant_id`` (ADR-027 zero
     translation); status serializes the ``assessmentstatus`` name-token
-    verbatim; no version exposed (ADR-028 P4)."""
+    verbatim; no version exposed (ADR-028 P4). D2-C: ``subject_id`` is
+    the Subject-only academic anchor."""
     return AssessmentResponse(
         id=dto.id,
         school_id=dto.tenant_id,
+        subject_id=dto.subject_id,
         program_id=dto.program_id,
         level_id=dto.level_id,
         status=dto.status.value,
@@ -238,6 +241,7 @@ def _default_validator(db: Session) -> _AssessmentReferenceValidator:
     return _AssessmentReferenceValidator(
         ProgramRepository(db), LevelRepository(db),
         CurriculumRepository(db), GroupRepository(db), StudentRepository(db),
+        SubjectRepository(db),
     )
 
 
@@ -320,6 +324,7 @@ def create_assessment(
             ),
             CreateAssessmentCommand(
                 tenant_id=tenant_id,
+                subject_id=data.subject_id,
                 program_id=data.program_id,
                 level_id=data.level_id,
                 student_ids=tuple(data.student_ids),

@@ -70,6 +70,7 @@ def _payment(**kw) -> Payment:
     base = {
         "tenant_id": TENANT,
         "invoice_id": "inv-1",
+        "enrollment_id": "enr-1",
         "amount": Decimal("500.00"),
         "method": PaymentMethod.CASH,
     }
@@ -243,7 +244,9 @@ class TestPaymentCreate:
         assert len(events) == 1
         assert isinstance(events[0], PaymentRecorded)
         assert events[0].tenant_id == TENANT
+        assert events[0].enrollment_id == "enr-1"
         assert events[0].method == "CASH"
+        assert events[0].event_version == 2
 
     def test_reference_optional(self) -> None:
         payment = _payment(reference="bank-slip-42")

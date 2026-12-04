@@ -145,8 +145,9 @@ class _FakeGuardianRepo(GuardianRepository):
     def exists_by_id(self, id: GuardianId) -> bool:
         return self.get_by_id(id) is not None
 
-    def list_by_tenant(self, tenant_id: str):
-        return [g for g in self._rows.values() if g.tenant_id == tenant_id]
+    def list_by_tenant(self, tenant_id: str, limit: int = 20, offset: int = 0):
+        rows = [g for g in self._rows.values() if g.tenant_id == tenant_id]
+        return rows[offset : offset + limit]
 
     def search(self, tenant_id: str, term: str, limit: int = 50):
         needle = (term or "").strip().lower()

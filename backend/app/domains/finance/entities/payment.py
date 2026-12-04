@@ -38,17 +38,22 @@ class Payment(AggregateRoot[PaymentId]):
         *,
         tenant_id: str,
         invoice_id: str,
+        enrollment_id: str,
         amount: Decimal,
         method: PaymentMethod,
         reference: str | None = None,
         paid_at: datetime | None = None,
         payment_id: PaymentId | None = None,
-    ) -> "Payment":
+    ) -> Payment:
         """Create a payment (RecordPayment).
 
         The overpayment check happens on the invoice (amount <= balance)
         before the payment is created — no unanchored or overpaying
-        payment rows exist (production truth)."""
+        payment rows exist (production truth).
+
+        ``enrollment_id`` is the correlation identity resolved from the
+        Invoice -> FinancialContract -> enrollment_id chain
+        (I-002 / DOMAIN_EVENT_CATALOG alignment)."""
         if amount < 0:
             raise InvalidFinanceResultError(
                 "payment amount cannot be negative"
@@ -71,6 +76,7 @@ class Payment(AggregateRoot[PaymentId]):
                 payment_id=str(payment.id),
                 tenant_id=tenant_id,
                 invoice_id=invoice_id,
+                enrollment_id=enrollment_id,
                 amount=amount,
                 method=method.value,
                 reference=reference,

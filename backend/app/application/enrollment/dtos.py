@@ -2,13 +2,14 @@ from dataclasses import dataclass
 from datetime import datetime
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EnrollmentDTO:
     id: str
     student_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth.
+    program_id: str | None
+    level_id: str | None
     tenant_id: str
     group_id: str | None
     level_code: str

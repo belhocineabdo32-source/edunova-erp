@@ -19,8 +19,12 @@ from pydantic import BaseModel, ConfigDict, Field
 class AssessmentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    program_id: str
-    level_id: str
+    # D2-C optional academic depth: Subject-only assessments store
+    # ``subject_id``; existing program/level assessments keep their anchors.
+    # At least one of ``subject_id`` or ``program_id`` is required.
+    subject_id: str | None = Field(default=None, max_length=36)
+    program_id: str | None = Field(default=None, max_length=36)
+    level_id: str | None = Field(default=None, max_length=36)
     student_ids: list[str] = Field(min_length=1)
     group_id: str | None = None
     scheduled_date: date | None = None
@@ -83,8 +87,10 @@ class AssessmentResponse(BaseModel):
 
     id: str
     school_id: str  # mirrors tenant_id — zero translation (ADR-027)
-    program_id: str
-    level_id: str
+    # D2-C optional academic depth.
+    subject_id: str | None = None
+    program_id: str | None = None
+    level_id: str | None = None
     status: str
     group_id: str | None = None
     scheduled_date: date | None = None

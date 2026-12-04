@@ -12,15 +12,18 @@ from app.domains.assessment.value_objects.assessment_status import (
 @dataclass(frozen=True)
 class AssessmentDTO:
     """Ratified read model (ADR-034 §5.2 — no version exposed at the API
-    boundary, ADR-028 P4; tenant_id carried on every DTO, ADR-027).
+    boundary, ADR-028 P4; tenant_id carried on every DTO, ADR-27).
     Carries the per-student roster (``results``) and lifecycle-neutral
     annotations (``notes``) — island read-model parity (BCMP-007,
-    Discovery §3.4)."""
+    Discovery §3.4). D2-C adds ``subject_id`` as the Subject-only
+    academic anchor; ``program_id``/``level_id`` are optional.
+    """
 
     id: str
     tenant_id: str
-    program_id: str
-    level_id: str
+    subject_id: str | None
+    program_id: str | None
+    level_id: str | None
     status: AssessmentStatus
     group_id: str | None = None
     scheduled_date: date | None = None

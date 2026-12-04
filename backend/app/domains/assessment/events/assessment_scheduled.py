@@ -18,8 +18,13 @@ class AssessmentScheduled(DomainEvent):
 
     assessment_id: str
     tenant_id: str
-    program_id: str
-    level_id: str
+    # D2-C — subject_id is the Subject-only academic anchor (additive,
+    # NULL for existing program/level assessments); program_id/level_id are
+    # the optional FK identity anchors (R-2 — no snapshots); group_id is
+    # empty-safe.
+    subject_id: str | None = None
+    program_id: str | None = None
+    level_id: str | None = None
     group_id: str | None = None
     student_ids: tuple[str, ...] = ()
     scheduled_date: date | None = None

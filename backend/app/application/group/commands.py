@@ -9,10 +9,12 @@ from app.domains.shared.identifier import GroupId
 class CreateGroupCommand(Command):
     tenant_id: str
     subject_id: str
-    program_id: str
-    level_id: str
     code: str
     name: str
+    # D2 optional academic depth — absent means the real structure has no
+    # Program/Level; no fallback is invented.
+    program_id: str | None = None
+    level_id: str | None = None
     # RATIFIED identifier system: canonical Educational Segment
     # (K/T/S/GA) + historical/source-system code preserved separately.
     segment: str | None = None

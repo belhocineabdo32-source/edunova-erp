@@ -89,6 +89,7 @@ from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.models.school import School
 from app.repositories.curriculum_repository import CurriculumRepository as LegacyCurriculumRepository
 from app.repositories.program_repository import ProgramRepository as LegacyProgramRepository
+from app.repositories.subject_repository import SubjectRepository as LegacySubjectRepository
 
 DEMO_SCHOOL_CODE = "EDU001"
 
@@ -179,7 +180,11 @@ def _ensure_program(session, tenant_id: str, code: str, name: str) -> str:
     result = _run(
         CreateProgramHandler(
             repo, SessionUnitOfWork(session), InMemoryEventPublisher(),
-            _ProgramReferenceValidator(repo),
+            # R-2.2: the validator's Subject reader is required. No
+            # ``subject_id`` is seeded here, so it is never probed — the
+            # reference stays "not recorded" rather than being inferred from
+            # the program name.
+            _ProgramReferenceValidator(repo, LegacySubjectRepository(session)),
         ),
         CreateProgramCommand(tenant_id=tenant_id, code=code, name=name),
     )

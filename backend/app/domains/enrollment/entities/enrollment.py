@@ -46,11 +46,13 @@ class Enrollment(AggregateRoot[EnrollmentId]):
     )
     student_id: str
     subject_id: str
-    program_id: str
-    level_id: str
     tenant_id: str
     group_id: str | None
-    level_code: str
+    # D2 optional academic depth: Program/Level are NULL when the real
+    # structure does not use them; the level snapshot is empty, not invented.
+    program_id: str | None = None
+    level_id: str | None = None
+    level_code: str = ""
     level_name: str = ""
     # RATIFIED identifier system: ENR-YYYY-NNNNNN (nullable for historical
     # rows read from storage; always set on newly created enrollments).
@@ -69,12 +71,13 @@ class Enrollment(AggregateRoot[EnrollmentId]):
 
     @staticmethod
     def create(
+        *,
         student_id: str,
         subject_id: str,
-        program_id: str,
-        level_id: str,
-        level_code: str,
         tenant_id: str,
+        program_id: str | None = None,
+        level_id: str | None = None,
+        level_code: str = "",
         level_name: str = "",
         group_id: str | None = None,
         initial_status: str = EnrollmentStatus.PENDING,

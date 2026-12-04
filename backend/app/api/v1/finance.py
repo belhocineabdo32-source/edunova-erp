@@ -70,6 +70,7 @@ from app.api.v1.identity.dependencies import (
     require_permission,
 )
 from app.api.v1.identity.exceptions import ForbiddenHTTP
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
@@ -124,6 +125,7 @@ from app.domains.shared.current_user import ICurrentUser
 from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.result import Failure, Result
 from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
+from app.infrastructure.messaging.outbox_event_publisher import OutboxEventPublisher
 from app.infrastructure.persistence.finance.financial_contract_repository import (
     SqlAlchemyFinancialContractRepository,
 )
@@ -138,6 +140,9 @@ from app.infrastructure.persistence.finance.refund_repository import (
 )
 from app.infrastructure.persistence.finance.student_account_read_model import (
     SqlAlchemyStudentAccountReadModel,
+)
+from app.infrastructure.persistence.outbox.outbox_repository import (
+    SqlAlchemyOutboxEntryRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
@@ -405,6 +410,7 @@ def create_contract(
                 repo_invoices,
                 uow,
                 publisher,
+                DomainEventDispatcher(),
                 _default_validator(db),
             ),
             CreateContractCommand(
@@ -473,6 +479,7 @@ def cancel_contract(
                 repo_refunds,
                 uow,
                 publisher,
+                DomainEventDispatcher(),
             ),
             CancelContractCommand(
                 tenant_id=tenant_id, contract_id=contract_id
@@ -582,15 +589,26 @@ def record_payment(
     db: Session = Depends(get_db),
 ):
     """Records a payment (legacy router parity). Overpayment is rejected
-    (400); balance reaches 0 -> PAID (InvoiceSettled, ADR-035 §7)."""
+    (400); balance reaches 0 -> PAID (InvoiceSettled, ADR-035 §7).
+
+    I-002: uses OutboxEventPublisher for reliable cross-BC event
+    publication. PaymentRecorded is persisted to the Transactional Outbox
+    within the Finance transaction. Cross-BC delivery to the Enrollment
+    consumer is handled by OutboxProcessor AFTER Finance COMMIT."""
     repo_invoices = _invoice_repo(db, tenant_id)
     repo_payments = _payment_repo(db, tenant_id)
+    repo_contracts = _contract_repo(db, tenant_id)
     uow = SessionUnitOfWork(db)
-    publisher = InMemoryEventPublisher()
+    # I-002: OutboxEventPublisher for reliable cross-BC event delivery.
+    # PaymentRecorded is written to the outbox within the Finance
+    # transaction. No cross-BC consumer invocation here.
+    outbox_repo = SqlAlchemyOutboxEntryRepository(db, tenant_id)
+    publisher = OutboxEventPublisher(outbox_repo)
     return _to_payment_response(
         _run_command(
             RecordPaymentHandler(
-                repo_invoices, repo_payments, uow, publisher
+                repo_invoices, repo_payments, uow, publisher,
+                DomainEventDispatcher(), repo_contracts,
             ),
             RecordPaymentCommand(
                 tenant_id=tenant_id,
@@ -693,6 +711,7 @@ def create_refund(
             repo_refunds,
             uow,
             publisher,
+            DomainEventDispatcher(),
         ),
         CreateRefundCommand(
             tenant_id=tenant_id,

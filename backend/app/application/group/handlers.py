@@ -76,9 +76,20 @@ def _to_dto(group: Group) -> GroupDTO:
 
 
 class _ReferenceValidator:
-    """ADR-030 §4 invariant 3 — subject/program/level must exist in the same
-    tenant and level↔program must be consistent (legacy
-    ``GroupService._validate_relationships`` parity)."""
+    """D2 academic-depth validation.
+
+    Subject is always required. Program and Level are optional, but the real
+    hierarchy is still enforced when present:
+
+    * a Program must exist in the tenant and may not belong to a different
+      recorded Subject;
+    * a Level requires its Program, must exist in the tenant, and must resolve
+      Level -> Curriculum -> Program consistently.
+
+    A Program whose ``subject_id`` is NULL remains usable under an explicitly
+    chosen Subject (R-2/D1 held-program behavior); NULL is never treated as
+    membership of every Subject and no mapping is inferred.
+    """
 
     def __init__(
         self,
@@ -94,19 +105,46 @@ class _ReferenceValidator:
         self._levels = levels
         self._curricula = curricula
 
-    def validate(self, tenant_id: str, subject_id: str, program_id: str, level_id: str) -> Failure | None:
+    def validate(
+        self,
+        tenant_id: str,
+        subject_id: str,
+        program_id: str | None,
+        level_id: str | None,
+    ) -> Failure | None:
         subject = self._subjects.get_by_id(subject_id)
         if subject is None or subject.school_id != tenant_id:
             return Failure(
                 code="VALIDATION",
                 message=f"Subject {subject_id} not found in tenant",
             )
-        program = self._programs.get_by_id(program_id)
-        if program is None or program.school_id != tenant_id:
+
+        if program_id is not None:
+            program = self._programs.get_by_id(program_id)
+            if program is None or program.school_id != tenant_id:
+                return Failure(
+                    code="VALIDATION",
+                    message=f"Program {program_id} not found in tenant",
+                )
+            recorded_subject_id = getattr(program, "subject_id", None)
+            if recorded_subject_id is not None and recorded_subject_id != subject_id:
+                return Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Program {program_id} does not belong to subject "
+                        f"{subject_id}"
+                    ),
+                )
+
+        if level_id is None:
+            return None
+
+        if program_id is None:
             return Failure(
                 code="VALIDATION",
-                message=f"Program {program_id} not found in tenant",
+                message="Level requires a Program",
             )
+
         level = self._levels.get_by_id(level_id)
         if level is None or level.school_id != tenant_id:
             return Failure(

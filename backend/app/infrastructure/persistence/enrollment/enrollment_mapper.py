@@ -17,6 +17,8 @@ Reference mapping: ``current_group_id`` (production column) <-> ``group_id``
 (aggregate). ``school_id`` = ``tenant_id`` (ADR-027 1:1, same values).
 """
 
+from enum import Enum
+
 from sqlalchemy.engine import RowMapping
 
 from app.domains.enrollment.entities.enrollment import Enrollment
@@ -80,8 +82,12 @@ def status_to_storage(status: str) -> str:
     return _STATUS_TO_STORAGE.get(status, status)
 
 
-def status_from_storage(value: str) -> str:
-    return _STORAGE_TO_STATUS.get(value, value)
+def status_from_storage(value: str | Enum) -> str:
+    # SQLAlchemy returns the legacy Python enum member on the production read
+    # path. Its name is the PG/API storage token, while its value is the
+    # lowercase legacy Python value; normalize to the storage token first.
+    token = value.name if isinstance(value, Enum) else value
+    return _STORAGE_TO_STATUS.get(token, token)
 
 
 def enrollment_to_row(enrollment: Enrollment, tenant_id: str | None = None) -> dict:

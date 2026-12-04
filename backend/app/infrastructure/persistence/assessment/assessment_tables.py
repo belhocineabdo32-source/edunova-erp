@@ -35,10 +35,14 @@ assessments_table = Table(
     metadata,
     Column("id", String(36), primary_key=True),
     Column("tenant_id", String(36), nullable=False),
-    # Reference identity (ADR-034 §8) — FK anchors: program/level NOT NULL
-    # (R-2); group empty-safe (program/level-wide assessments).
-    Column("program_id", String(36), nullable=False),
-    Column("level_id", String(36), nullable=False),
+    # D2-C Subject-only assessment anchor (migration d2a1b2c3d4e5). Existing
+    # assessments remain NULL; no Subject is inferred or backfilled.
+    Column("subject_id", String(36), nullable=True),
+    # Reference identity (ADR-034 §8, relaxed by owner decision D2-C) —
+    # Program/Level are NULL for Subject-only assessments; group remains
+    # empty-safe.
+    Column("program_id", String(36), nullable=True),
+    Column("level_id", String(36), nullable=True),
     Column("group_id", String(36), nullable=True),
     Column("status", assessment_status_type, nullable=False),
     # Ratified scheduling field (ADR-034 §5.2 — typed DATE).

@@ -22,6 +22,13 @@ class ProgramBase(BaseModel):
     # approval is Admission's own guard and is ACT-25's (§20.7).
     requires_placement_test: bool = False
 
+    # R-2.2: the authoritative Subject → Program reference (``subjects.id``).
+    # Defaulted ``None`` so an existing client that omits the field creates
+    # exactly what it created before, and so "not recorded" stays expressible.
+    # Read with ``programs.view``, set/cleared with ``programs.update`` — no new
+    # permission code, no new endpoint, no Subject payload nested here.
+    subject_id: str | None = None
+
 
 class ProgramCreate(ProgramBase):
     pass
@@ -42,6 +49,10 @@ class ProgramUpdate(BaseModel):
     # ``exclude_unset`` keys, so omitting it leaves the flag untouched and
     # sending ``false`` clears it.
     requires_placement_test: bool | None = None
+
+    # R-2.2: same ``exclude_unset`` contract — omitting it leaves the reference
+    # untouched, and sending ``null`` explicitly retracts an assignment.
+    subject_id: str | None = None
 
 
 class ProgramResponse(ProgramBase):

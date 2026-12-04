@@ -163,6 +163,8 @@ def seed_subject(session: Session) -> str:
 
 
 def seed_program(session: Session) -> str:
+    from app.repositories.subject_repository import SubjectRepository as LegacySubjectRepository
+
     repo = SqlAlchemyProgramRepository(session, tenant_id=_tenant(session))
     if "PRG-B1" in _codes(repo, _tenant(session)):
         return "PRG-B1"
@@ -171,7 +173,10 @@ def seed_program(session: Session) -> str:
             repo,
             SessionUnitOfWork(session),
             InMemoryEventPublisher(),
-            _ProgramReferenceValidator(repo),
+            # R-2.2: the validator's Subject reader is required. This fixture
+            # records no ``subject_id``, so nothing is probed and no reference
+            # is inferred from the program's name.
+            _ProgramReferenceValidator(repo, LegacySubjectRepository(session)),
         ),
         CreateProgramCommand(tenant_id=_tenant(session), code="PRG-B1", name="Beginner Track"),
     )
@@ -338,6 +343,8 @@ def seed_english_subject(session: Session) -> str:
 
 def seed_english_program(session: Session) -> str:
     """ACADEMIC-01 fixture — English program (idempotent by code)."""
+    from app.repositories.subject_repository import SubjectRepository as LegacySubjectRepository
+
     repo = SqlAlchemyProgramRepository(session, tenant_id=_tenant(session))
     if "eng" in _codes(repo, _tenant(session)):
         return "eng"
@@ -346,7 +353,8 @@ def seed_english_program(session: Session) -> str:
             repo,
             SessionUnitOfWork(session),
             InMemoryEventPublisher(),
-            _ProgramReferenceValidator(repo),
+            # R-2.2: see ``seed_program`` — required reader, no reference set.
+            _ProgramReferenceValidator(repo, LegacySubjectRepository(session)),
         ),
         CreateProgramCommand(tenant_id=_tenant(session), code="eng", name="English Program"),
     )

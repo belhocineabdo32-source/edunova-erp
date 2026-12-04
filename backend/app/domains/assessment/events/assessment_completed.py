@@ -14,8 +14,11 @@ class AssessmentCompleted(DomainEvent):
 
     assessment_id: str
     tenant_id: str
-    program_id: str
-    level_id: str
+    # D2-C — subject_id is the Subject-only academic anchor (additive, NULL
+    # for existing program/level assessments); program_id/level_id optional.
+    subject_id: str | None = None
+    program_id: str | None = None
+    level_id: str | None = None
     group_id: str | None = None
     student_id: str | None = None
     completed_by: str | None = None

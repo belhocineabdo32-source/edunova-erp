@@ -9,6 +9,7 @@ from app.application.admission.commands import (
     CreateAdmissionRequestCommand,
     DeclineAdmissionRequestCommand,
     DeferAdmissionRequestCommand,
+    MaterializeAdmissionStudentCommand,
     OverridePlacementLevelCommand,
     QueueForFollowUpCommand,
     RecordContactCommand,
@@ -28,7 +29,7 @@ from app.application.admission.dtos import (
     PlacementResultDTO,
     PlacementTestDTO,
 )
-from app.application.admission.ports import EnrollmentIntakePort
+from app.application.admission.ports import EnrollmentIntakePort, StudentIntakePort
 from app.application.admission.queries import (
     GetAdmissionRequestByIdQuery,
     GetPlacementResultQuery,
@@ -133,6 +134,63 @@ def _not_found(entity: str, entity_id: object) -> Failure:
     return Failure(code="NOT_FOUND", message=f"{entity} {entity_id} not found")
 
 
+_GENDER_FIELD = "gender"
+_GUARDIAN_RELATIONSHIP_FIELD = "guardian_relationship"
+
+
+def _missing_intake_data(request: AdmissionRequest) -> tuple[str, ...]:
+    """ACT-01 — what this request still owes before it can materialize a
+    Student (OWNER DECISION 1 and 2, reported per OWNER DECISION 3).
+
+    **Derived, never stored.** The answer is a function of the record, so it
+    cannot go stale and there is no column to backfill; supplying the data
+    empties the list because the record changed, not because a flag was
+    cleared.
+
+    Two entries, and the reason each is here is the same reason it cannot be
+    defaulted: ``students.gender`` is NOT NULL with no ratified default, and
+    ``student_guardians.relationship`` is NOT NULL with three labels and no
+    ordering among them. Both are only ever reported — computing this list is
+    the alternative to fabricating its contents.
+
+    A request that references **no** guardian owes no relationship: the
+    relationship describes the (student, guardian) pair (ADR-037 §18.5) and
+    there is no pair.
+
+    **The two entries fall away on different conditions, and deliberately so.**
+    ``gender`` is owed only until a Student exists — it is needed to create one,
+    and once ``students`` holds the answer there is nothing left to supply (this
+    also covers the pre-ACT-01 request that named an existing student at
+    creation and never needed a gender at all). ``guardian_relationship`` is
+    owed for as long as a guardian is referenced without one, Student or no
+    Student: OWNER DECISION 2 requires Admission to capture it *"when a Guardian
+    is associated with the applicant"*, and the link it feeds is still unwritten
+    until it is supplied. Emptying the list on ``student_id`` alone would hide
+    exactly that gap, which is the one *"the UI/API must clearly identify"*."""
+    missing: list[str] = []
+    if request.student_id is None and request.applicant.gender is None:
+        missing.append(_GENDER_FIELD)
+    if request.guardian_id is not None and request.guardian_relationship is None:
+        missing.append(_GUARDIAN_RELATIONSHIP_FIELD)
+    return tuple(missing)
+
+
+def _missing_intake_message(missing: tuple[str, ...]) -> str:
+    """The refusal text OWNER DECISION 3 requires — it has to name the fields.
+
+    *"The UI/API must clearly identify which required information is
+    missing"*, and the house error map hands the caller ``Failure.message``
+    and nothing else, so the field names live in this sentence as well as in
+    ``AdmissionRequestDTO.missing_intake_data``. A generic "not allowed" would
+    leave the operator guessing, and a guessing operator is how a fabricated
+    default gets typed in by hand."""
+    return (
+        "This admission request cannot materialize a student yet: "
+        + ", ".join(missing)
+        + " must be supplied. Nothing is assumed on your behalf."
+    )
+
+
 def _request_dto(request: AdmissionRequest) -> AdmissionRequestDTO:
     return AdmissionRequestDTO(
         id=str(request.id),
@@ -143,6 +201,7 @@ def _request_dto(request: AdmissionRequest) -> AdmissionRequestDTO:
         phone=request.applicant.phone,
         first_name_ar=request.applicant.first_name_ar,
         last_name_ar=request.applicant.last_name_ar,
+        gender=request.applicant.gender,
         guardian_name=(
             request.guardian.guardian_name if request.guardian else None
         ),
@@ -150,11 +209,13 @@ def _request_dto(request: AdmissionRequest) -> AdmissionRequestDTO:
             request.guardian.guardian_phone if request.guardian else None
         ),
         guardian_id=request.guardian_id,
+        guardian_relationship=request.guardian_relationship,
         program_id=request.program_id,
         level_id=request.level_id,
         subject_id=request.subject_id,
         student_id=request.student_id,
         enrollment_id=request.enrollment_id,
+        missing_intake_data=_missing_intake_data(request),
         status=request.status,
         next_follow_up_date=request.next_follow_up_date,
         created_at=request.created_at,
@@ -317,6 +378,105 @@ def _append_status_history(
         history.add(entry)
 
 
+def _materialize_student(
+    intake: StudentIntakePort,
+    repository: AdmissionRequestRepository,
+    request: AdmissionRequest,
+    *,
+    created_by: str | None = None,
+) -> Failure | None:
+    """ACT-01 — ensure this request has its Student, and its guardian link.
+
+    **One implementation, two callers**, because the rules must not differ
+    between them: ``Confirm`` reaches it in the normal flow (the canonical
+    chain puts the Student at confirmation) and
+    ``MaterializeAdmissionStudentHandler`` reaches it for a request that was
+    confirmed before ACT-01 existed (OWNER DECISION 3). A second copy would be
+    a second place for the idempotency rule to drift.
+
+    **Two steps, each idempotent on its own**, which is what makes a retry
+    safe rather than merely unlikely to be needed:
+
+    1. **The Student.** Absent -> created through ``StudentIntakePort`` and
+       recorded on the request. Already present -> nothing happens; the
+       existing association is returned unchanged. So *"one Admission -> zero
+       or one Student before materialization -> exactly one Student after"*
+       holds however many times this runs.
+    2. **The guardian link.** Created only when the request carries **both** a
+       structured ``guardian_id`` and the relationship for it — the port's
+       probe means a link that already exists is reported, not duplicated
+       (``uq_student_guardian_pair``, ADR-037 §18.5).
+
+    **Absent gender is a skip, not a failure, and that is deliberate.**
+    OWNER DECISION 3 rules that a CONFIRMED request lacking intake data
+    *"remains CONFIRMED"* and is completed later by an operator. So on the
+    confirmation path this returns ``None`` and writes nothing: the request
+    reaches CONFIRMED without a Student, a state ``AdmissionStatus`` already
+    documents (*"management accepted; no enrollment exists yet"*), and
+    ``missing_intake_data`` tells the operator what to supply. The
+    materialization *endpoint* refuses instead — it was asked to produce a
+    Student and cannot — which is where the precise missing-data error belongs.
+    Neither path invents a value.
+
+    **What it never does:** write to ``students`` or ``student_guardians``
+    itself (E-1 — both go through the port), commit (the caller owns the
+    transaction — ACT-22's boundary), or touch ``status``, history or events
+    (materialization is not a transition, §19.4).
+
+    Returns the Student BC's refusal unmodified, or ``None`` when there is
+    nothing left to do."""
+    if _GENDER_FIELD in _missing_intake_data(request):
+        return None
+    if request.student_id is None:
+        gender = request.applicant.gender
+        if gender is None:  # unreachable: the skip above is the only absence
+            return None
+        created = intake.materialize_for_admission(
+            tenant_id=request.tenant_id,
+            first_name=request.applicant.first_name,
+            last_name=request.applicant.last_name,
+            gender=gender.value,
+            first_name_ar=request.applicant.first_name_ar,
+            last_name_ar=request.applicant.last_name_ar,
+            email=request.applicant.email,
+            phone=request.applicant.phone,
+            guardian_name=(
+                request.guardian.guardian_name if request.guardian else None
+            ),
+            guardian_phone=(
+                request.guardian.guardian_phone if request.guardian else None
+            ),
+        )
+        failure = created.error_or_none()
+        if failure is not None:
+            return failure
+        try:
+            request.record_materialized_student(created.unwrap())
+        except (
+            InvalidAdmissionStateError,
+            InvalidAdmissionConfigurationError,
+        ) as e:
+            return _handle_domain_error(e)
+        # The ``student_id`` linkage, written in the caller's transaction
+        # alongside everything else it is about to commit.
+        repository.update(request)
+    student_id = request.student_id
+    if (
+        student_id is None
+        or request.guardian_id is None
+        or request.guardian_relationship is None
+    ):
+        return None
+    linked = intake.link_guardian(
+        tenant_id=request.tenant_id,
+        student_id=student_id,
+        guardian_id=request.guardian_id,
+        relationship=request.guardian_relationship.value,
+        created_by=created_by,
+    )
+    return linked.error_or_none()
+
+
 class _AdmissionReferenceValidator:
     """ADR-033 §5.4 invariants 1–4 (read-only, BCMP-004/005
     ``_ReferenceValidator`` precedent — parity 404):
@@ -446,6 +606,7 @@ class CreateAdmissionRequestHandler(
                     phone=command.phone,
                     first_name_ar=command.first_name_ar,
                     last_name_ar=command.last_name_ar,
+                    gender=command.gender,
                 ),
                 guardian=(
                     GuardianData(
@@ -457,6 +618,7 @@ class CreateAdmissionRequestHandler(
                     else None
                 ),
                 guardian_id=command.guardian_id,
+                guardian_relationship=command.guardian_relationship,
                 program_id=command.program_id,
                 level_id=command.level_id,
                 subject_id=command.subject_id,
@@ -555,6 +717,28 @@ class _TransitionHandler:
         Nothing to check by default."""
         return None
 
+    def _post_transition(
+        self, command, request: AdmissionRequest
+    ) -> Failure | None:
+        """Work that belongs *inside* the transition's transaction — ACT-01.
+
+        Runs after the aggregate has moved and its history row has been staged,
+        and **before the single commit**. That position is the entire point:
+        whatever this does lands with the transition or not at all. A subclass
+        that returns a ``Failure`` here rolls the transaction back, so the
+        status change, the history row and this hook's writes vanish together —
+        there is no committed CONFIRMED with a half-made Student beside it, and
+        no Student whose confirmation was refused.
+
+        Distinct from ``_precondition``, which decides *whether* to transition
+        and therefore must run before anything is written. This decides what
+        the transition *entails*.
+
+        Nothing to do by default, so ``QueueForFollowUp``, ``Defer`` and
+        ``Decline`` are untouched by ACT-01 — they gain no writes, no cross-BC
+        call and no new failure mode."""
+        return None
+
     def handle(self, command) -> Result[AdmissionRequestDTO, Failure]:
         request = self._repository.get_by_id(
             AdmissionRequestId(command.request_id)
@@ -576,6 +760,11 @@ class _TransitionHandler:
             return Result.failure(_handle_domain_error(e))
         self._repository.update(request)
         _append_status_history(self._history, request)
+        post_failure = self._post_transition(command, request)
+        if post_failure is not None:
+            # The transition is abandoned with it: see ``_post_transition``.
+            self._uow.rollback()
+            return Result.failure(post_failure)
         self._uow.commit()
         self._event_publisher.publish_many(request.pull_events())
         return Result.success(_request_dto(request))
@@ -671,7 +860,30 @@ class ConfirmAdmissionRequestHandler(
     wire.
 
     A refusal is ``INVALID_STATE`` -> **422** whose message names what is
-    missing: "not allowed" is not an explanation a UI can pass on."""
+    missing: "not allowed" is not an explanation a UI can pass on.
+
+    **ACT-01 — the Student, materialized here (OWNER DECISION 1/3).** The
+    canonical chain puts the Student at confirmation, so this is where it
+    appears: after the transition, inside the same transaction, through
+    ``StudentIntakePort``. The docstring line above still holds literally —
+    this handler writes **no enrollment** and creates **no group** — and E-1
+    holds too, because the ``students`` row is written by the Student BC's own
+    application surface, not here.
+
+    Two properties are worth stating because they are what keep every
+    pre-ACT-01 confirmation certified:
+
+    * **No gender, no Student, no failure.** A request that captured no gender
+      confirms exactly as it always did and stays CONFIRMED without a Student
+      (OWNER DECISION 3). Nothing is inferred and no default is chosen; the
+      operator is told what is missing and completes it afterwards through
+      ``MaterializeAdmissionStudentHandler``.
+    * **No port, no change at all.** ``intake`` is optional, so the wiring that
+      predates ACT-01 behaves as it did.
+
+    A refusal from the Student BC rolls the confirmation back with it — the
+    hook's contract — so a failed materialization never leaves a CONFIRMED
+    request beside a half-made person."""
 
     _method = "confirm"
 
@@ -684,11 +896,28 @@ class ConfirmAdmissionRequestHandler(
         programs: ProgramRepository,
         tests: PlacementTestRepository,
         results: PlacementResultRepository,
+        intake: StudentIntakePort | None = None,
     ) -> None:
         super().__init__(repository, uow, event_publisher, history)
         self._programs = programs
         self._tests = tests
         self._results = results
+        # Absent only in the pre-ACT-01 wiring, which materializes nothing.
+        self._intake = intake
+
+    def _post_transition(
+        self,
+        command: ConfirmAdmissionRequestCommand,
+        request: AdmissionRequest,
+    ) -> Failure | None:
+        if self._intake is None:
+            return None
+        return _materialize_student(
+            self._intake,
+            self._repository,
+            request,
+            created_by=command.changed_by,
+        )
 
     def _precondition(
         self,
@@ -858,6 +1087,114 @@ class RecordContactHandler(
             next_follow_up_date=command.next_follow_up_date,
             changed_by=command.changed_by,
         )
+
+
+class MaterializeAdmissionStudentHandler(
+    CommandHandler[
+        MaterializeAdmissionStudentCommand, Result[AdmissionRequestDTO, Failure]
+    ]
+):
+    """ACT-01 — the Student for a request that was confirmed before ACT-01
+    existed (OWNER DECISION 3).
+
+    **Why this exists at all.** Confirmation materializes the Student in the
+    normal flow, so in the normal flow this endpoint is never called. It exists
+    for the requests already sitting at CONFIRMED with no gender on record:
+    OWNER DECISION 3 rules that they *"remain CONFIRMED"*, are **not**
+    backfilled, and are completed by *"operator supplies missing data ->
+    Student materialization -> Enrollment"*. This is that middle step, and it
+    is the only way a pre-ACT-01 request can acquire a Student — there is no
+    bulk path, no inference and no default anywhere on it.
+
+    **Not a transition** (§19.4's matrix is exhaustive and untouched): the
+    request is CONFIRMED before and CONFIRMED after, no history row is written
+    and no ratified event fires — the released catalog has no materialization
+    event and this handler invents none, which is why it holds no event
+    publisher. What changes is a reference and, when the operator supplied
+    them, the two intake fields.
+
+    **CONFIRMED only.** Materializing from any other state would put a person
+    in ``students`` for a request that was never accepted — or was cancelled or
+    declined — so every other state is refused with the state's own name in the
+    message. An ENROLLED request is refused too and needs nothing: it could not
+    have enrolled without a Student.
+
+    **Idempotent.** Every rule lives in ``_materialize_student``, shared with
+    the confirmation path so the two cannot drift. Called twice, the second
+    call creates no Student, duplicates no guardian link, and answers with the
+    same request.
+
+    **One transaction.** ``StudentIntakePort``'s adapter flushes rather than
+    commits (ACT-22's boundary), so the Student, the guardian link, the
+    ``student_id`` linkage and any supplied intake field land together or not
+    at all. A refusal from the Student BC rolls all of it back — including the
+    supplied gender, which must not be recorded as accepted when the operation
+    it was supplied for failed."""
+
+    def __init__(
+        self,
+        repository: AdmissionRequestRepository,
+        uow: UnitOfWork,
+        intake: StudentIntakePort,
+    ) -> None:
+        self._repository = repository
+        self._uow = uow
+        self._intake = intake
+
+    def handle(
+        self, command: MaterializeAdmissionStudentCommand
+    ) -> Result[AdmissionRequestDTO, Failure]:
+        request = self._repository.get_by_id(
+            AdmissionRequestId(command.request_id)
+        )
+        if request is None or request.tenant_id != command.tenant_id:
+            return Result.failure(_not_found("AdmissionRequest", command.request_id))
+        if request.status is not AdmissionStatus.CONFIRMED:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        "A student can only be materialized from a confirmed "
+                        "admission request; this request is "
+                        f"{request.status.value}"
+                    ),
+                )
+            )
+        try:
+            request.supply_intake_data(
+                gender=command.gender,
+                guardian_relationship=command.guardian_relationship,
+            )
+        except (
+            InvalidAdmissionStateError,
+            InvalidAdmissionConfigurationError,
+            ValueError,
+        ) as e:
+            return Result.failure(_handle_domain_error(e))
+        missing = _missing_intake_data(request)
+        if missing:
+            # Named, not generic (OWNER DECISION 3). Nothing has been written:
+            # the refusal leaves the request exactly as it was found, still
+            # CONFIRMED, still without a Student, still not backfilled.
+            return Result.failure(
+                Failure(
+                    code="VALIDATION", message=_missing_intake_message(missing)
+                )
+            )
+        failure = _materialize_student(
+            self._intake,
+            self._repository,
+            request,
+            created_by=command.created_by,
+        )
+        if failure is not None:
+            self._uow.rollback()
+            return Result.failure(failure)
+        # Also persists whatever the operator supplied above — one write, so
+        # the record cannot claim data that produced no Student.
+        self._repository.update(request)
+        self._uow.commit()
+        return Result.success(_request_dto(request))
 
 
 class RequestEnrollmentHandler(

@@ -126,7 +126,14 @@ class TestGuardianReference:
     def test_it_is_an_id_and_not_a_guardian(self) -> None:
         """R-4 forbids a Guardian entity here, so the field holds a plain
         string. Nothing on the aggregate exposes the guardian's name, phone or
-        Arabic name — reaching those is a read against the Students BC."""
+        Arabic name — reaching those is a read against the Students BC.
+
+        ACT-01 (OWNER DECISION 2) added ``guardian_relationship`` beside the
+        reference, and the distinction it keeps is the one this test is about:
+        the relationship is an attribute of the **pair** (ADR-037 §18.5 — "an
+        attribute of the pair, not part of its key"), not a copy of anything
+        the Guardian record owns. The guardian's own attributes are still
+        absent, which is what R-4 forbids duplicating."""
         request = _create(guardian_id=GUARDIAN_ID)
         assert isinstance(request.guardian_id, str)
         for absent in (
@@ -134,7 +141,6 @@ class TestGuardianReference:
             "guardian_full_name_ar",
             "guardian_record",
             "guardian_entity",
-            "guardian_relationship",
             "relationship",
             "guardians",
         ):
@@ -221,8 +227,13 @@ class TestNoGuardianOwnership:
             lowered = member.lower()
             if "guardian" not in lowered:
                 continue
-            # The only two guardian members: the seed VO and the reference.
-            assert member in {"guardian", "guardian_id"}, member
+            # The only three guardian members: the seed VO, the reference, and
+            # ACT-01's captured relationship — an attribute of the (student,
+            # guardian) pair (§18.5), not of the guardian. None of the three
+            # writes a ``guardians`` row, which is what this guard is for.
+            assert member in {
+                "guardian", "guardian_id", "guardian_relationship",
+            }, member
 
     def test_setting_the_reference_creates_no_guardian_and_no_event(self) -> None:
         """The reference is a stored id. Naming a guardian on a request emits

@@ -80,14 +80,16 @@ class Enrollment(Base):
         nullable=False,
         index=True,
     )
-    program_id: Mapped[str] = mapped_column(
+    # D2 optional academic depth (migration d2a1b2c3d4e5): Program/Level are
+    # NULL when the real academic structure does not use them.
+    program_id: Mapped[str | None] = mapped_column(
         ForeignKey("programs.id"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
-    level_id: Mapped[str] = mapped_column(
+    level_id: Mapped[str | None] = mapped_column(
         ForeignKey("levels.id"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     current_group_id: Mapped[str | None] = mapped_column(

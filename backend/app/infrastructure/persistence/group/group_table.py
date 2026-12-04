@@ -41,8 +41,10 @@ group_table = Table(
     # (BCMP-002 enrollment_table precedent).
     Column("school_id", String(36), nullable=False),
     Column("subject_id", String(36), nullable=False),
-    Column("program_id", String(36), nullable=False),
-    Column("level_id", String(36), nullable=False),
+    # D2 optional academic depth (migration d2a1b2c3d4e5): Program/Level are
+    # NULL when the real structure does not use them. No placeholder values.
+    Column("program_id", String(36), nullable=True),
+    Column("level_id", String(36), nullable=True),
     Column("code", String(20), nullable=False),
     # RATIFIED identifier system (migration m8d3e5f7a9b1): canonical
     # Educational Segment (K/T/S/GA) + historical/source-system code.

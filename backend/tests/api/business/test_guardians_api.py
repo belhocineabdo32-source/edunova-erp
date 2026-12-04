@@ -234,6 +234,18 @@ def _link(client, token, student, guardian, relationship="FATHER") -> dict:
     return resp.json()
 
 
+def _ids(rows: list[dict]) -> list[str]:
+    return [row["id"] for row in rows]
+
+
+def _seed_browse_corpus(client, token, size: int = 3) -> list[dict]:
+    """``size`` guardians in tenant A — the browse paging corpus."""
+    return [
+        _guardian(client, token, full_name=f"Browse Guardian {index}")
+        for index in range(size)
+    ]
+
+
 class TestAuthorization:
     """§18.9 — **zero new permission codes**. Every one of the 9 edges is
     gated by an existing ``students.*`` code."""
@@ -270,6 +282,7 @@ class TestAuthorization:
             codes=("attendance.view",),
         )
         for path in (
+            "/guardians",
             "/guardians?q=x",
             "/guardians/g-1",
             "/guardians/g-1/students",
@@ -621,13 +634,14 @@ class TestSearchAndReuse:
         ).json()
         assert len(shared) == 2
 
-    def test_an_empty_term_is_422(self, admin_ctx) -> None:
+    def test_an_empty_q_is_422(self, admin_ctx) -> None:
+        """Students convention (``GET /students``): an explicit empty ``q``
+        is rejected by ``min_length=1``. Omitting ``q`` is the browse read
+        (``TestBrowseGuardians``), never an implicit empty search."""
         client, token, _ = admin_ctx
+        _guardian(client, token, full_name="George Byron")
         assert client.get(
             "/guardians?q=", headers=_auth(token)
-        ).status_code == 422
-        assert client.get(
-            "/guardians", headers=_auth(token)
         ).status_code == 422
 
     def test_search_is_tenant_scoped(
@@ -656,6 +670,187 @@ class TestSearchAndReuse:
         assert client.get(
             "/guardians?q=George&limit=101", headers=_auth(token)
         ).status_code == 422
+
+    def test_search_without_limit_defaults_to_fifty(self, admin_ctx) -> None:
+        """The historical search default is 50 (``SearchGuardiansQuery`` /
+        repository ``search(limit=50)``) — proven by overflowing the browse
+        default: 51 matching guardians, a page of 50 with ``limit`` omitted."""
+        client, token, _ = admin_ctx
+        for _ in range(51):
+            _guardian(client, token, full_name="George Byron")
+        rows = client.get(
+            "/guardians?q=George", headers=_auth(token)
+        ).json()
+        assert len(rows) == 50
+
+    def test_search_with_an_explicit_limit_overrides_the_default(
+        self, admin_ctx
+    ) -> None:
+        """``?q=…&limit=10`` returns exactly 10 — the explicit value wins
+        over the 50-row search default."""
+        client, token, _ = admin_ctx
+        for _ in range(12):
+            _guardian(client, token, full_name="George Byron")
+        rows = client.get(
+            "/guardians?q=George&limit=10", headers=_auth(token)
+        ).json()
+        assert len(rows) == 10
+
+
+class TestBrowseGuardians:
+    """GET /guardians without ``q`` — the browse read through
+    ``GuardianRepository.list_by_tenant``, mirroring ``GET /students``
+    (ADR-043 pilot pagination: newest first, SQL ``LIMIT``/``OFFSET``,
+    route default page 20, flat list — no metadata wrapper, no counts)."""
+
+    def test_list_without_q_returns_the_tenants_guardians(
+        self, admin_ctx
+    ) -> None:
+        client, token, _ = admin_ctx
+        first = _guardian(client, token, full_name="Ada")
+        second = _guardian(client, token, full_name="Grace")
+        resp = client.get("/guardians", headers=_auth(token))
+        assert resp.status_code == 200, resp.text
+        rows = resp.json()
+        assert len(rows) == 2
+        # created_at desc — the later-created guardian comes first.
+        assert _ids(rows) == [second["id"], first["id"]]
+        assert set(rows[0]) == {
+            "id",
+            "school_id",
+            "full_name",
+            "full_name_ar",
+            "phone",
+            "created_at",
+            "updated_at",
+        }
+        assert all(row["school_id"] == SCHOOL_A for row in rows)
+        assert all("version" not in row for row in rows)
+        assert all("tenant_id" not in row for row in rows)
+        for row in rows:
+            for fragment in _FORBIDDEN_FIELD_FRAGMENTS:
+                assert fragment not in row
+
+    def test_list_default_page_is_the_platform_twenty(
+        self, admin_ctx
+    ) -> None:
+        """The route default follows the Students platform convention
+        (limit=20) — proven by overflowing it: 21 guardians, page of 20."""
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token, size=21)
+        resp = client.get("/guardians", headers=_auth(token))
+        assert resp.status_code == 200, resp.text
+        rows = resp.json()
+        assert len(rows) == 20
+        full = _ids(
+            client.get(
+                "/guardians", params={"limit": 100}, headers=_auth(token)
+            ).json()
+        )
+        assert len(full) == 21
+        assert _ids(rows) == full[:20]
+
+    def test_list_honours_limit(self, admin_ctx) -> None:
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token)
+        full = _ids(
+            client.get(
+                "/guardians", params={"limit": 100}, headers=_auth(token)
+            ).json()
+        )
+        assert len(full) == 3
+        assert _ids(
+            client.get(
+                "/guardians", params={"limit": 2}, headers=_auth(token)
+            ).json()
+        ) == full[:2]
+        assert _ids(
+            client.get(
+                "/guardians", params={"limit": 1}, headers=_auth(token)
+            ).json()
+        ) == full[:1]
+
+    def test_list_with_an_explicit_limit_of_ten(self, admin_ctx) -> None:
+        """``?limit=10`` returns exactly 10 rows — the explicit value wins
+        over the 20-row browse default."""
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token, size=12)
+        assert len(
+            client.get(
+                "/guardians", params={"limit": 10}, headers=_auth(token)
+            ).json()
+        ) == 10
+
+    def test_list_honours_offset_and_pages_partition(
+        self, admin_ctx
+    ) -> None:
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token)
+        full = _ids(
+            client.get(
+                "/guardians", params={"limit": 100}, headers=_auth(token)
+            ).json()
+        )
+        assert _ids(
+            client.get(
+                "/guardians", params={"offset": 2}, headers=_auth(token)
+            ).json()
+        ) == full[2:]
+        assert _ids(
+            client.get(
+                "/guardians",
+                params={"limit": 1, "offset": 1},
+                headers=_auth(token),
+            ).json()
+        ) == full[1:2]
+        # The pages partition the ordered list — no row repeated, none lost.
+        paged = [
+            row
+            for page in range(3)
+            for row in _ids(
+                client.get(
+                    "/guardians",
+                    params={"limit": 1, "offset": page},
+                    headers=_auth(token),
+                ).json()
+            )
+        ]
+        assert paged == full
+
+    def test_list_is_tenant_scoped(self, admin_ctx, other_token) -> None:
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token)
+        mine = client.get("/guardians", headers=_auth(token)).json()
+        assert len(mine) == 3
+        theirs = client.get(
+            "/guardians", headers=_auth(other_token)
+        ).json()
+        assert theirs == []
+
+    def test_list_validation_bounds(self, admin_ctx) -> None:
+        client, token, _ = admin_ctx
+        _guardian(client, token, full_name="George Byron")
+        for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
+            resp = client.get(
+                "/guardians", params=params, headers=_auth(token)
+            )
+            assert resp.status_code == 422, f"{params}: {resp.text}"
+
+    def test_list_and_search_dispatch_on_the_same_endpoint(
+        self, admin_ctx
+    ) -> None:
+        """Over the same corpus the browse returns everyone and the search
+        only the name matches — ``q`` keeps its semantics beside the list."""
+        client, token, _ = admin_ctx
+        _seed_browse_corpus(client, token)
+        rows = client.get("/guardians", headers=_auth(token)).json()
+        assert len(rows) == 3
+        matched = client.get(
+            "/guardians?q=Browse%20Guardian%201", headers=_auth(token)
+        ).json()
+        assert [row["full_name"] for row in matched] == [
+            "Browse Guardian 1"
+        ]
 
 
 class TestLinkAndUnlink:

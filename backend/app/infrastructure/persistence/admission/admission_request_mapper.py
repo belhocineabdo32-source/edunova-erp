@@ -6,7 +6,11 @@ from app.domains.admission.entities.admission_request import AdmissionRequest
 from app.domains.admission.identifiers import AdmissionRequestId
 from app.domains.admission.value_objects.admission_status import AdmissionStatus
 from app.domains.admission.value_objects.applicant import Applicant
+from app.domains.admission.value_objects.applicant_gender import ApplicantGender
 from app.domains.admission.value_objects.guardian_data import GuardianData
+from app.domains.admission.value_objects.guardian_relationship import (
+    AdmissionGuardianRelationship,
+)
 
 
 def row_to_admission_request(row) -> AdmissionRequest:
@@ -20,6 +24,14 @@ def row_to_admission_request(row) -> AdmissionRequest:
             phone=row["phone"],
             first_name_ar=row["first_name_ar"],
             last_name_ar=row["last_name_ar"],
+            # ACT-01: NULL stays None. A row written before the capture
+            # existed reads back with no gender — the mapper is the last place
+            # a default could sneak in, so it supplies none.
+            gender=(
+                ApplicantGender(row["gender"])
+                if row["gender"] is not None
+                else None
+            ),
         ),
         guardian=(
             GuardianData(
@@ -34,6 +46,14 @@ def row_to_admission_request(row) -> AdmissionRequest:
         # — a row may carry both, either, or neither, and no absent value is
         # ever filled in from the other.
         guardian_id=row["guardian_id"],
+        # ACT-01: read verbatim beside ``guardian_id``, never derived from it.
+        # A referenced guardian with no captured relationship reads back as
+        # exactly that — the state the materializer reports rather than fills.
+        guardian_relationship=(
+            AdmissionGuardianRelationship(row["guardian_relationship"])
+            if row["guardian_relationship"] is not None
+            else None
+        ),
         program_id=row["program_id"],
         level_id=row["level_id"],
         subject_id=row["subject_id"],
@@ -78,6 +98,14 @@ def admission_request_to_row(request: AdmissionRequest, *, tenant_id: str) -> di
         "phone": request.applicant.phone,
         "first_name_ar": request.applicant.first_name_ar,
         "last_name_ar": request.applicant.last_name_ar,
+        # ACT-01 — the name-token verbatim, or NULL. Zero translation: the
+        # column is the ``gender`` PG type the Student BC owns, so what is
+        # written here is what ``students.gender`` will hold.
+        "gender": (
+            request.applicant.gender.value
+            if request.applicant.gender is not None
+            else None
+        ),
         "guardian_name": (
             request.guardian.guardian_name if request.guardian else None
         ),
@@ -85,6 +113,14 @@ def admission_request_to_row(request: AdmissionRequest, *, tenant_id: str) -> di
             request.guardian.guardian_phone if request.guardian else None
         ),
         "guardian_id": request.guardian_id,
+        # ACT-01 — written verbatim from the aggregate, on the same terms as
+        # ``guardian_id`` above: no synchronisation with the free-text pair,
+        # and no value invented for a request that captured none.
+        "guardian_relationship": (
+            request.guardian_relationship.value
+            if request.guardian_relationship is not None
+            else None
+        ),
         "program_id": request.program_id,
         "level_id": request.level_id,
         "subject_id": request.subject_id,

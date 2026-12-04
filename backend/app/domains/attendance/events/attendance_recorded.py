@@ -13,7 +13,16 @@ class AttendanceRecorded(DomainEvent):
     no student_id (R-6, vocabulary freeze §9). ``recorded_by`` is the
     ambient ICurrentUser identity (no production actor column; empty-safe).
     Published post-commit by the RecordAttendance handler (no phantom events
-    on failed operations)."""
+    on failed operations).
+
+    I-003 extensions:
+    - ``previous_status``: null on initial record, set on correction.
+      Enables consumer-side state-transition validation.
+    - ``version``: attendance record state revision (producer-side).
+      Starts at 1, increments on each correction. Used by consumer
+      for stale-fact rejection. This is NOT event_version (schema
+      version) and NOT LessonEntitlement._version (optimistic
+      concurrency)."""
 
     attendance_id: str
     tenant_id: str
@@ -22,3 +31,6 @@ class AttendanceRecorded(DomainEvent):
     status: str
     recorded_at: str
     recorded_by: str | None = None
+    # I-003: correction support fields
+    previous_status: str | None = None
+    version: int = 1

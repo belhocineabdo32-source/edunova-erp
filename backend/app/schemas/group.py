@@ -23,8 +23,9 @@ class GroupBase(BaseModel):
 
 class GroupCreate(GroupBase):
     subject_id: str
-    program_id: str
-    level_id: str
+    # D2 optional academic depth.
+    program_id: str | None = None
+    level_id: str | None = None
 
 
 class GroupUpdate(BaseModel):
@@ -46,7 +47,7 @@ class GroupResponse(GroupBase):
     id: str
     school_id: str
     subject_id: str
-    program_id: str
-    level_id: str
+    program_id: str | None = None
+    level_id: str | None = None
     created_at: datetime
     updated_at: datetime

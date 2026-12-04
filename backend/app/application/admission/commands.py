@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.application.command import Command
+from app.domains.admission.value_objects.applicant_gender import ApplicantGender
+from app.domains.admission.value_objects.guardian_relationship import (
+    AdmissionGuardianRelationship,
+)
 
 
 @dataclass(frozen=True)
@@ -28,12 +32,23 @@ class CreateAdmissionRequestCommand(Command):
     last_name_ar: str | None = None
     guardian_name: str | None = None
     guardian_phone: str | None = None
+    # ACT-01 (OWNER DECISION 1) — captured, never derived. Optional on the
+    # command for one reason only: a caller that predates ACT-01 keeps working
+    # and its request is created without a gender, exactly as before. The
+    # operational intake (the Admission form) requires it, and materialization
+    # refuses without it — so "optional here" never becomes "defaulted
+    # anywhere".
+    gender: ApplicantGender | None = None
     # ACT-27 (ADR-037 §18.6): the optional identity-only reference to a
     # guardian the operator selected. Probed for same-tenant existence by
     # ``_AdmissionReferenceValidator`` like every other reference on this
     # command (parity 404). It neither replaces nor fills the two free-text
     # fields above, and they neither produce nor imply it (§18.6).
     guardian_id: str | None = None
+    # ACT-01 (OWNER DECISION 2) — the relationship the eventual
+    # ``student_guardians`` link will carry, owed exactly when ``guardian_id``
+    # is present. Optional on the same terms as ``gender`` above.
+    guardian_relationship: AdmissionGuardianRelationship | None = None
     subject_id: str | None = None
     student_id: str | None = None
 
@@ -355,4 +370,40 @@ class OverridePlacementLevelCommand(Command):
     overridden_to_level_id: str
     reason: str | None = None
     decided_by: str | None = None
+    created_by: str | None = None
+
+
+@dataclass(frozen=True)
+class MaterializeAdmissionStudentCommand(Command):
+    """ACT-01 — POST /admission-requests/{id}/student.
+
+    **Not a transition, so §19.4's frozen matrix is untouched.** Materializing
+    the Student adds no state, no edge and no status label: a CONFIRMED request
+    that gains its Student is still CONFIRMED. That is precisely why this is a
+    command of its own rather than a new shape of ``RequestEnrollment`` (the
+    move ACT-22 made, correctly, because *that* step is a transition) — folding
+    it into the terminal command would make the Student a side effect of
+    enrolling, and OWNER DECISION 3 needs it reachable *before* enrollment,
+    from a request that is already confirmed.
+
+    **Idempotent.** A request that already has a Student returns it unchanged
+    and creates nothing — "exactly one Student after successful
+    materialization", however many times the operator retries, refreshes or
+    double-submits.
+
+    **The two optional inputs are the OWNER DECISION 3 path and nothing
+    else.** A request created through the ACT-01 intake already carries its
+    gender and, where a guardian is referenced, its relationship; for those,
+    both fields are omitted and the captured values are used. A request that
+    predates ACT-01 carries neither, and rather than being backfilled by
+    inference it stays as it is until an operator supplies the missing value
+    *here*, on the way to enrollment. Supplying a value that CONTRADICTS one
+    the request already captured is refused, never substituted — the same rule
+    ``RequestEnrollment`` applies to ``subject_id``.
+    """
+
+    tenant_id: str
+    request_id: str
+    gender: ApplicantGender | None = None
+    guardian_relationship: AdmissionGuardianRelationship | None = None
     created_by: str | None = None
