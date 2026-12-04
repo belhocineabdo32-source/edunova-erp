@@ -4,6 +4,10 @@
 
 ## [Unreleased] — 2026-12-04
 
+### REPOSITORY PRESERVATION — 2026-12-04 (follow-up to the reconciliation; zero application changes in this entry)
+
+The 251-entry working tree recorded in the reconciliation section below is preserved in Git: `8dc4f57` (DSN removal + `env.py` hardening), `d269eaa` (`node_modules/` ignored), `2aee337` (control-record reconciliation), `ab9f2d3` (expired password removed from tracked scripts and the historical review), `ebe3c94` (95 governance/certification/verification files, including the ratified TD-07-A baseline), `fce032a` (146 backend files), `e5030d3` (68 frontend files), `6ba6beb` (`tsconfig.tsbuildinfo` untracked), `7ce2383` (ADR-046/047 indexed). HEAD after the preservation commits is `7ce2383`; the working tree was clean before this control-record update; the branch has no upstream and nothing was pushed. The TD-07-A baseline SHA-256 still verifies as `8B0346E2…98FC`. The exposed database password no longer authenticates on the local instance; the current password exists only in the ignored `backend/.env`; no tracked file contains either value. Verification: backend targeted **258 passed, 2 warnings**; frontend typecheck **PASS**; frontend suite **926 passed, 10 failed** in `AdmissionGuardianReference.test.tsx` (9) and `GroupsWorkspace.act30.test.tsx` (1), failures open; full backend suite and Alembic tests **NOT RUN**. This entry does not certify any feature, approve any gate, or authorize a push.
+
 ### PROJECT STATE RECONCILIATION — 2026-12-04 (documentation-only; zero code/schema/API/migration/permission changes)
 
 Synchronizes the project-control record with the state verified by a context-recovery audit. This is not a release, not a feature act, and not an implementation authorization. Report: `verification/PROJECT-STATE-RECONCILIATION-2026-12-04.md`.
