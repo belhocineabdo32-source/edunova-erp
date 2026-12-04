@@ -15,9 +15,19 @@ Record: `governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md`.
 - Ten sub-questions are recorded as **open** with evidence status, options and
   a proposed default each. `Q7` is flagged as the highest risk: whether
   `base_amount` means the monthly fee or the contract total.
-- No implementation is authorized. The next gates are the owner's answers,
-  Board ratification of `GC-1=B`, then a separate ADR and implementation
-  authorization.
+- **Answers signed in session (same date):** `Q1` calendar month · `Q2`
+  calendar days · `Q3` issue + 15 · `Q4` pause stops future invoices, no
+  retroactive credit · `Q5` manual command first · `Q6` derived overdue, no
+  enum change · `Q7` **explicit `monthly_amount`; `base_amount` unchanged** ·
+  `Q8` no retroactive billing · `Q9` registration fee once, discount per
+  period · `Q10` two decimals, half-up.
+- Technical design proposal (not ratified): 
+  `governance/FINANCE-GC-1-MONTHLY-BILLING-TECHNICAL-PROPOSAL-2026-12-04.md`
+  — additive `monthly_amount` + `period_start/period_end`, a partial unique
+  index for idempotency, `IssuePeriodInvoices`, calendar-day pro-ration, and
+  seven Board questions.
+- No implementation is authorized. The next gates are Board ratification of
+  `GC-1=B`, then a separate implementation authorization.
 
 ### FINANCE EXPANSION — DISCOVERY & DECISION DOSSIER (documentation only; no code, schema, API, or permission change)
 

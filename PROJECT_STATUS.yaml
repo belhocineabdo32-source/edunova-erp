@@ -688,8 +688,21 @@ finance_gc_1_billing_cadence_2026_12_04:
   path: governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md
   decision: 'GC-1 = B — monthly recurring billing as documented (BR-FIN-001/003/006/013-015 remain in force)'
   authority: 'Project Owner — business decision only; Board ratification pending'
-  open_sub_questions: 'Q1..Q10 (all open; proposed defaults recorded, none signed)'
-  highest_risk_sub_question: 'Q7 — base_amount semantics: monthly fee vs contract total'
+  open_sub_questions: 'NONE — Q1..Q10 signed 2026-12-04'
+  answers:
+    Q1: 'calendar month (1 to end)'
+    Q2: 'calendar days'
+    Q3: 'issue date + 15'
+    Q4: 'pause stops future invoices; no retroactive credit'
+    Q5: 'manual command first; scheduler later'
+    Q6: 'derived overdue in the UI; no enum change'
+    Q7: 'explicit monthly_amount field; base_amount semantics unchanged'
+    Q8: 'no retroactive billing; first full period after activation'
+    Q9: 'registration fee once; discount per period'
+    Q10: 'two decimals; half-up at line boundary'
+  technical_proposal: governance/FINANCE-GC-1-MONTHLY-BILLING-TECHNICAL-PROPOSAL-2026-12-04.md
+  technical_proposal_status: PROPOSED_NOT_RATIFIED
+  highest_risk_sub_question: 'Q7 — resolved: explicit monthly_amount; base_amount unchanged'
   implementation_authorization: NOT_GRANTED
   code_or_schema_change: NONE
-  next_act: 'owner answers Q1..Q10, then Board ratification, then ADR, then separate slice authorization'
+  next_act: 'Board ratification of GC-1=B, then a separate implementation authorization'
