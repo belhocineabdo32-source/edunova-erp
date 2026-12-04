@@ -39,6 +39,7 @@ function seedBackend(permissions: string[], opts: { contractForEnrollment?: bool
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
+    const path = new URL(u, 'http://localhost').pathname
     calls.push({ url: u, init })
     if (u.endsWith('/auth/login')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok', refresh_token: 'rt' }) } as Response
     if (u.endsWith('/users/me')) return { ok: true, status: 200, json: async () => ({ user_id: 'u1', roles: ['SA'], permissions, tenant_id: 't1' }) } as Response
@@ -80,7 +81,7 @@ function seedBackend(permissions: string[], opts: { contractForEnrollment?: bool
     if (u === '/finance/refunds' && init?.method === 'POST') {
       return { ok: true, status: 201, json: async () => ({ id: 'rf-1', contract_id: CONTRACT, invoice_id: INVOICE, amount: '200.00', reason: 'r', status: 'RECORDED' }) } as Response
     }
-    if (u.endsWith('/enrollments')) {
+    if (path === '/enrollments') {
       // ACT-29 — the list read is paged and unfiltered. `enrollmentInList: false`
       // is the ordinary case of a freshly created enrollment that simply is not
       // on the first page, which must not drop the handoff.

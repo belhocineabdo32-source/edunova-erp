@@ -8,6 +8,7 @@ import {
   type Student,
 } from '../api/client'
 import { studentDisplayName } from '../api/studentSearch'
+import { fetchAllPages } from '../api/pagination'
 import { EmptyState, ErrorState, STATUS_LABELS } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -67,8 +68,8 @@ export default function ContractForm() {
     if (!canLoadEnrollments) return
     const load = async () => {
       const [e, st] = await Promise.all([
-        api.get<Enrollment[]>('/api/v1/enrollments'),
-        canViewStudents ? api.get<Student[]>('/api/v1/students', { limit: 100 }) : api.noop<Student[]>(),
+        fetchAllPages<Enrollment>('/api/v1/enrollments'),
+        canViewStudents ? fetchAllPages<Student>('/api/v1/students') : api.noop<Student[]>(),
       ])
       if (e.ok) setEnrollments(e.data ?? [])
       if (st.ok && Array.isArray(st.data)) setStudents(st.data)
@@ -76,9 +77,9 @@ export default function ContractForm() {
     void load()
   }, [canLoadEnrollments, canViewStudents])
 
-  // ACT-29 — the handed-off enrollment is read by id. The list read above is
-  // paged and unfiltered, so a freshly created enrollment can easily be absent
-  // from it, which would silently drop the preselection.
+  // ACT-29 — the handed-off enrollment is read by id, so the link resolves
+  // even when the enrollment was created after this page loaded its lists (the
+  // paged read above walks every page, but it is a snapshot, not a subscription).
   useEffect(() => {
     if (!handedOffEnrollmentId || !canLoadEnrollments) return
     void api.get<Enrollment>(`/api/v1/enrollments/${handedOffEnrollmentId}`).then((r) => {

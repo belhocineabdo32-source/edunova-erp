@@ -10,7 +10,7 @@ import {
   type Teacher,
 } from '../api/client'
 import { isoDay, lessonDay, localTime, minuteOfDay, timeRangeLabel } from '../api/lessonTime'
-import { fetchAllPages } from '../api/pagination'
+import { fetchAllItemPages, fetchAllPages } from '../api/pagination'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -158,17 +158,15 @@ export default function Schedule() {
         can('programs.view') ? api.get<Program[]>('/api/v1/programs') : api.noop<Program[]>(),
         can('levels.view') ? api.get<LevelRef[]>('/api/v1/levels') : api.noop<LevelRef[]>(),
         canTeachers
-          ? api.get<Teacher[] | { items?: Teacher[] }>('/api/v1/teachers/', { page_size: 100 })
+          ? fetchAllItemPages<Teacher>('/api/v1/teachers/')
           : api.noop<Teacher[]>(),
       ])
       if (g.ok && Array.isArray(g.data)) setGroups(g.data)
       if (s.ok && Array.isArray(s.data)) setSubjects(s.data)
       if (p.ok && Array.isArray(p.data)) setPrograms(p.data)
       if (lv.ok && Array.isArray(lv.data)) setLevels(lv.data)
-      // /teachers/ returns a wrapped { items } page.
-      if (t.ok && t.data) {
-        setTeachers(Array.isArray(t.data) ? t.data : (t.data.items ?? []))
-      }
+      // /teachers/ pages by number; the helper walks every page.
+      if (t.ok && Array.isArray(t.data)) setTeachers(t.data)
     }
     void load()
   }, [canView, canGroups, canSubjects, canTeachers, permissions])

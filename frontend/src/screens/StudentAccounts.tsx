@@ -87,7 +87,7 @@ export default function StudentAccounts() {
         api.get<Subject[]>('/api/v1/subjects'),
         api.get<Program[]>('/api/v1/programs'),
         api.get<LevelRef[]>('/api/v1/levels'),
-        api.get<Group[]>('/api/v1/groups', { limit: 100 }),
+        fetchAllPages<Group>('/api/v1/groups'),
       ])
       const failed = [c, e, st, su, pr, lv, g].filter((r) => !r.ok)
       if (failed.length > 0) {

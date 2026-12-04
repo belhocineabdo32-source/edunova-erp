@@ -94,4 +94,51 @@ describe('Schedule — the whole week is read, not its first page (CAP-02)', () 
     await waitFor(() => expect(screen.getByText('Paged Lesson 101')).toBeTruthy())
     expect(calls.some((c) => c.url.includes('/lessons') && c.url.includes('offset=100'))).toBe(true)
   })
+
+  it('offers a teacher who sits past the first page of the teacher list', async () => {
+    // `/teachers/` pages by number and caps page_size at 100. A single page
+    // leaves the filter short of the roll, silently: the operator sees "All
+    // teachers" and no one to narrow to.
+    const json = (data: unknown) =>
+      ({ ok: true, status: 200, json: async () => data }) as Response
+    const fetchMock = vi.fn(async (url: RequestInfo) => {
+      const parsed = new URL(String(url), 'http://localhost')
+      const path = parsed.pathname
+      const page = Number(parsed.searchParams.get('page') ?? '1')
+
+      if (path.endsWith('/auth/login')) return json({ access_token: 'tok', refresh_token: 'rt' })
+      if (path.endsWith('/users/me')) {
+        return json({
+          user_id: 'u1', roles: ['R'],
+          permissions: ['teaching.view', 'groups.view', 'teachers.view'],
+          tenant_id: 't1',
+        })
+      }
+      if (path === '/lessons') return json([lessonRow(0)])
+      if (path === '/groups') return json([])
+      if (path === '/teachers/') {
+        const items = page === 1
+          ? Array.from({ length: 100 }, (_, i) => ({ id: `t-${i}`, first_name: `Teacher ${i}`, last_name: 'First' }))
+          : [{ id: 't-101', first_name: 'Page', last_name: 'Two' }]
+        return json({ items, page, page_size: 100, total: 101, pages: 2 })
+      }
+      return json({})
+    })
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+
+    render(
+      <MemoryRouter initialEntries={[`/schedule?week=${WEEK}`]}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/schedule" element={<Schedule />} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Page Two' })).toBeTruthy())
+  })
 })
