@@ -561,3 +561,40 @@ owner_decision_record_addendum_1_2026_12_04:
     status: AWAITING_OWNER_SIGNATURE
   implementation_authorization: NOT GRANTED
   bcmp_013: NOT AUTHORIZED
+owner_decision_instrument_2026_12_04:
+  status: SIGNED_BUSINESS_DECISIONS_ONLY
+  path: governance/OWNER-DECISION-INSTRUMENT-2026-12-04.md
+  signed_by: Project Owner
+  signed_on: 2026-12-04
+  signature_medium: explicit written instruction in session
+  decisions:
+  - id: I004-PQ-1
+    choice: 'A — FULL-BASIS-SATISFIED'
+    status: DECIDED
+  - id: F-DP-06
+    choice: 'A — no 8-lesson rule'
+    status: DECIDED_OWNER
+    board_ratification: PENDING
+  - id: F-DP-03
+    choice: 'three-layer direction approved'
+    status: DIRECTION_APPROVED
+    open_subquestions: 8
+    board_ratification: PENDING
+  - id: X-DP-01
+    choice: 'A — keep OD-3, no ranking'
+    status: DECIDED
+  - id: X-DP-02
+    choice: 'block future-session attendance; defer ABSENT'
+    status: DECIDED
+    sd_017: OPEN
+  - id: X-DP-06
+    choice: 'the six recommendations'
+    status: DECIDED
+  - id: X-DP-08
+    choice: 'B — Phase-0 Discovery only'
+    status: OWNER_REQUEST
+    board_exception: PENDING
+    bcmp_013: NOT AUTHORIZED
+  implementation_authorization: NOT GRANTED
+  technical_design_authorization: NOT GRANTED
+  still_open: [F-DP-03-subquestions, I004-PQ-2, I004-PQ-3, I004-PQ-9, I004-UVR-1..11, F-DP-01, F-DP-02, F-DP-04, F-DP-05]

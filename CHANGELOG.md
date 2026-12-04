@@ -4,6 +4,28 @@
 
 ## [Unreleased] — 2026-12-04
 
+### OWNER DECISION INSTRUMENT — 2026-12-04 (business decisions signed; implementation NOT authorized)
+
+Adds `governance/OWNER-DECISION-INSTRUMENT-2026-12-04.md`, recording the
+Project Owner's explicit session instruction of 2026-12-04:
+
+| Decision | Owner's choice |
+|---|---|
+| `I004-PQ-1` | **A — `FULL-BASIS-SATISFIED`** |
+| `F-DP-06` | **A — no 8-lesson rule** |
+| `F-DP-03` | **approve the three-layer direction** (price on `BookPackage`; `Group` assigns; level transition carries the next package and book fee) |
+| `X-DP-01` | **A — keep `OD-3`, no guardian ranking** |
+| `X-DP-02` | **block future-session attendance; defer `ABSENT`** |
+| `X-DP-06` | **the six recommendations** |
+| `X-DP-08` | **B — Phase-0 Discovery only** |
+
+The instrument is business decisions only. `F-DP-03`'s eight sub-questions,
+`PQ-2`/`PQ-3`/`PQ-9`, `UVR`, and `F-DP-01/02/04/05` remain open. Board
+ratification for `F-DP-03` and `F-DP-06`, and the Board exception for
+`X-DP-08`, remain pending. No code, schema, migration, API, permission, data,
+`PaymentRecordedConsumer`, Finance v1.2, book sales, TD-07-A G2, or BCMP-013 is
+authorized.
+
 ### OWNER DECISION RECORD — ADDENDUM 1 (recommendations only; NOT RATIFIED; no implementation authorization)
 
 Adds `governance/OWNER-DECISION-RECORD-2026-12-04-ADDENDUM-1.md`, covering
