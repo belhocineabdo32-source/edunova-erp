@@ -18,6 +18,12 @@
 > record, and not an authorization. A decision exists only when the Project
 > Owner records it in a signed decision instrument. Marking an option in this
 > file has no effect.
+>
+> **Session record (2026-12-04).** Four inputs were captured in
+> `governance/OWNER-DECISION-RECORD-2026-12-04.md`: `I004-PQ-1` and `X-DP-01`
+> are **recommendations awaiting signature**; `F-DP-06` and `F-DP-03` are
+> **owner inputs awaiting signature**. That record is `RECORDED — NOT RATIFIED`,
+> and this pack remains decision support. It does not change any sheet below.
 
 ---
 
