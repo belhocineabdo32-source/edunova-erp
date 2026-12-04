@@ -1,0 +1,603 @@
+# GROUP PRICING GOVERNANCE DECISION REGISTER — REVISION 1.1
+
+**Project:** EduNova ERP
+**Workstream:** Group Pricing Governance
+**Document Type:** Governance Decision Register
+**Version:** 1.1 (correction of Revision 1.0)
+**Status:** PROPOSED — FOR PROJECT OWNER REVIEW
+**Baseline:** Revisions 15, 15.1, 15.2, and the Revision 1.0 review report
+**Overall Readiness:** C — NOT READY
+**Implementation Authorization:** NOT AUTHORIZED
+
+> **ALL NEW OR CHANGED NORMATIVE STATEMENTS IN THIS DOCUMENT ARE `PROPOSED — NOT RATIFIED`.**
+> This register does not exercise authority on behalf of the Project Owner, the Architecture Board, or Migration Governance. It does not ratify any decision, reopen any ADR, approve any technical design, or authorize any implementation.
+
+---
+
+## 1. Document Control and Status
+
+| Field | Value |
+|---|---|
+| Document | Group Pricing Governance Decision Register — Revision 1.1 |
+| Supersedes | Group Pricing Governance Decision Register (Revision 1.0) |
+| Correction basis | Revision 1.0 review report: F1–F6, M1–M3, and the PD-9 closure-semantics inconsistency |
+| Baseline documents | Revision 15, Revision 15.1, Revision 15.2 |
+| Authority exercised by this document | None |
+| Decisions closed by this document | 0 |
+| Implementation authorizations granted | 0 |
+| Overall readiness | **C — NOT READY** |
+| Implementation | **NOT AUTHORIZED** |
+
+**Correction traceability**
+
+| Correction | Theme | Corrected in |
+|---|---|---|
+| F1 | Restore settled Group Pricing decisions (PD-2 through PD-9) | §3, §4 |
+| F2 | Replace circular dependencies with a component model | §9, §10 |
+| F3 | Restore all fourteen PD-5 boundaries | §5 (PO-06) |
+| F4 | Resolve PD-9 vocabulary vs legacy-classification dependency; align sequence | §9, §10 |
+| F5 | Split PO-05 Project Owner requirement from Technical Design Governance details | §5 (PO-05), §8 |
+| F6 | Restore the four provenance scenarios | §5 (PO-03) |
+| M1 | F-01 neutrality | §6 (AB-01) |
+| M2 | Correct decision ownership of attestation evidence and migration recovery testing | §5 (PO-05), §7 (MG-01), §8 |
+| M3 | Remove the unverified Book Sales decision count | §3 |
+| PD-9 closure | Separate ratification, transition-strategy approval, technical design, and implementation | §11, §13 |
+
+---
+
+## 2. Executive Summary
+
+Revision 1.1 corrects the consistency defects identified in the Revision 1.0 review without changing any settled decision, without ratifying any open decision, and without modifying any ADR, schema, code, migration, test, or database record.
+
+The principal corrections are:
+
+1. **The preserved baseline is complete.** PD-2 through PD-9 are stated explicitly, including PD-3 (GROUP scope), PD-4 (override-reason semantics), and PD-6 (deferred session-count semantics), which Revision 1.0 omitted.
+2. **The dependency model is no longer circular.** Register items *constitute* consolidated decisions; they do not depend on the decisions they constitute. Ratification prerequisites, execution prerequisites, and downstream gates are now separated.
+3. **All fourteen PD-5 boundaries are restored**, including the meaning of `UNRECORDED`, the reporting prohibition, the correction process, auditability, and idempotency.
+4. **Authority is not mixed.** PO-05 is now a Project Owner business requirement. Implementation location, API/error mapping, and technical verification are Technical Design Governance work items.
+5. **The four provenance scenarios are restored exactly.**
+6. **F-01 wording is neutral.** No option is characterized as preserving the Finance boundary; that evaluation belongs to the Architecture Board.
+7. **Ownership of operational evidence is corrected.** Writer inventory and attestation evidence are Project Owner operational evidence obligations under PD-9. Migration recovery test strategy belongs to PD-7 / Migration Governance.
+8. **Book Sales is stated without an unverified count.**
+9. **PD-9 closure is expressed as four separate lifecycle states**, so PD-9 is not labelled closed while the transition-strategy decision remains open.
+10. **Counts are reconciled by category**, without forcing numerical equality between different kinds of items.
+
+**Summary counts (method in §11):** 11 register items; 7 consolidated governance decisions; 10 prerequisite-free ratification items; 1 conditionally dependent ratification item; 1 evidence-dependent execution item; 0 closed; 0 implementation-authorized.
+
+**Verdict:** C — NOT READY. Implementation NOT AUTHORIZED.
+
+---
+
+## 3. Immutable Governance Baseline
+
+The following decisions and boundaries are preserved and are not reopened by this register. `PROPOSED — NOT RATIFIED` applies only to the new register items, not to these settled entries.
+
+| Reference | Existing decision / boundary | Status |
+|---|---|---|
+| ADR-035 | Approved architectural decision | APPROVED / FROZEN |
+| ADR-040 | Approved architectural decision | APPROVED / FROZEN |
+| ADR-044 | Group owns operational pricing | APPROVED |
+| ADR-045 | Must not be modified | PRESERVED |
+| ADR-046 | Enrollment owns Lesson Entitlement lifecycle | APPROVED |
+| ADR-047 | Group session inputs; no universal price-to-lesson formula | APPROVED |
+| Study Dues Integration Contract Governance | Integration contract governance | APPROVED |
+| Finance V1 | FinancialContract → Invoice → Payment (+ Refund) | CLOSED |
+| Book Sales | — | HOLD / NOT AUTHORIZED |
+| Historical contract backfill | Not permitted | NOT AUTHORIZED |
+| Automatic FinancialContract creation | Not permitted | NOT AUTHORIZED |
+| F-01 | Group → Finance integration boundary | Architecture Board decision |
+| PD-7 | Migration dependency and execution strategy | Migration Governance decision |
+| PO-DIR-1 / PO-DIR-2 | Accepted owner directions | PENDING FORMAL RATIFICATION |
+| PD-2 | OPEN_ENDED; no `effective_to` | SETTLED / UNCHANGED |
+| Implementation | No implementation authorization | NOT AUTHORIZED |
+
+**Ownership boundaries**
+
+- **Group:** operational pricing.
+- **Enrollment:** Study Contract and Lesson Entitlement ownership.
+- **Finance:** monetary truth and financial records.
+- **Architecture Board:** cross-domain integration boundary decisions.
+- **Migration Governance:** migration strategy and execution governance.
+
+Group Pricing must not become an alternative owner of financial truth.
+
+**Book Sales note (M3):** Revision 1.0 stated a count of unresolved Book Sales decisions. No verified source for that count is available in the baseline material. This revision states only **HOLD / NOT AUTHORIZED** and does not infer or invent a number.
+
+---
+
+## 4. Preserved Group Pricing Decisions
+
+The following settled decisions are part of the immutable baseline. They are included explicitly so that no settled decision is silently omitted (F1).
+
+| ID | Decision | Status |
+|---|---|---|
+| **PD-2** | OPEN_ENDED; a price persists until superseded; no `effective_to` | SETTLED — UNCHANGED |
+| **PD-3** | GROUP scope; one price per Group, not per subject or level | SETTLED — UNCHANGED |
+| **PD-4** | `override_reason` required only when overriding an existing Group price | SETTLED — UNCHANGED |
+| **PD-5** | No historical contract backfill; classification boundaries preserved in PO-06 | SETTLED; clarification pending (PO-06) |
+| **PD-6** | Session-count semantics deferred | SETTLED AS DEFERRED |
+| **PD-7** | Migration dependency strategy | OPEN — NOT RATIFIED |
+| **PD-8** | Future-price replacement lifecycle | OPEN — NOT RATIFIED |
+| **PD-9** | Provenance and writer transition | OPEN — NOT RATIFIED |
+
+`PROPOSED — NOT RATIFIED` applies to any change to these entries; this register proposes none.
+
+---
+
+## 5. Project Owner Decision Register
+
+Each item below is `PROPOSED — NOT RATIFIED`. No item is approved by inclusion in this register.
+
+### PO-01 — PD-8: RETIRED Semantic Definition
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-8 component
+
+**Issue.** The one-ACTIVE-per-Group partial unique index requires the current price A to leave the ACTIVE slot when future price B is created. Under Revision 15, A becomes RETIRED while continuing to govern until B's effective date. The meaning of RETIRED must be selected explicitly.
+
+**Option A — Operational meaning.** `PROPOSED — NOT RATIFIED`
+
+RETIRED means that a price no longer occupies the Group's single ACTIVE slot. It may continue to govern until a successor becomes effective.
+
+Consequences: A → RETIRED when B is created; B → ACTIVE; A remains resolver-eligible until B becomes effective; a future price replaced before its effective date becomes SUPERSEDED; the one-ACTIVE index and resolver model are preserved.
+
+**Option B — Temporal meaning.** `PROPOSED — NOT RATIFIED`
+
+RETIRED means that a price has ceased to be temporally effective.
+
+Consequences: A cannot become RETIRED before its effective period ends; the one-ACTIVE-per-Group constraint and transition T2 must be reconsidered; the lifecycle and constraint model must be redesigned.
+
+**Recommendation for consideration only:** Option A, because it is consistent with the Revision 15 lifecycle and constraint model. This is `RECOMMENDATION`, not a ratification.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-02 — PD-8: Effective-Date and Timezone Business Semantics
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-8 component
+
+The following business rules remain unresolved. Each is `PROPOSED — NOT RATIFIED` as a question, not as a rule.
+
+1. Is the stored tenant timezone authoritative for Group Price effective dates?
+2. Is `Africa/Algiers` the intended default for all tenants, or only the current application default?
+3. Is `effective_from` inclusive from the beginning of its calendar date?
+4. Is same-day replacement permitted?
+5. If replacement occurs on the same date, which price governs that date?
+6. Are duplicate `effective_from` values for the same Group prohibited?
+7. For historical resolution, should the system use the tenant's historical timezone offset or its current timezone?
+
+**Boundary:** `Africa/Algiers` is currently an application-level default and a stored tenant attribute. It is not a ratified Group Pricing business rule.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-03 — PD-9: Provenance Vocabulary for New and Legacy Contracts
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-9 component
+
+**Proposed four-scenario structure (F6).** `PROPOSED — NOT RATIFIED`
+
+| # | Scenario | `price_source` | `source_group_price_id` | `original_group_amount` | `override_reason` |
+|---|---|---|---|---|---|
+| 1 | Existing Group price unchanged | `GROUP` | populated | populated | NULL |
+| 2 | Existing Group price overridden | `MANUAL` | populated | populated | **Required** |
+| 3 | No Group price exists | `MANUAL` | NULL | NULL | NULL |
+| 4 | Enumerated legacy contract classified under PD-5 | `UNRECORDED` | NULL | NULL | NULL |
+
+**Rules.** `PROPOSED — NOT RATIFIED`
+
+- `MANUAL` does not necessarily mean override.
+- `override_reason` is required only when an existing Group price is overridden (PD-4).
+- `UNRECORDED` is not a valid provenance value for newly created contracts through the approved creation path.
+- The approved creation path must reject omitted provenance according to the applicable transition stage, and must reject explicit `UNRECORDED` on new contract creation.
+
+**Enforcement limitation.** `NOT NULL` prevents omission but does not establish writer identity and does not reject an explicitly supplied `UNRECORDED`. Without a separately authorized database-level control, the restriction is enforced by the approved application path, not as a universal database invariant.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-04 — PD-9: No-Server-Default Requirement
+
+**Authority:** Project Owner
+**Priority:** High
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-9 component
+
+**Proposed interpretation.** `PROPOSED — NOT RATIFIED`
+
+- The no-server-default requirement remains in force.
+- Option A (temporary default followed by removal) is excluded under the current wording.
+- Option B (permanent default) is incompatible with the requirement.
+- Option A may be reconsidered only through an explicit Project Owner exception that revises the requirement and defines contamination controls, including the default value, the window, the guarantee that no writer can insert during the window, the verification of removal, and the treatment of any row that acquired the default.
+
+No transition mechanism is selected by this item.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-05 — PD-9: Fail-Closed Business Requirement
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-9 component
+
+> **F5 correction:** this record contains the Project Owner business requirement only. Implementation location, API/error mapping, and technical verification are Technical Design Governance work items in §8.
+
+**Proposed business requirement.** `PROPOSED — NOT RATIFIED`
+
+| Stage | Schema | Omission behavior | Explicit `UNRECORDED` |
+|---|---|---|---|
+| S1 Expand | Nullable, no default | Permitted during expansion | No authoritative rejection point yet |
+| S2 Mixed-version | Nullable | Approved application path rejects | Approved application path rejects |
+| S3 Drained / attested | Nullable | Application rejects | Application rejects |
+| S4 Legacy classification | Nullable | NULL outside the enumerated legacy set is an integrity failure | Only enumerated legacy IDs may carry it |
+| S5 Final NOT NULL | NOT NULL, no default | Database rejects omission | Approved application path continues to reject |
+
+**Additional business constraints.** `PROPOSED — NOT RATIFIED`
+
+- `NOT NULL` does not prove writer identity.
+- `NOT NULL` does not prevent an unapproved writer from explicitly supplying `UNRECORDED`.
+- No trigger or cutover marker is authorized by this proposal.
+- Rollback after S5 may require relaxing `NOT NULL` first or accepting a Finance write outage.
+
+**Operational evidence obligation (M2).** `PROPOSED — NOT RATIFIED`
+
+- The Project Owner, under PD-9, is responsible for the writer inventory and the attestation evidence that no old writer remains active. These are not Technical Design Governance decisions. Technical Design Governance may define how the verification is performed, but not whether the evidence is sufficient.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-06 — PD-5: Legacy Contract Classification Boundary
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-5
+
+**Proposed fourteen boundaries (F3).** `PROPOSED — NOT RATIFIED`
+
+1. Only records whose `FinancialContract.id` values are explicitly enumerated in the ratification record are eligible.
+2. Eligibility is not determined by `created_at`, any other date predicate, or any inferred writer version.
+3. The operation may populate provenance classification only.
+4. No amount, currency, discount, registration fee, status, date, invoice, payment, balance, or relationship may change.
+5. No Group Price source may be inferred.
+6. No `source_group_price_id` may be fabricated.
+7. No `original_group_amount` may be fabricated.
+8. No `override_reason` may be fabricated.
+9. `UNRECORDED` means "provenance was not captured", not "manual price".
+10. `UNRECORDED` must not be used as a default for new FinancialContracts. (Cross-reference: PO-03 and PO-04.)
+11. New FinancialContracts must receive a valid provenance value from the approved creation contract. (Cross-reference: PO-03.)
+12. Reporting must not aggregate `UNRECORDED` as `GROUP` or `MANUAL`.
+13. Corrections to an `UNRECORDED` classification require a separately governed process.
+14. The classification operation must be auditable and idempotent; a rerun must affect zero rows.
+
+**Evidence still unavailable.** `UNVERIFIED`
+
+- Production FinancialContract row count.
+- Production legacy ID enumeration.
+- Production writer inventory.
+
+The five contracts observed in the local development database are not evidence of the production population.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+### PO-07 — PO-DIR-1: Replacement and Retirement Direction
+
+**Authority:** Project Owner
+**Priority:** High
+**Status:** PENDING FORMAL RATIFICATION
+**Constitutes:** PD-8 component / separate direction
+
+**Previously stated direction:** no retirement without replacement; replacement must be atomic; no temporal gaps; PD-2 OPEN_ENDED preserved.
+
+**Proposed formal decision wording.** `PROPOSED — NOT RATIFIED`
+
+"The Project Owner ratifies PO-DIR-1: a Group price may not be retired without a replacement; the retirement and the replacement are one atomic operation; no temporal gap may exist between the retiring price's coverage and the replacement's effective date; PD-2 OPEN_ENDED remains in force and no `effective_to` is introduced."
+
+**Decision:** PENDING.
+
+---
+
+### PO-08 — PO-DIR-2: Superseding a Future Price
+
+**Authority:** Project Owner
+**Priority:** High
+**Status:** PENDING FORMAL RATIFICATION
+**Constitutes:** PD-8 component / separate direction
+
+**Previously stated direction:** a future-dated price superseded before its effective date must never become effective later.
+
+**Proposed formal decision wording.** `PROPOSED — NOT RATIFIED`
+
+"The Project Owner ratifies PO-DIR-2: a future-dated Group price that is superseded before its effective date is terminal and must never become effective at any later date; it is excluded from resolver eligibility permanently."
+
+**Decision:** PENDING.
+
+---
+
+### PO-09 — PD-9: Transition Strategy Selection
+
+**Authority:** Project Owner
+**Priority:** Critical
+**Status:** OWNER DECISION REQUIRED
+**Constitutes:** PD-9 component
+
+**Issue.** PD-9 requires a selection among the transition strategies established in Revision 15 (Option A temporary default, Option B permanent default, Option C nullable column, Option D expand/contract with attested drain and enumerated classification, Option E trigger or DB-controlled cutover marker). None is selected by this register.
+
+**Proposed constraints on the selection.** `PROPOSED — NOT RATIFIED`
+
+- The selection must satisfy PO-04 (no server default unless an exception is ratified).
+- The selection must satisfy PO-05 (fail-closed business requirement) and its stage semantics.
+- Option A is conditionally dependent on PO-04 being amended.
+- Option D remains attestation-based and does not prove writer identity.
+- Option E requires a separate Project Owner decision authorizing a trigger or cutover marker; it is not an existing project precedent.
+- No option is approved by this register.
+
+**Decision:** NOT RATIFIED. No option selected.
+
+---
+
+## 6. Architecture Board Decision Register
+
+### AB-01 — F-01: Group-to-Finance Integration Boundary
+
+**Authority:** Architecture Board
+**Priority:** Critical
+**Status:** ARCHITECTURE BOARD DECISION REQUIRED
+
+The Group Pricing integration with Finance remains unresolved. The alternatives below are presented neutrally (M1); no option is characterized as necessarily preserving or violating a boundary. `PROPOSED — NOT RATIFIED`
+
+| Option | Description | Governance consideration |
+|---|---|---|
+| A | Group-side adapter using a Finance port | May preserve the Finance boundary if an explicit integration contract is ratified; the Architecture Board must evaluate this |
+| B | Finance directly reads Group data | Requires explicit evaluation of bounded-context ownership and dependency direction |
+| C | Client supplies the amount | Requires a trusted and governed amount source |
+| D | Manual operator entry | Human-entered value; does not independently verify the Group price |
+
+F-01 does not block existing authorized Finance V1 operations. It is a prerequisite for a new Group-to-Finance integration.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+## 7. Migration Governance Decision Register
+
+### MG-01 — PD-7: Migration Dependency and Execution Strategy
+
+**Authority:** Migration Governance
+**Priority:** Critical
+**Status:** MIGRATION GOVERNANCE DECISION REQUIRED
+
+**Known technical baseline from the inspected local environment.** `DIRECT`
+
+- 48 migration files.
+- One Alembic head: `x1y2z3a4b5c6`.
+- Inspected development database revision: `v5e6f7a8b9c0`.
+- Exact pending revisions relative to that revision: `w1a2b3c4d5e6` and `x1y2z3a4b5c6`.
+- `transaction_per_migration` is not configured as enabled; the Alembic default (`False`) applies.
+- Two historical migrations use `autocommit_block` (`a1b2c3d4e5f7` and `d3e8b5f1a902`).
+- Whole-chain atomicity must not be assumed.
+- The deployment runbook records a stale head (`a98ef970128f`) and an inaccurate "transactional per revision" statement; both are documentation defects relevant to migration governance.
+
+**Proposed governance decisions.** `PROPOSED — NOT RATIFIED`
+
+1. Migration dependency ordering.
+2. Revision-by-revision execution safeguards.
+3. Backup and recovery requirements.
+4. Pre-migration and post-migration verification.
+5. Failure recovery and rollback procedures.
+6. Interaction with the PD-8 lifecycle schema.
+7. Interaction with PD-9 provenance transition stages.
+8. Production execution authorization and evidence.
+9. Migration recovery test strategy (M2 — owned by Migration Governance, not Technical Design Governance).
+
+**Dependency.** PD-8 and PD-9 decisions constrain the final migration content. PD-7 sequencing governance may be reviewed independently; migration content depends on PD-8 and PD-9.
+
+**Decision:** NOT RATIFIED.
+
+---
+
+## 8. Technical Design Governance Work Items
+
+These are implementation design questions, not independent governance decisions. They are `PROPOSED — NOT RATIFIED` as work items, and they do not authorize implementation.
+
+1. Tenant timezone read source.
+2. Computation of tenant-local "today".
+3. Duplicate `effective_from` enforcement mechanism.
+4. Deterministic resolver behavior.
+5. Midnight boundary behavior and testing.
+6. Application-level validation and error mapping, including rejection of `UNRECORDED` at the approved creation path (F5 — technical detail of PO-05).
+7. Constraint-specific database conflict handling.
+8. SQLAlchemy transaction rollback behavior after integrity errors.
+9. Actual ORM and SQLite schema parity.
+10. Runtime verification of PostgreSQL constraint diagnostics.
+11. Technical verification method for the PO-05 attestation evidence (F5) — the sufficiency of the evidence remains a Project Owner obligation.
+12. Technical verification method for the PO-06 classification audit and idempotency assertions.
+
+**Ownership corrections (M2):**
+
+- **Writer inventory and attestation evidence** are Project Owner operational evidence obligations under PD-9 / PO-05, not Technical Design Governance decisions.
+- **Migration recovery test strategy** belongs to PD-7 / MG-01.
+- Technical Design Governance may define technical verification details but must not assume authority over the underlying governance decisions.
+
+---
+
+## 9. Corrected Dependency Model
+
+> **F2 / F4 correction.** A register item **constitutes** a consolidated decision. It does not depend on the decision it constitutes. The table separates ratification prerequisites from execution prerequisites and downstream gates. All entries are `PROPOSED — NOT RATIFIED`.
+
+| Register item | Constitutes | Prerequisite to ratification | Prerequisite to execution | Downstream gate |
+|---|---|---|---|---|
+| PO-01 RETIRED meaning | PD-8 component | None | None | PD-8 consolidation |
+| PO-02 Effective-date semantics | PD-8 component | None | None | Resolver design; PD-8 consolidation |
+| PO-07 PO-DIR-1 | PD-8 component / direction | None | None | PD-8 consolidation |
+| PO-08 PO-DIR-2 | PD-8 component / direction | None | None | PD-8 consolidation |
+| PO-03 Provenance vocabulary | PD-9 component | None (legacy-classification permission depends on PD-5) | None | PD-9 consolidation |
+| PO-04 No-server-default | PD-9 component | None | None | Transition design; PD-9 consolidation |
+| PO-05 Fail-closed requirement | PD-9 component | None | Attestation evidence for S3 | Migration design; PD-9 consolidation |
+| PO-09 Transition strategy | PD-9 component | None; Option A conditional on a PO-04 exception | None | PD-9 transition-strategy approval |
+| PO-06 Legacy classification boundary | PD-5 | None | **Production evidence** (row count, ID enumeration, writer inventory) | Classification execution |
+| AB-01 F-01 | F-01 | None | None | New Group → Finance integration design |
+| MG-01 PD-7 | PD-7 | None for sequencing | PD-8 + PD-9 for migration content | Migration authorization |
+
+**Dependency rules.**
+
+- The general PD-9 provenance vocabulary (PO-03) is independently ratifiable. Only the **legacy-classification permission** depends on PD-5.
+- Production evidence is required for **classification execution**, not for ratifying the classification boundary (PO-06).
+- PD-7 sequencing governance may be reviewed independently; migration content depends on PD-8 and PD-9.
+- A component must not be described as depending on the consolidated decision it constitutes.
+- Consolidation: PD-8 closes when PO-01, PO-02, PO-07, and PO-08 are ratified and the one-ACTIVE reconciliation is accepted. PD-9 business rules are ratified when PO-03, PO-04, and PO-05 are ratified; PD-9 also requires PO-09 before its transition-strategy state is approved.
+
+---
+
+## 10. Review Sequence
+
+The sequence is `PROPOSED — NOT RATIFIED` and is aligned with the corrected dependency model (F2/F4). No phase authorizes the next.
+
+**Phase 1 — Project Owner**
+
+- PD-8 components: PO-01, PO-02, PO-07, PO-08 (any order), then PD-8 consolidation.
+- PD-9 components: PO-03, PO-04, PO-05, PO-09 (any order; PO-09 Option A requires a PO-04 exception first).
+- PD-5: PO-06 (independent; execution later requires production evidence).
+
+**Phase 2 — Architecture Board**
+
+- AB-01 (F-01).
+
+**Phase 3 — Migration Governance**
+
+- MG-01 (PD-7).
+
+**Phase 4 — Technical Design Governance**
+
+- Resolve the work items in §8 using only ratified business and architecture decisions.
+
+**Phase 5 — Separate Implementation Authorization**
+
+- Obtain explicit implementation authorization.
+- Define scope, environment, rollback, and verification controls before any implementation.
+
+---
+
+## 11. Decision Count Reconciliation
+
+**Counting method.** Counts are reported by category and are not required to be equal. A register item is a ratifiable component. A consolidated decision is the governance decision that the components constitute. Ratification prerequisites are prior authority decisions. Execution prerequisites are evidence or environmental conditions required to perform an authorized action. `PROPOSED — NOT RATIFIED` applies to the register items, not to the counting method.
+
+| Category | Count | Notes |
+|---|---|---|
+| Register items | **11** | PO-01…PO-09, AB-01, MG-01 |
+| Consolidated governance decisions | **7** | PD-5, PD-8, PD-9, PO-DIR-1, PO-DIR-2, F-01, PD-7 |
+| Prerequisite-free ratification items | **10** | All register items except PO-09 |
+| Conditionally dependent ratification items | **1** | PO-09 (Option A requires a PO-04 exception; other options are ratifiable) |
+| Evidence-dependent execution items | **1** | PO-06 classification execution requires production evidence |
+| Closed decisions | **0** | — |
+| Implementation-authorized items | **0** | — |
+
+**Mapping.** PD-8 = PO-01 + PO-02 (+ PO-07/PO-08 as directions); PD-9 = PO-03 + PO-04 + PO-05 + PO-09; PD-5 = PO-06; PO-DIR-1 = PO-07; PO-DIR-2 = PO-08; F-01 = AB-01; PD-7 = MG-01.
+
+No numerical equality is forced between the 11 register items and the 7 consolidated decisions, nor between the 10 prerequisite-free items and the 1 evidence-dependent execution item. The categories answer different questions.
+
+---
+
+## 12. Remaining Open Questions
+
+**Project Owner**
+
+1. RETIRED meaning (PO-01).
+2. Effective-date and timezone business semantics (PO-02).
+3. Provenance vocabulary ratification (PO-03).
+4. No-server-default rule and any Option A exception (PO-04).
+5. Fail-closed business requirement (PO-05).
+6. Legacy classification boundary and production evidence (PO-06).
+7. PO-DIR-1 and PO-DIR-2 formal ratification (PO-07, PO-08).
+8. Transition strategy selection (PO-09).
+9. Writer inventory and attestation evidence sufficiency (PO-05 operational obligation).
+
+**Architecture Board**
+
+10. F-01 integration boundary (AB-01).
+
+**Migration Governance**
+
+11. PD-7 sequencing, recovery, and execution-evidence policy (MG-01).
+
+**Technical Design Governance**
+
+12. The twelve work items in §8.
+
+**Unverified evidence**
+
+13. Production FinancialContract count and ID enumeration.
+14. Production writer inventory and deployment topology.
+15. Actual ORM/SQLite schema parity and runtime psycopg diagnostics behavior.
+
+---
+
+## 13. Final Governance Status
+
+**PD-9 lifecycle states.** `PROPOSED — NOT RATIFIED` as a status model; no state is satisfied.
+
+| State | Status | Meaning |
+|---|---|---|
+| 1. Business Rules Ratified | **NOT RATIFIED** | PO-03, PO-04, PO-05 pending |
+| 2. Transition Strategy Approved | **NOT APPROVED** | PO-09 open; no option selected |
+| 3. Technical Design Approved | **NOT APPROVED** | §8 work items unresolved |
+| 4. Implementation Authorized | **NOT AUTHORIZED** | Separate gate |
+
+**PD-9 is NOT CLOSED.** Ratifying the business rules does not approve a transition strategy; approving a transition strategy does not approve technical design; approving technical design does not authorize implementation.
+
+**Decision status.**
+
+- PD-9: **NOT CLOSED** — business rules not ratified; transition strategy not approved.
+- PD-8: **NOT RATIFIED**.
+- PD-7: **NOT RATIFIED**.
+- F-01: **NOT RATIFIED**.
+- PD-5: **NOT RATIFIED** (classification boundary).
+- PO-DIR-1 / PO-DIR-2: **PENDING FORMAL RATIFICATION**.
+
+**Overall readiness: C — NOT READY.**
+
+**Implementation authorization: NOT AUTHORIZED — GOVERNANCE DECISIONS AND TECHNICAL DESIGN REMAIN SEPARATE GATES.**
+
+This register is a decision-preparation document only. No existing ADR is reopened. No schema, code, database, migration, or test change is authorized.
+
+---
+
+## 14. Read-only Integrity Confirmation
+
+| Item | Before | After | Match |
+|---|---|---|---|
+| Branch | `feat/frontend-ux-01` | `feat/frontend-ux-01` | Yes |
+| HEAD | `dd509a66496f87e53b186161bb4ee54ac4557c60` | same | Yes |
+| `git status` entries | 244 (167 modified, 77 untracked) | 245 (167 modified, 78 untracked) | **No — one authorized file added** |
+| Migration files | 48 | 48 | Yes |
+| Alembic heads | `x1y2z3a4b5c6` | `x1y2z3a4b5c6` | Yes |
+| Inspected DB revision | `v5e6f7a8b9c0` | `v5e6f7a8b9c0` | Yes |
+| `financial_contracts` rows | 5 | 5 | Yes |
+| Schema or data mutation | none | none | Yes |
+
+**Files created:** `GROUP_PRICING_GOVERNANCE_DECISION_REGISTER_REVISION_1.1.md` (this document, the only authorized creation). No other file was created, modified, or deleted. No pre-existing modification or untracked file was altered or cleaned.
+
+**Inspected database environment:** local Docker container `edunova-postgres` (PostgreSQL 17), database `edunova`, application `.env` marker `DEBUG=True`. This is a local development database, not production. No credentials or DSNs are reproduced.
+
+---
+
+**END OF GROUP PRICING GOVERNANCE DECISION REGISTER — REVISION 1.1**
+
+**All new or changed normative statements are `PROPOSED — NOT RATIFIED`. No decision is ratified by this document. No ADR is reopened. No implementation is authorized. Overall readiness remains C — NOT READY.**
