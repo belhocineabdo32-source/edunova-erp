@@ -4,6 +4,7 @@ import { api, type Enrollment, type FinanceContract, type Student } from '../api
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { studentDisplayName } from '../api/studentSearch'
+import { fetchAllPages } from '../api/pagination'
 import { fmtDA, contractStatusLabel } from '../api/financeFormat'
 
 // Finance section — Contracts list (certified surface).
@@ -24,8 +25,8 @@ export default function ContractsList() {
       setError(null)
       const [r, e, st] = await Promise.all([
         api.listContracts(),
-        canViewEnrollments ? api.get<Enrollment[]>('/api/v1/enrollments') : api.noop<Enrollment[]>(),
-        canViewStudents ? api.get<Student[]>('/api/v1/students', { limit: 100 }) : api.noop<Student[]>(),
+        canViewEnrollments ? fetchAllPages<Enrollment>('/api/v1/enrollments') : api.noop<Enrollment[]>(),
+        canViewStudents ? fetchAllPages<Student>('/api/v1/students') : api.noop<Student[]>(),
       ])
       if (!r.ok) {
         setError(r.error?.message ?? 'Failed to load contracts')

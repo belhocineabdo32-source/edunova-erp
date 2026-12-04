@@ -10,6 +10,7 @@ import {
   type Teacher,
 } from '../api/client'
 import { isoDay, lessonDay, localTime, minuteOfDay, timeRangeLabel } from '../api/lessonTime'
+import { fetchAllPages } from '../api/pagination'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -152,7 +153,7 @@ export default function Schedule() {
     if (!canView) return
     const load = async () => {
       const [g, s, p, lv, t] = await Promise.all([
-        canGroups ? api.get<Group[]>('/api/v1/groups', { limit: 100 }) : api.noop<Group[]>(),
+        canGroups ? fetchAllPages<Group>('/api/v1/groups') : api.noop<Group[]>(),
         canSubjects ? api.get<Subject[]>('/api/v1/subjects') : api.noop<Subject[]>(),
         can('programs.view') ? api.get<Program[]>('/api/v1/programs') : api.noop<Program[]>(),
         can('levels.view') ? api.get<LevelRef[]>('/api/v1/levels') : api.noop<LevelRef[]>(),
@@ -181,10 +182,9 @@ export default function Schedule() {
     const load = async () => {
       setLessons(null)
       setLessonsError(null)
-      const r = await api.get<Lesson[]>('/api/v1/lessons', {
+      const r = await fetchAllPages<Lesson>('/api/v1/lessons', {
         from: isoDay(days[0]),
         to: isoDay(days[6]),
-        limit: 100,
       })
       if (cancelled) return
       if (r.ok && Array.isArray(r.data)) {
