@@ -586,4 +586,27 @@ describe('F3 — Group → Session creation context (PILOT-HARDENING-F3)', () =>
     await waitFor(() => expect(screen.getByRole('option', { name: /En-en2\/2/ })).toBeTruthy())
     expect(screen.queryByRole('link', { name: 'New session' })).toBeNull()
   })
+
+  it('X-DP-02 — a future session is read-only and cannot be saved', async () => {
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}`, {
+      sessions: [
+        { id: SESSION, group_id: GROUP, starts_at: `${day}T10:00:00`, duration_minutes: 90, room: 'R2' },
+      ],
+    })
+    await selectSession()
+    // The screen states the rule before the operator tries to save.
+    await waitFor(() => expect(screen.getByText(/This session is in the future/)).toBeTruthy())
+    const saveButton = screen.getByRole('button', { name: 'Save register' }) as HTMLButtonElement
+    expect(saveButton.disabled).toBe(true)
+    const control = screen.getByRole('group', { name: 'Status for STU-01 · Student 01' })
+    for (const button of within(control).getAllByRole('button')) {
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+    }
+    // A disabled save can never reach the backend.
+    fireEvent.click(saveButton)
+    expect(bulkSaves().length).toBe(0)
+  })
 })

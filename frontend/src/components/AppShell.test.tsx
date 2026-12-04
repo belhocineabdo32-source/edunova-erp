@@ -241,6 +241,43 @@ describe('AppShell (permission-aware navigation)', () => {
     await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
     expect(screen.queryByText('Reception')).toBeNull()
   })
+
+  // X-DP-06 (2026-12-04): the operational-forms routes existed but were not
+  // reachable from the shell. The link is gated on the permission the backend
+  // already enforces, and it points at the existing list route.
+  it('shows Operational Forms only with operational_form.view', async () => {
+    seedBackend(['operational_form.view'])
+    const { container } = render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Operational Forms')).toBeTruthy())
+    const link = screen.getByText('Operational Forms').closest('a')
+    expect(link?.getAttribute('href')).toBe('/operational-forms')
+    expect(Array.from(container.querySelectorAll('a')).some((a) => a.getAttribute('href') === '/operational-forms')).toBe(true)
+  })
+
+  it('hides Operational Forms without operational_form.view', async () => {
+    seedBackend(['students.view'])
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('Logout')).toBeTruthy())
+    expect(screen.queryByText('Operational Forms')).toBeNull()
+  })
 })
 
 describe('PermissionGate', () => {

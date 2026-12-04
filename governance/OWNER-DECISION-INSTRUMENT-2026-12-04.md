@@ -80,9 +80,10 @@
 | 1 | ratification لنموذج `F-DP-03` (تسعير/كتب) | Architecture Board | **PENDING** |
 | 2 | ratification لشريحة الاستحقاق في `F-DP-06` | Architecture Board | **PENDING** |
 | 3 | استثناء `X-DP-08` لـPhase-0 Discovery فقط | Architecture Board | **PENDING** |
-| 4 | تصريح تنفيذ لأول شريحة (`X-DP-02` المستقبل + `X-DP-06` البنود 1/3/4/5/6) | Project Owner — **فعل منفصل** | **NOT GRANTED** |
+| 4 | تصريح تنفيذ للشريحة A (`X-DP-02` المستقبل + `X-DP-06` البندين 3 و4) | Project Owner — **فعل منفصل** | **GRANTED — IMPLEMENTED** (`governance/IMPLEMENTATION-AUTHORIZATION-SLICE-A-2026-12-04.md`) |
 | 5 | حسم الأسئلة الفرعية الثمانية لـ`F-DP-03` | Project Owner | **OPEN** |
 | 6 | `PQ-2` / `PQ-3` / `PQ-9` | Project Owner | **OPEN** |
+| 7 | تصريح تنفيذ لبقية `X-DP-06` (البنود 1/2/5/6) | Project Owner — فعل منفصل | **NOT GRANTED** |
 
 ---
 

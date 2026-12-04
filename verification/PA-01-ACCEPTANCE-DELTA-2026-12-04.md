@@ -203,4 +203,26 @@ This section records currency only; it is not a product-acceptance verdict.
 
 ---
 
+## 13. Slice A — P1-7 future and P2-6/P2-7 currency (2026-12-04)
+
+The owner authorized **slice A** (record:
+`governance/IMPLEMENTATION-AUTHORIZATION-SLICE-A-2026-12-04.md`). It changes
+the currency of three findings without changing the §2 measurement at
+`cd9a89b`:
+
+| Finding | Before | After |
+|---|---|---|
+| **P1-7** future session | OPEN (Category C: no ratified rule) | **CLOSED in code** — `_AttendanceRecordValidator` invariant 6 refuses a session whose calendar day is after today (`INVALID_STATE` 422); the screen disables Save and warns. The 100-row bound (P1-7a) is **unchanged** (still degraded-but-workable, needs a server filter). `ABSENT` policy and `SD-017` are **unchanged**. |
+| **P2-6** unknown route | OPEN | **CLOSED** — authenticated unknown paths render `NotFound` inside the shell; unauthenticated → `/login`. |
+| **P2-7** Operational Forms buried | PARTIAL | **CLOSED** — nav entry gated on the existing `operational_form.view`. |
+
+**Not closed by slice A:** P1-7a (100-row bound), `X-DP-06` items 1/2/5/6
+(guardian header, label unification, wizard Finance step, test debris), and
+`X-DP-08` (Phase-0 Discovery). None is authorized.
+
+Verification: **956 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
+**63** focused backend attendance tests. The full backend suite was not re-run.
+
+---
+
 **End of delta. No acceptance, approval, or authorization is implied.**

@@ -4,6 +4,30 @@
 
 ## [Unreleased] — 2026-12-04
 
+### IMPLEMENTATION — SLICE A (X-DP-02 future guard + X-DP-06 items 3/4; no schema, migration, API shape, or permission change)
+
+Implements the owner-authorized slice A, recorded in
+`governance/IMPLEMENTATION-AUTHORIZATION-SLICE-A-2026-12-04.md`:
+
+- **`X-DP-02` future sessions** — `_AttendanceRecordValidator` gains invariant 6:
+  attendance is refused for a session whose calendar day is after today
+  (`INVALID_STATE` → 422). The rule is day-based, so a session later today
+  stays recordable. Applies to both the single-record and bulk routes. The
+  screen (`AttendanceWorkspace`) disables status controls and Save and shows a
+  warning before any request. `ABSENT` behaviour is untouched and `SD-017`
+  remains open.
+- **`X-DP-06` item 3** — an authenticated unknown path renders a `Not Found`
+  surface inside the shell (`frontend/src/screens/NotFound.tsx`); an
+  unauthenticated visitor still goes to `/login`.
+- **`X-DP-06` item 4** — `Operational Forms` is now a navigation entry gated on
+  the existing `operational_form.view` permission.
+
+Verification: **956 frontend tests / 62 files** and `tsc -b --noEmit` exit 0;
+**63** focused backend attendance tests (API, bulk, actor RBAC) pass. The full
+backend suite was not re-run. `X-DP-06` items 1/2/5/6, `X-DP-08`,
+`BCMP-013`, `PaymentRecordedConsumer`, Finance v1.2 and book sales remain
+unauthorized. Commits are local pending push approval.
+
 ### OWNER DECISION INSTRUMENT — 2026-12-04 (business decisions signed; implementation NOT authorized)
 
 Adds `governance/OWNER-DECISION-INSTRUMENT-2026-12-04.md`, recording the

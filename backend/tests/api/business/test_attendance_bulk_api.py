@@ -3,10 +3,11 @@
 ``POST /sessions/{session_id}/attendance`` records the roster of one learning
 session in a single unit of work, so a register is never half-recorded.
 
-The act adds no rule. Every entry is admitted or refused by the five
+The act adds no rule. Every entry is admitted or refused by the six
 invariants the single-record route already enforces (ADR-032 §4.4), in payload
 order, with the same codes: missing enrollment/session 404, non-ACTIVE
-enrollment 409, enrollment↔session group mismatch 422, already recorded 409.
+enrollment 409, enrollment↔session group mismatch 422, future session 422,
+already recorded 409.
 Only the commit boundary changes, so a partially written register stops being
 representable.
 
@@ -17,6 +18,8 @@ CONFLICT and the stored values are asserted unchanged.
 """
 
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -283,6 +286,16 @@ class TestBulkRosterIsAllOrNothing:
         client, token, engine, _session_id = ctx
         resp = _save(client, token, "no-such-session", _roster(("enr-a", "present")))
         assert resp.status_code == 404, resp.text
+        assert _rows(engine) == []
+
+    def test_future_session_writes_nothing(self, ctx):
+        client, token, engine, _session_id = ctx
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        future = _create_session(
+            client, token, starts_at=f"{tomorrow}T09:00:00",
+        )
+        resp = _save(client, token, future["id"], _roster(("enr-a", "present")))
+        assert resp.status_code == 422, resp.text
         assert _rows(engine) == []
 
 

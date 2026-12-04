@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from app.application.attendance.commands import (
     CreateLearningSessionCommand,
     RecordAttendanceBatchCommand,
@@ -108,7 +110,7 @@ class _LearningSessionReferenceValidator:
 
 class _AttendanceRecordValidator:
     """Legacy ``AttendanceService.record_attendance`` parity (ADR-032 §4.4
-    invariants 1–5, read-only):
+    invariants 1–6, read-only):
 
     1. enrollment exists + same-tenant → NOT_FOUND (404)
     2. session exists + same-tenant → NOT_FOUND (404)
@@ -119,6 +121,12 @@ class _AttendanceRecordValidator:
     5. duplicate (enrollment, session) → CONFLICT (409
        ATTENDANCE_ALREADY_RECORDED parity; dual-enforced with the
        production unique index)
+    6. session is not in the future → INVALID_STATE (422). Attendance is a
+       fact about a class that ran: today and past are recordable (past
+       corrections included), a later calendar day is not. ``starts_at`` is a
+       wall-clock ``DateTime`` (no offset), so the comparison is by calendar
+       day in the server's local zone — a session later today is allowed,
+       because the register is taken while that class is running.
 
     No invariant references ``lesson_id``/``student_id`` or any invented
     lifecycle (vocabulary freeze §9 — fabricated concepts rejected).
@@ -155,6 +163,14 @@ class _AttendanceRecordValidator:
             return Failure(
                 code="INVALID_STATE",
                 message="The enrollment is not assigned to the session group",
+            )
+        if session.starts_at.date() > date.today():
+            return Failure(
+                code="INVALID_STATE",
+                message=(
+                    "Attendance cannot be recorded for a session in the "
+                    "future"
+                ),
             )
         if (
             self._attendance.get_by_enrollment_session(

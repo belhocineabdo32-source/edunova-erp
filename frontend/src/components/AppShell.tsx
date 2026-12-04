@@ -98,6 +98,10 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/reports', label: 'Reports', icon: '📊', permission: 'report.view' },
       { to: '/documents', label: 'Documents', icon: '📜', permission: 'document.view' },
       { to: '/certificates', label: 'Certificates', icon: '🎓', permission: 'certificate.view' },
+      // X-DP-06 (2026-12-04): the routes existed but nothing in the shell
+      // pointed at them, so the feature was effectively buried. The gate is the
+      // permission the backend already enforces — no new code is invented.
+      { to: '/operational-forms', label: 'Operational Forms', icon: '📋', permission: 'operational_form.view' },
     ],
   },
   {

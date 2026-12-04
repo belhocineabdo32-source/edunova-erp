@@ -598,3 +598,24 @@ owner_decision_instrument_2026_12_04:
   implementation_authorization: NOT GRANTED
   technical_design_authorization: NOT GRANTED
   still_open: [F-DP-03-subquestions, I004-PQ-2, I004-PQ-3, I004-PQ-9, I004-UVR-1..11, F-DP-01, F-DP-02, F-DP-04, F-DP-05]
+slice_a_implementation_2026_12_04:
+  status: IMPLEMENTED_AWAITING_PUSH_APPROVAL
+  path: governance/IMPLEMENTATION-AUTHORIZATION-SLICE-A-2026-12-04.md
+  authorized_by: Project Owner
+  authorized_on: '2026-12-04'
+  scope:
+  - 'X-DP-02 future-session guard — day-based, INVALID_STATE 422, single + bulk routes'
+  - 'X-DP-06 item 3 — Not Found surface for authenticated users; unauthenticated → /login'
+  - 'X-DP-06 item 4 — Operational Forms nav entry gated on operational_form.view'
+  verification:
+    frontend_suite: '956 passed / 62 files'
+    frontend_typecheck: PASS
+    backend_focused: '63 passed (test_attendance_api, test_attendance_bulk_api, test_attendance_actor_rbac)'
+    full_backend_suite: NOT_RUN
+    alembic: NOT_RUN
+  unchanged:
+  - 'ABSENT/EXCUSED non-consuming; SD-017 OPEN'
+  - 'no schema, migration, API shape, or permission change'
+  - 'X-DP-06 items 1/2/5/6 remain unauthorized'
+  - 'X-DP-08, BCMP-013, PaymentRecordedConsumer, Finance v1.2, book sales remain unauthorized'
+  push: PENDING_APPROVAL

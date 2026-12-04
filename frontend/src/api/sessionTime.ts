@@ -114,3 +114,15 @@ export function sessionDay(session: SessionTimes): string {
   if (!d) return ''
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/** True when the session's calendar day is AFTER today, in the desk's local
+ *  wall clock. A session later today is not "future": the register is taken
+ *  while that class is running, so the day — not the minute — is the boundary
+ *  (X-DP-02, 2026-12-04). An unparseable timestamp is never guessed into the
+ *  future; the backend is the authority either way. */
+export function isFutureSession(session: SessionTimes, now: Date = new Date()): boolean {
+  const day = sessionDay(session)
+  if (!day) return false
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return day > today
+}

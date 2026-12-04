@@ -79,6 +79,7 @@ import ReceptionToday from './screens/ReceptionToday'
 import EnrollmentsList from './screens/EnrollmentsList'
 import StudentAccounts from './screens/StudentAccounts'
 import Schedule from './screens/Schedule'
+import NotFound from './screens/NotFound'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
@@ -212,6 +213,10 @@ export default function App() {
         <Route path="/identity/users/:userId" element={<IdentityUserDetail />} />
         <Route path="/identity/roles" element={<IdentityRoles />} />
         <Route path="/identity/permissions" element={<IdentityPermissions />} />
+        {/* X-DP-06 (2026-12-04): an authenticated unknown path is a not-found
+            surface, not a redirect. Unauthenticated visitors never reach here:
+            RequireAuth sends them to /login first. */}
+        <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="*" element={<Navigate to={isAuthenticated ? '/dashboard' : '/login'} replace />} />
     </Routes>

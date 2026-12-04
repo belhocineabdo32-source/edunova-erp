@@ -16,7 +16,7 @@ import {
   type Subject,
   type TeacherListResponse,
 } from '../api/client'
-import { sessionDay, sessionDuration, sessionLabel, sessionSortKey, sessionTime, sessionTimeRange } from '../api/sessionTime'
+import { isFutureSession, sessionDay, sessionDuration, sessionLabel, sessionSortKey, sessionTime, sessionTimeRange } from '../api/sessionTime'
 import {
   EmptyState,
   ErrorState,
@@ -264,6 +264,12 @@ export default function AttendanceWorkspace() {
     [sessions, sessionId],
   )
 
+  // X-DP-02 (2026-12-04): attendance is a fact about a class that ran. The
+  // backend refuses a later calendar day; the screen says so before the save,
+  // so a future register can never be filled in and then rejected. "Today" is
+  // allowed even later in the day — the register is taken while the class runs.
+  const futureSession = selectedSession ? isFutureSession(selectedSession) : false
+
   // PILOT-HARDENING-F4 — preselect the EXACT session a lesson handoff meant.
   // A link carries the lesson's own context: group, its local calendar day and
   // its local start time. The session list is matched on all three (a session
@@ -487,6 +493,12 @@ export default function AttendanceWorkspace() {
       setSaveError('Choose a learning session before saving the register.')
       return
     }
+    if (selectedSession && isFutureSession(selectedSession)) {
+      setSaveError(
+        'Attendance cannot be recorded for a session in the future. Choose today’s session or an earlier one.',
+      )
+      return
+    }
     if (pendingCount === 0) {
       setNotice('Nothing to save — every recordable row on this register is already recorded.')
       return
@@ -573,7 +585,7 @@ export default function AttendanceWorkspace() {
             type="button"
             className={`status-toggle-btn${current === option.value ? ' is-active' : ''}`}
             aria-pressed={current === option.value}
-            disabled={!canRecord}
+            disabled={!canRecord || futureSession}
             onClick={() => setDraft(row.enrollment.id, option.value)}
           >
             {option.label}
@@ -722,6 +734,12 @@ export default function AttendanceWorkspace() {
 
       {selectedSession && canEnrollments ? (
         <div className="card register">
+          {futureSession ? (
+            <div className="alert alert-warning" role="note">
+              This session is in the future. Attendance records a class that ran, so this
+              register becomes editable on the session day.
+            </div>
+          ) : null}
           {enrollmentsError ? <ErrorState message={enrollmentsError} /> : null}
           {recordsError ? <ErrorState message={recordsError} /> : null}
 
@@ -742,7 +760,7 @@ export default function AttendanceWorkspace() {
                   <span className="badge badge-warning">{summary.late} Late</span>
                   <span className="badge badge-neutral">{summary.excused} Excused</span>
                 </div>
-                {canRecord && pendingCount > 0 ? (
+                {canRecord && !futureSession && pendingCount > 0 ? (
                   <div className="register-bulk">
                     <span className="text-muted">Mark all remaining</span>
                     {ATTENDANCE_STATUSES.map((option) => (
@@ -789,14 +807,16 @@ export default function AttendanceWorkspace() {
                       type="button"
                       className="btn btn-primary"
                       onClick={() => void save()}
-                      disabled={busy || pendingCount === 0 || recordsLoading}
+                      disabled={busy || pendingCount === 0 || recordsLoading || futureSession}
                     >
                       {busy ? 'Saving…' : 'Save register'}
                     </button>
                     <span className="text-muted">
-                      {pendingCount === 0
-                        ? 'Every recordable row is already recorded.'
-                        : `${pendingCount} unsaved ${pendingCount === 1 ? 'row' : 'rows'} — saved together, or not at all.`}
+                      {futureSession
+                        ? 'Read-only until the session day.'
+                        : pendingCount === 0
+                          ? 'Every recordable row is already recorded.'
+                          : `${pendingCount} unsaved ${pendingCount === 1 ? 'row' : 'rows'} — saved together, or not at all.`}
                     </span>
                   </>
                 ) : (

@@ -4,7 +4,8 @@ Covers (legacy surface preserved verbatim — 4 endpoints / no version in
 payloads / same permission codes): authorization gates (attendance.view/
 create/record), create-list session parity, the full RecordAttendance
 invariant matrix (duplicate 409, non-ACTIVE enrollment 409, enrollment↔
-session group mismatch 422, missing enrollment/session 404), tenant
+session group mismatch 422, future session 422, missing enrollment/session
+404), tenant
 isolation (cross-tenant enrollment ownership probe → 403, tenant-scoped
 lists), and the lowercase-API ↔ PG-name-token schema-boundary mapping.
 """
@@ -12,6 +13,7 @@ lists), and the lowercase-API ↔ PG-name-token schema-boundary mapping.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -326,6 +328,47 @@ class TestAttendanceCrud:
             headers=_auth(token),
         )
         assert resp.status_code == 422, resp.text
+
+    def test_future_session_422(self, admin_ctx):
+        client, token, engine = admin_ctx
+        _seed_group(engine)
+        _seed_enrollment(engine)
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        session = _create_session(
+            client, token, starts_at=f"{tomorrow}T09:00:00",
+        )
+        resp = client.post(
+            "/attendance",
+            json={
+                "enrollment_id": "enr-a",
+                "session_id": session["id"],
+                "status": "present",
+            },
+            headers=_auth(token),
+        )
+        assert resp.status_code == 422, resp.text
+        assert "future" in resp.text.lower()
+
+    def test_session_later_today_is_recordable(self, admin_ctx):
+        # "Today and past" includes a session later today: the register is
+        # taken while the class runs, so the guard compares calendar days.
+        client, token, engine = admin_ctx
+        _seed_group(engine)
+        _seed_enrollment(engine)
+        today = date.today().isoformat()
+        session = _create_session(
+            client, token, starts_at=f"{today}T23:59:00",
+        )
+        resp = client.post(
+            "/attendance",
+            json={
+                "enrollment_id": "enr-a",
+                "session_id": session["id"],
+                "status": "present",
+            },
+            headers=_auth(token),
+        )
+        assert resp.status_code == 201, resp.text
 
     def test_missing_enrollment_404(self, admin_ctx):
         client, token, engine = admin_ctx

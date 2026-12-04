@@ -317,12 +317,12 @@ def record_session_attendance(
     a repeated enrollment, or a constraint firing under a concurrent writer -
     leaves ZERO rows written, and the message names the entry that failed.
 
-    This adds no rule. Every entry is admitted or refused by the same five
+    This adds no rule. Every entry is admitted or refused by the same six
     invariants as ``POST /attendance`` (ADR-032 4.4), in payload order, with
     the same codes: missing enrollment/session 404, non-ACTIVE enrollment 409,
-    enrollment-session group mismatch 422, already recorded 409. The session
-    is the path parameter, so attendance stays anchored to sessions (A-2) and
-    a batch cannot span them.
+    enrollment-session group mismatch 422, future session 422, already
+    recorded 409. The session is the path parameter, so attendance stays
+    anchored to sessions (A-2) and a batch cannot span them.
 
     An entry that is already recorded is a CONFLICT - never an update.
     Attendance corrections are rejected vocabulary (A-3, OUT_OF_SCOPE under

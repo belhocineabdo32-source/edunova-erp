@@ -29,11 +29,11 @@ class CreateLearningSessionCommand(Command):
 class RecordAttendanceCommand(Command):
     """Legacy surface parity (ADR-032 §5) — POST /attendance.
 
-    All four legacy invariants are enforced by
+    All legacy invariants are enforced by
     ``_AttendanceRecordValidator`` (ADR-032 §4.4): same-tenant references
     (404), enrollment ACTIVE (409), enrollment↔session group match (422),
-    per-(enrollment, session) uniqueness (409, dual-enforced with the
-    production unique index)."""
+    future session (422), per-(enrollment, session) uniqueness (409,
+    dual-enforced with the production unique index)."""
 
     tenant_id: str
     enrollment_id: str
@@ -59,7 +59,7 @@ class RecordAttendanceBatchCommand(Command):
     """ACT-12 (A-6) - record the roster of ONE session in a single unit of
     work, so a register is never half-recorded.
 
-    Adds no rule. Every entry is admitted or refused by exactly the five
+    Adds no rule. Every entry is admitted or refused by exactly the same
     invariants ``_AttendanceRecordValidator`` already enforces for
     ``RecordAttendanceCommand`` (ADR-032 4.4), in payload order, with the
     same failure codes. The only difference is the commit boundary: the whole

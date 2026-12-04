@@ -103,3 +103,48 @@ describe('App routing — /intake/new retirement (ACT-01)', () => {
     expect(screen.queryByTestId('registration-wizard-stub')).toBeNull()
   })
 })
+
+// X-DP-06 (2026-12-04): an authenticated unknown path must show an honest
+// not-found surface instead of silently redirecting to the dashboard (which
+// makes a broken link look like it worked). An unauthenticated visitor still
+// lands on /login.
+describe('App routing — unknown path (X-DP-06)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders a not-found surface for an authenticated user', async () => {
+    seedBackend(['students.view'])
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <Harness>
+            <Link data-testid="go-nowhere" to="/does-not-exist">nowhere</Link>
+            <App />
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByTestId('dashboard-stub')).toBeTruthy())
+
+    screen.getByTestId('go-nowhere').click()
+    await waitFor(() => expect(screen.getByText('Page not found')).toBeTruthy())
+    expect(screen.getByText(/does-not-exist/)).toBeTruthy()
+    // The shell stays usable: this is not a dead end.
+    expect(screen.getByText('Logout')).toBeTruthy()
+  })
+
+  it('sends an unauthenticated visitor to /login', async () => {
+    seedBackend([])
+    render(
+      <MemoryRouter initialEntries={['/does-not-exist']}>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy())
+    expect(screen.queryByText('Page not found')).toBeNull()
+  })
+})
