@@ -7,6 +7,7 @@
 **Branch:** `release/pilot-sprint1-task2-metadata-fix`
 **HEAD at audit start:** `1438348cca896d1c5cd60113451739e882ad1a75`
 **HEAD after preservation:** `7ce2383` (the documentation commit containing this file follows it)
+**Current HEAD before this update:** `4b57560`
 **Working tree:** 251 entries at audit start — 167 modified, 84 untracked, 0 staged; **clean after the preservation commits** (0 entries)
 **Authority exercised by this document:** None
 **Implementation authorization:** NOT GRANTED
@@ -149,7 +150,7 @@ does not reinterpret that review.
 | Targeted backend tests: `tests/infrastructure/outbox`, `test_lesson_entitlement_domain.py`, `test_payment_recorded_consumer.py`, `test_admission_intake_capture_domain.py` | **258 passed, 2 warnings in 1.83s** |
 | Full backend suite | NOT RUN in this reconciliation `[OPEN]` |
 | Frontend typecheck (`tsc -b --noEmit`) | PASS on 2026-12-04 |
-| Full frontend suite | RUN on 2026-12-04: **926 passed, 10 failed in 2 files** — failures remain `[OPEN]` |
+| Full frontend suite | RUN on 2026-12-04: **926 passed, 10 failed in 2 files**; after `4b57560`: **936 passed, 0 failed** |
 | Alembic test-safety verification | NOT RE-RUN `[OPEN]` |
 | SHA-256 of `governance/TD-07-A-FINALIZATION.md` | `8B0346E226B23E4E75F1E4947D94BBA0DF23938C8F20061231F1F60DB13598FC` — matches the ratified hash |
 
@@ -194,7 +195,9 @@ Verification recorded by this act:
 - Frontend typecheck: **PASS**.
 - Frontend tests: **926 passed, 10 failed in 2 files** —
   `AdmissionGuardianReference.test.tsx` (9) and
-  `GroupsWorkspace.act30.test.tsx` (1). The failures remain open.
+  `GroupsWorkspace.act30.test.tsx` (1). Follow-up commit `4b57560` fixed the
+  admission fixture and the GroupsList level filter; the full suite then passed
+  **936/936** and the typecheck stayed clean.
 - Full backend suite and Alembic tests: **NOT RUN**. The frontend suite was
   run but is not a clean gate because of the 10 failures above.
 
@@ -418,9 +421,9 @@ The master status document itself records that several sources it cites were
    (`ab9f2d3`), governance/verification documents (`ebe3c94`), backend
    (`fce032a`), frontend (`e5030d3`), build artifact (`6ba6beb`), ADR index
    (`7ce2383`).
-5. **OPEN** — run the full backend gate and the Alembic tests on an
-   isolated/disposable PostgreSQL database, and resolve or re-baseline the 10
-   open frontend test failures, then record the results.
+5. **PARTIAL** — the 10 frontend failures are resolved by `4b57560` (58 files /
+   936 tests passed; typecheck clean). Still **OPEN**: the full backend gate and
+   the Alembic tests on an isolated/disposable PostgreSQL database.
 6. **DONE** — the governance documents (`TD-07-A-*`, ADR-046/047, Study Dues,
    I-004/UVR) are committed in `ebe3c94` with the baseline hash verified.
 7. **Board decision — I-004:** choose Path A or Path B and resolve the
