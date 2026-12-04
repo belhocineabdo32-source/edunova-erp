@@ -162,7 +162,7 @@ Dev PG `edunova`: `identity_role_permissions` = **93 rows** (School Admin 57 · 
 
 ## SECTION 17 — SECURITY / RELEASE SAFETY
 
-- **No secrets committed**: grep across all new/changed files for credentials/keys/tokens → only structural placeholders (`CHANGE_ME`, `edunova-ci`, `ci-only-placeholder-secret-key`); no dev credentials (`EduNova2026`, dev SECRET_KEY) appear anywhere in Phase-2 artifacts.
+- **No secrets committed**: grep across all new/changed files for credentials/keys/tokens → only structural placeholders (`CHANGE_ME`, `edunova-ci`, `ci-only-placeholder-secret-key`); no dev credentials (`<redacted-2026-12-04>`, dev SECRET_KEY) appear anywhere in Phase-2 artifacts.
 - Seed script: **no embedded DSN/credentials** (zero matches for postgres/psycopg/password/dsn).
 - Pruning is **deterministic** (pure set comparison against the static canonical matrix).
 - No broadening: adds are canonical codes only, and only to the 3 baseline roles; tenant-scoped roles/assignments untouched (S5 live probe).

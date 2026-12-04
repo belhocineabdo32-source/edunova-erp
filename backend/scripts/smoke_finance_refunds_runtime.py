@@ -31,10 +31,9 @@ from sqlalchemy.orm import Session
 
 from tests.api.business.test_groups_api import _provision_user
 
-SCRATCH_URL = os.environ.get(
-    "DATABASE_URL",
-    "postgresql+psycopg://edunova:EduNova2026@localhost:5433/edunova_014",
-)
+SCRATCH_URL = os.environ.get("DATABASE_URL")
+if not SCRATCH_URL:
+    raise SystemExit("DATABASE_URL is required (scratch database connection string)")
 BASE = "http://127.0.0.1:8123"
 EMAIL_A = "runtime-a@example.com"
 EMAIL_B = "runtime-b@example.com"

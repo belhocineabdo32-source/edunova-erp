@@ -26,9 +26,13 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
 PY = BACKEND / ".venv" / "Scripts" / "python.exe"
-ADMIN_DSN = "postgresql://edunova:EduNova2026@localhost:5433/postgres"
+ADMIN_DSN = os.environ.get("ADMIN_DSN")
+if not ADMIN_DSN:
+    raise SystemExit("ADMIN_DSN is required (PostgreSQL admin connection string)")
 DB = "edunova_t004"
-DSN = f"postgresql+psycopg://edunova:EduNova2026@localhost:5433/{DB}"
+DSN = os.environ.get("SMOKE_DSN")
+if not DSN:
+    raise SystemExit("SMOKE_DSN is required (scratch database connection string)")
 TENANT = "t004-smoke"
 
 STEP4 = """import os, sys, warnings

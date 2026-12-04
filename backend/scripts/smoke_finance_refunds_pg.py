@@ -2,7 +2,7 @@
 
 Run against a dedicated SCRATCH database (never the dev DB):
 
-    DATABASE_URL=postgresql+psycopg://edunova:EduNova2026@localhost:5433/edunova_014 \
+    DATABASE_URL=postgresql+psycopg://edunova:CHANGE_ME@localhost:5433/edunova_014 \
         .venv/Scripts/python scripts/smoke_finance_refunds_pg.py
 
 The scratch DB must already be migrated (``alembic upgrade head``) and

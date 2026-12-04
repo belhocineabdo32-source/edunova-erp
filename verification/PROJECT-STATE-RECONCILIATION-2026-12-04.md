@@ -65,7 +65,7 @@ ratification was performed while producing this document.
 | HEAD date | 2026-11-21 10:43:55 +0100 | `git log -1` |
 | Follow-up commit 1 | `8dc4f57` — `security(alembic): remove committed DSN and harden URL resolution` | `git log` |
 | Follow-up commit 2 | `d269eaa` — `chore(repo): ignore node_modules directories` | `git log` |
-| Current HEAD | `d269eaa` | `git rev-parse HEAD` |
+| HEAD after follow-up commits | `d269eaa` | `git rev-parse HEAD` |
 | Parent line | one commit ahead of `feat/frontend-ux-01` (`dd509a6`) | `git log` / branch comparison |
 | `main` | `8cd7379` — initial repository history only | `git log main` |
 | Current branch upstream | none configured | `git rev-parse @{u}` fails |
@@ -120,8 +120,19 @@ here. `[REPO-VERIFIED]`
   `sqlalchemy.url` is rejected, a programmatic URL is honored, and conflicting
   Config/environment URLs fail rather than silently choosing one.
 - Commit `8dc4f57` (2026-12-04) removed the DSN from the current tree and
-  committed the `env.py` hardening. The credential remains in earlier Git
-  history; rotation and a history audit are still required. `[OPEN]`
+  committed the `env.py` hardening. The exposed password remains in earlier Git
+  history, but it no longer authenticates.
+- **2026-12-04 rotation verification:** the exposed password failed
+  authentication on the local PostgreSQL instance (`localhost:5433`) for
+  `edunova`/`edunova`, `edunova`/`edunova_test`, `postgres`/`edunova`, and
+  `postgres`/`postgres`. The current `backend/.env` password (43 characters)
+  connects successfully; `backend/.env` is ignored and untracked. The exposed
+  password was still present in eight tracked files (seven smoke scripts and
+  `verification/RELEASE_HARDENING_CERTIFICATION_REVIEW.md`); those occurrences
+  were replaced with environment variables or a dated redaction placeholder.
+  `[REPO-VERIFIED]`
+- The history audit for other secrets remains `[OPEN]`; the old database
+  password is invalid on the local instance but must not be reused anywhere.
 
 The 2026-08-10 release-hardening review's "no secrets committed" statement was
 scoped to the Phase-2 new/changed files and the seed script; it did not assert
@@ -338,7 +349,7 @@ The master status document itself records that several sources it cites were
 | Sprint 1 missing | Task 2/3/4/4B/4C were not recorded in `HANDOFF.md` / `CHANGELOG.md` / `PROJECT_STATUS.yaml`. |
 | Governance missing | TD-07-A G0/G1, G2-01/G2-02, ADR-046/047, Study Dues series, I-004/UVR were not reflected in the control files. |
 | Git gap | 167 modified + 84 untracked entries at audit start; the ratified TD-07-A baseline and ADR-046/047 are untracked. |
-| Control-file integrity | At audit start the DSN removal and `env.py` hardening were uncommitted. Commit `8dc4f57` removed the DSN from the current tree; the credential remains in history pending rotation. |
+| Control-file integrity | At audit start the DSN removal and `env.py` hardening were uncommitted. Commit `8dc4f57` removed the DSN from the current tree; the exposed value remains in history but is invalid on the local instance. |
 | Knowledge graph | `graphify-out/graph.json` predates the November work. |
 
 ---
@@ -348,7 +359,7 @@ The master status document itself records that several sources it cites were
 | ID | Risk | Severity | Evidence |
 |---|---|---|---|
 | R-1 | 8.4k lines of working functionality and governance evidence exist only on this machine, not in Git | **CRITICAL** | 251 working-tree entries at audit start; no upstream |
-| R-2 | Plaintext database credential remains in Git history; removed from the current tree by `8dc4f57` | **CRITICAL** | `git log -- backend/alembic.ini`; rotation still required |
+| R-2 | Exposed database password remains in Git history but is invalid on the local instance; current password only in ignored `backend/.env` | **HIGH** | rotation verification 2026-12-04; history audit still open |
 | R-3 | Ratified governance baseline (`TD-07-A`) and ADR-046/047 are untracked | **HIGH** | `git status` `??` |
 | R-4 | `PaymentRecordedConsumer` uses a hardcoded 8-lesson fallback; registered but not started | **HIGH** | consumer source; `main.py` |
 | R-5 | TD-07-A G1–G7 open; R1.6 readiness C | **HIGH** | G0 act; G1 review |
@@ -362,12 +373,12 @@ The master status document itself records that several sources it cites were
 
 ## 9. Recommended sequence
 
-1. **Rotate the exposed PostgreSQL credential** and audit Git history for other
-   copies. Do not rewrite history until the rotation is complete and the
-   repository owner approves the rewrite.
-2. **DONE (partial)** — `8dc4f57` committed the credential removal and `env.py`
-   hardening. Rotation of the exposed credential and a Git-history audit remain
-   outstanding (step 1).
+1. **Rotation verified 2026-12-04** — the exposed password no longer authenticates
+   on the local instance, and the current password is only in the ignored
+   `backend/.env`. Audit Git history for other secrets; do not rewrite history
+   until the repository owner approves the rewrite.
+2. **DONE** — `8dc4f57` committed the credential removal and `env.py` hardening.
+   The remaining Git-history audit is part of step 1.
 3. **DONE** — `d269eaa` added `node_modules/` to the root `.gitignore`. Exclude
    remaining build artifacts and local caches before staging the working tree.
 4. **Split the working tree into coherent commits**: outbox/inbox, lesson

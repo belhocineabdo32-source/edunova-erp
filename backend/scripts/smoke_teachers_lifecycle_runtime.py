@@ -37,10 +37,9 @@ from sqlalchemy.orm import Session
 from scripts.seed_identity_roles import main as seed_roles
 from tests.api.business.test_groups_api import _provision_user
 
-SCRATCH_URL = os.environ.get(
-    "DATABASE_URL",
-    "postgresql+psycopg://edunova:EduNova2026@localhost:5433/edunova_015",
-)
+SCRATCH_URL = os.environ.get("DATABASE_URL")
+if not SCRATCH_URL:
+    raise SystemExit("DATABASE_URL is required (scratch database connection string)")
 BASE = "http://127.0.0.1:8124"
 ADMIN_EMAIL = "admin.teacher@example.com"
 ADMIN_PASSWORD = "password1"

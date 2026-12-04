@@ -3,7 +3,7 @@
 Academic Years stack end-to-end with the legacy Classes consumer
 anchor for the close-guard (ADR-038 R-3).
 
-Run:  DATABASE_URL=postgresql+psycopg://edunova:EduNova2026@localhost:5433/edunova_011 PYTHONPATH=. backend/.venv/Scripts/python scripts/smoke_academic_years_pg.py
+Run:  DATABASE_URL=postgresql+psycopg://edunova:CHANGE_ME@localhost:5433/edunova_011 PYTHONPATH=. backend/.venv/Scripts/python scripts/smoke_academic_years_pg.py
 
 Not part of the pytest suite (throwaway PG dependency) — this script is
 the reviewer-facing runbook.
