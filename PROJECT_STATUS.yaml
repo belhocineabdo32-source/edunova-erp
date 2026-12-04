@@ -542,3 +542,22 @@ owner_decision_record_2026_12_04:
     status: AWAITING_OWNER_SIGNATURE
   still_open: [X-DP-02, X-DP-06, X-DP-08, I004-PQ-2..11, I004-UVR-1..11, F-DP-01, F-DP-02, F-DP-04, F-DP-05]
   implementation_authorization: NOT GRANTED
+owner_decision_record_addendum_1_2026_12_04:
+  status: RECOMMENDATIONS_NOT_RATIFIED
+  path: governance/OWNER-DECISION-RECORD-2026-12-04-ADDENDUM-1.md
+  signatures: NONE
+  recommendations:
+  - id: X-DP-02-future
+    recommendation: 'block attendance on a future session; allow today and past corrections'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: X-DP-02-absent
+    recommendation: 'defer SD-017; keep the current non-consuming behaviour as a temporary unratified fact'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: X-DP-06
+    recommendation: 'keep all seven student-creation entry points and unify labels; Not Found surface; operational_form.view nav entry; remove the administrative wizard manual Finance step in favour of the Finance handoff; list-first archive/deactivate for test debris'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: X-DP-08
+    recommendation: 'B — Phase-0 Discovery only, hard scope limit, explicit I004-PQ-1/F-DP-06 dependency'
+    status: AWAITING_OWNER_SIGNATURE
+  implementation_authorization: NOT GRANTED
+  bcmp_013: NOT AUTHORIZED

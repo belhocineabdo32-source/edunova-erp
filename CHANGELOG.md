@@ -4,6 +4,29 @@
 
 ## [Unreleased] — 2026-12-04
 
+### OWNER DECISION RECORD — ADDENDUM 1 (recommendations only; NOT RATIFIED; no implementation authorization)
+
+Adds `governance/OWNER-DECISION-RECORD-2026-12-04-ADDENDUM-1.md`, covering
+`X-DP-02`, `X-DP-06` and `X-DP-08`:
+
+- `X-DP-02` future sessions — **recommends blocking attendance on a future
+  session**, allowing today and past corrections; says nothing about the
+  100-row bound.
+- `X-DP-02` `ABSENT` — **recommends deferring `SD-017`** and keeping the current
+  non-consuming behaviour as a temporary, unratified implementation fact.
+- `X-DP-06` — recommends keeping all seven student-creation entry points and
+  unifying labels; a `Not Found` surface for authenticated users; an
+  `operational_form.view` nav entry; removing the administrative wizard's
+  manual Finance step in favour of the Finance handoff; and list-first
+  archive/deactivate (never bulk delete) for test debris.
+- `X-DP-08` — recommends **B: Phase-0 Discovery only**, with a hard scope limit
+  and an explicit `I004-PQ-1` / `F-DP-06` dependency; `BCMP-013` remains
+  unauthorized.
+
+No recommendation is signed or ratified. No code, schema, migration, API,
+permission, data, `PaymentRecordedConsumer`, Finance v1.2, book sales,
+TD-07-A G2, or BCMP-013 is authorized.
+
 ### OWNER DECISION RECORD — 2026-12-04 (business decisions only; NOT RATIFIED; no implementation authorization)
 
 Adds `governance/OWNER-DECISION-RECORD-2026-12-04.md`, capturing four
