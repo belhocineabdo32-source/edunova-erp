@@ -128,6 +128,18 @@ class _FakeInvoiceRepo(InvoiceRepository):
             if i.tenant_id == tenant_id and i.contract_id == contract_id
         ]
 
+    def find_by_contract_period(
+        self, tenant_id: str, contract_id: str, period_start
+    ):
+        for i in self._rows.values():
+            if (
+                i.tenant_id == tenant_id
+                and i.contract_id == contract_id
+                and i.period_start == period_start
+            ):
+                return i
+        return None
+
     def add(self, invoice: Invoice) -> None:
         self._rows[str(invoice.id)] = invoice
 

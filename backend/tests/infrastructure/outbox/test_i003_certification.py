@@ -530,7 +530,7 @@ class TestI003Migration:
         script = ScriptDirectory.from_config(cfg)
         heads = script.get_heads()
         assert len(heads) == 1
-        assert heads == ["x1y2z3a4b5c6"]
+        assert heads == ["f1i2n3a4n5c6"]
 
     def test_migration_down_revision(self) -> None:
         """I-003 migration chains from I-002 head."""

@@ -142,6 +142,17 @@ class _FakeInvoiceRepo(InvoiceRepository):
             if i.contract_id == contract_id
         ]
 
+    def find_by_contract_period(
+        self, tenant_id: str, contract_id: str, period_start
+    ):
+        for i in self._rows.values():
+            if (
+                i.contract_id == contract_id
+                and i.period_start == period_start
+            ):
+                return i
+        return None
+
     def next_id(self) -> InvoiceId:
         return InvoiceId("inv-next")
 

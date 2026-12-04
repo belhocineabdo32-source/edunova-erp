@@ -328,7 +328,7 @@ def test_subject_reference_migration_is_single_head() -> None:
     script = ScriptDirectory.from_config(_config("sqlite://"))
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads == ["x1y2z3a4b5c6"]  # chain head moved by I-002 (lesson entitlements)
+    assert heads == ["f1i2n3a4n5c6"]  # chain head moved by ADR-048 (monthly billing)
 
 
 def test_subject_reference_revision_follows_act27() -> None:
