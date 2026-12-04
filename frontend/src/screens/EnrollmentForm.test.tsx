@@ -384,7 +384,7 @@ describe('StudentDetail enrollment affordances', () => {
       </MemoryRouter>,
     )
     fireEvent.click(screen.getByTestId('do-login'))
-    await waitFor(() => expect(screen.getByRole('link', { name: '+ Enroll' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('link', { name: '+ Enroll Student' })).toBeTruthy())
   })
 
   it('hides the Enroll button without enrollments.create', async () => {
@@ -402,7 +402,7 @@ describe('StudentDetail enrollment affordances', () => {
     )
     fireEvent.click(screen.getByTestId('do-login'))
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy())
-    expect(screen.queryByRole('link', { name: '+ Enroll' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '+ Enroll Student' })).toBeNull()
   })
 })
 

@@ -4,6 +4,28 @@
 
 ## [Unreleased] — 2026-12-04
 
+### UI DECISIONS — X-DP-06 ITEMS 1/2 (guardian header + entry-point labels; engineering decision under owner delegation, no schema/API/permission change)
+
+The owner delegated the technical decisions in session on 2026-12-04. Under
+that delegation — not as a substitute for any business or board act — the safe
+remainder of `X-DP-06` was implemented and recorded in
+`governance/DECISION-MEMORANDUM-2026-12-04.md`:
+
+- **Item 1 (guardian header)** — `StudentDetail` shows **“Not registered”**
+  instead of an em dash when `guardian_name` / `guardian_phone` is absent; no
+  guardian is ranked or called “primary”.
+- **Item 2 (entry-point labels)** — every affordance that already targets
+  `/admissions/new` now says **“New Admission”** (shell nav, quick actions,
+  dashboard, reception). `+ Enroll` becomes **“+ Enroll Student”** in the
+  student header and the empty-enrollment hint. No destination changed and no
+  entry point was removed.
+
+Verification: **957 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
+**182** tests across the seven affected files. No backend, schema, migration,
+API, or permission change. `X-DP-06` items 5/6 remain recorded decisions, not
+code; `X-DP-08`, `BCMP-013`, `PaymentRecordedConsumer`, Finance v1.2 and book
+sales remain unauthorized.
+
 ### IMPLEMENTATION — SLICE A (X-DP-02 future guard + X-DP-06 items 3/4; no schema, migration, API shape, or permission change)
 
 Implements the owner-authorized slice A, recorded in

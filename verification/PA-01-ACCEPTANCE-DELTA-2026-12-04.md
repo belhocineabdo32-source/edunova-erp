@@ -225,4 +225,26 @@ Verification: **956 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
 
 ---
 
+## 14. X-DP-06 items 1/2 — UI decisions (2026-12-04)
+
+The owner delegated the technical decisions in session. Under that delegation
+(record: `governance/DECISION-MEMORANDUM-2026-12-04.md`; **not** a business or
+board ratification), two safe findings change currency:
+
+| Finding | Before | After |
+|---|---|---|
+| **P2-2** entry-point label collision | OPEN — five affordances said “New Registration”; one led to a different workflow | **CLOSED (labels only)** — every affordance already targeting `/admissions/new` now says **“New Admission”** (shell nav, quick actions, dashboard, reception); `+ Enroll` is **“+ Enroll Student”**. Destinations unchanged; all seven entry points retained; no screen removed. |
+| **Guardian header** | em dash when the free-text guardian pair is absent | **CLOSED** — the student header says **“Not registered”**, with no ranking and no “primary”. |
+
+**Not closed by this section:** the guardian-model inconsistency (free text plus
+a structured picker on `/students/new`, and the Search path that 404s) is a
+separate finding and is **untouched**. P2-5 (certificate/receipt error
+separation), P2-8 (test debris), the wizard Finance step, and `X-DP-08` remain
+as recorded. No schema, migration, API, permission, or backend change.
+
+Verification: **957 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
+**182** tests across the seven affected files.
+
+---
+
 **End of delta. No acceptance, approval, or authorization is implied.**

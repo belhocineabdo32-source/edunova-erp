@@ -38,6 +38,15 @@ import { studentDisplayName } from '../api/studentSearch'
 import { findTab, resolveTabId, visibleTabs } from './student360/tabs'
 import { loadFailureText } from '../components/operatorGuidance'
 
+// X-DP-06 item 1 (2026-12-04) — the header states the guardian's absence
+// plainly. An em dash reads as "loading" or "unknown"; "Not registered" says
+// what is true: this student has no free-text guardian on record. The
+// structured guardian link lives in the Guardians tab and is neither ranked
+// nor called "primary" here.
+function registeredOr(value: string | null | undefined): string {
+  return value && value.trim() ? value : 'Not registered'
+}
+
 export default function StudentDetail() {
   const { studentId } = useParams<{ studentId: string }>()
   const { user } = useAuth()
@@ -135,7 +144,7 @@ export default function StudentDetail() {
         actions={
           <>
             {canEnroll ? (
-              <Link className="btn btn-primary" to={`/students/${student.id}/enroll`}>+ Enroll</Link>
+              <Link className="btn btn-primary" to={`/students/${student.id}/enroll`}>+ Enroll Student</Link>
             ) : null}
             {canAdmissionCreate ? (
               <Link className="btn btn-secondary" to={`/admissions/new?studentId=${student.id}`}>+ New Admission</Link>
@@ -158,8 +167,8 @@ export default function StudentDetail() {
           <DetailItem label="Status" value={<StatusBadge status={student.status} />} />
           <DetailItem label="Email" value={student.email} />
           <DetailItem label="Phone" value={student.phone} />
-          <DetailItem label="Guardian" value={student.guardian_name} />
-          <DetailItem label="Guardian phone" value={student.guardian_phone} />
+          <DetailItem label="Guardian" value={registeredOr(student.guardian_name)} />
+          <DetailItem label="Guardian phone" value={registeredOr(student.guardian_phone)} />
           <DetailItem label="الاسم بالعربية" value={student.first_name_ar} />
           <DetailItem label="اللقب بالعربية" value={student.last_name_ar} />
         </div>

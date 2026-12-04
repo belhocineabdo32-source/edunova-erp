@@ -62,7 +62,7 @@ describe('QuickActions (permission-gated creation menu)', () => {
     renderQuickActions(['students.create', 'admission.create'])
     await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: /^New$/ }))
-    expect(screen.getByRole('menuitem', { name: /New Registration/ })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /New Admission/ })).toBeTruthy()
     // groups.create not granted -> the action must not be listed
     expect(screen.queryByRole('menuitem', { name: /New Group/ })).toBeNull()
   })
@@ -95,7 +95,7 @@ describe('QuickActions (permission-gated creation menu)', () => {
     renderQuickActions(['admission.create'])
     await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: /^New$/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /New Registration/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /New Admission/ }))
     await waitFor(() => expect(screen.getByText('NEW ADMISSION PAGE')).toBeTruthy())
   })
 })

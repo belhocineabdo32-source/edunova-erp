@@ -116,7 +116,7 @@ export default function Dashboard() {
       subtitle={`Today · ${dateLabel}`}
       actions={
         <>
-          <Link className="btn btn-primary" to="/admissions/new">＋ New Registration</Link>
+          <Link className="btn btn-primary" to="/admissions/new">＋ New Admission</Link>
           <Link className="btn btn-secondary" to="/reception">Open Reception</Link>
         </>
       }
@@ -281,7 +281,7 @@ export default function Dashboard() {
           <Link className="btn btn-secondary" to="/schedule">Today&apos;s Classes</Link>
           <Link className="btn btn-secondary" to="/finance/accounts">Payments</Link>
           <Link className="btn btn-secondary" to="/attendance/workspace">Attendance</Link>
-          <Link className="btn btn-primary" to="/admissions/new">New Registration</Link>
+          <Link className="btn btn-primary" to="/admissions/new">New Admission</Link>
         </div>
       </section>
 

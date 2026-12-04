@@ -167,6 +167,7 @@ interface SeedOptions {
   failStudent?: boolean
   failAssign?: boolean
   deferredStudent?: boolean
+  studentOverride?: Partial<Student>
 }
 
 interface SeedResult {
@@ -233,7 +234,7 @@ function seedBackend(opts: SeedOptions): SeedResult {
     if (u.startsWith('/students/')) {
       if (opts.failStudent) return fail(404, 'Student not found')
       if (opts.deferredStudent) return studentPromise
-      return ok(200, STUDENT)
+      return ok(200, { ...STUDENT, ...(opts.studentOverride ?? {}) })
     }
     if (u.startsWith('/enrollments?student_id=') && method === 'GET') {
       return ok(200, enrollments)
@@ -348,6 +349,26 @@ describe('Student 360 — shell (identity, summary, default tab)', () => {
     expect(screen.getAllByText('ENG · English · PRG-B1 · English Program').length).toBeGreaterThan(0)
     // Group name resolution
     expect(screen.getByText('G-A1 · Beginner A1')).toBeTruthy()
+  })
+
+  it('states that no guardian is registered instead of showing an em dash', async () => {
+    // X-DP-06 item 1 (2026-12-04): an empty guardian field is a fact, not an
+    // unknown. The header says "Not registered" and does not rank a guardian
+    // or call one "primary".
+    await render360({
+      permissions: FULL_PERMISSIONS,
+      studentOverride: { guardian_name: null, guardian_phone: '' },
+    })
+    await waitFor(() => expect(screen.getByText('Ali Benali')).toBeTruthy())
+    expect(screen.getAllByText('Not registered')).toHaveLength(2)
+    // Both guardian cells are the ones saying it — not some other empty field.
+    const guardianLabels = Array.from(document.querySelectorAll('.detail-label')).filter(
+      (el) => el.textContent === 'Guardian' || el.textContent === 'Guardian phone',
+    )
+    expect(guardianLabels).toHaveLength(2)
+    for (const label of guardianLabels) {
+      expect(label.nextElementSibling?.textContent).toBe('Not registered')
+    }
   })
 
   it('shows the loading state while the student fetch is pending', async () => {

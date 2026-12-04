@@ -417,7 +417,7 @@ export default function EnrollmentsTab({
           emptyTitle="No enrollments"
           emptyHint={
             canEnroll
-              ? 'This student is not enrolled in anything yet. Use + Enroll to register them in a program.'
+              ? 'This student is not enrolled in anything yet. Use + Enroll Student to register them in a program.'
               : 'This student is not enrolled in anything yet. Enrolling is done by a colleague with enrollment access.'
           }
         />

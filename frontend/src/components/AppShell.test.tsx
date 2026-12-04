@@ -186,10 +186,10 @@ describe('AppShell (permission-aware navigation)', () => {
   })
 
   // ACT-01 — the navigation half of "Admission is the single student intake".
-  // "New Registration" is the label an operator looks for when they mean
+  // "New Admission" is the label an operator looks for when they mean
   // "register this new student"; it now starts an Admission request instead of
   // opening the wizard that posted straight to /students.
-  it('starts a new registration at Admission, not at the direct student form', async () => {
+  it('starts a new admission at Admission, not at the direct student form', async () => {
     seedBackend(['admission.view', 'admission.create', 'students.view', 'students.create'])
     const { container } = render(
       <MemoryRouter>
@@ -201,8 +201,8 @@ describe('AppShell (permission-aware navigation)', () => {
       </MemoryRouter>,
     )
     screen.getByTestId('do-login').click()
-    await waitFor(() => expect(screen.getByText('New Registration')).toBeTruthy())
-    const link = screen.getByText('New Registration').closest('a')
+    await waitFor(() => expect(screen.getByText('New Admission')).toBeTruthy())
+    const link = screen.getByText('New Admission').closest('a')
     expect(link?.getAttribute('href')).toBe('/admissions/new')
     // The retired wizard route is not reachable from the shell at all.
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))

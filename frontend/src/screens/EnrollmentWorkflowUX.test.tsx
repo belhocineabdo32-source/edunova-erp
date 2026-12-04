@@ -216,7 +216,7 @@ const renderDetail = (opts: SeedOptions = {}) =>
 const render360 = (opts: SeedOptions = {}, tab = '') =>
   renderScreen(`/students/${STUDENT}${tab}`, '/students/:studentId', <StudentDetail />, opts)
 
-/** The other enrollment entry point: `+ Enroll` from the student, not from an
+/** The other enrollment entry point: `+ Enroll Student` from the student, not from an
  *  admission. Same command underneath, its own screen and its own reads. */
 const renderEnrollForm = (opts: SeedOptions = {}) =>
   renderScreen(`/students/${STUDENT}/enroll`, '/students/:studentId/enroll', <EnrollmentForm />, opts)
@@ -905,9 +905,9 @@ describe('REPAIR-04 §10.9 — an empty enrollment list in Student 360', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Enrollments' }))
     await waitFor(() => expect(screen.getByText('No enrollments')).toBeTruthy())
     expect(pageText()).toContain('This student is not enrolled in anything yet.')
-    expect(pageText()).toContain('Use + Enroll to register them in a program.')
+    expect(pageText()).toContain('Use + Enroll Student to register them in a program.')
     // The control the sentence names, by the name the sentence uses.
-    expect(screen.getByRole('link', { name: '+ Enroll' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '+ Enroll Student' })).toBeTruthy()
     // An empty list is not a fault and not a rule: no error, no invented
     // precondition, and the KPI agrees with the table.
     expect(screen.queryByRole('alert')).toBeNull()
@@ -917,13 +917,13 @@ describe('REPAIR-04 §10.9 — an empty enrollment list in Student 360', () => {
     expect(writes(calls)).toEqual([])
   })
 
-  it('does not name + Enroll to an operator who does not have it', async () => {
+  it('does not name + Enroll Student to an operator who does not have it', async () => {
     await render360({ enrollments: [], permissions: ENROLL_PERMS.filter((p) => p !== 'enrollments.create') })
     fireEvent.click(await screen.findByRole('tab', { name: 'Enrollments' }))
     await waitFor(() => expect(screen.getByText('No enrollments')).toBeTruthy())
     expect(pageText()).toContain('Enrolling is done by a colleague with enrollment access.')
-    expect(pageText()).not.toMatch(/Use \+ Enroll/)
-    expect(screen.queryByRole('link', { name: '+ Enroll' })).toBeNull()
+    expect(pageText()).not.toMatch(/Use \+ Enroll Student/)
+    expect(screen.queryByRole('link', { name: '+ Enroll Student' })).toBeNull()
   })
 
   it('does not report a failed enrollment read as a student with no enrollments', async () => {
@@ -952,7 +952,7 @@ describe('REPAIR-04 §10.9 — an empty enrollment list in Student 360', () => {
 })
 
 // ---------------------------------------------------------------------------
-// §7 D on the other enrollment screen — `+ Enroll` from the student. This read
+// §7 D on the other enrollment screen — `+ Enroll Student` from the student. This read
 // printed `HTTP 500` at Reception, which named neither the missing list nor
 // anything to do about it.
 // ---------------------------------------------------------------------------

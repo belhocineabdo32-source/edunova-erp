@@ -188,7 +188,7 @@ export default function ReceptionToday() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">＋ New Registration</Link> : null}
+          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">＋ New Admission</Link> : null}
           <Link className="btn btn-secondary" to="/students">Find Student</Link>
         </div>
       </header>
@@ -196,7 +196,7 @@ export default function ReceptionToday() {
       {/* Primary actions — HOT bar (D2, no database concepts exposed) */}
       <section aria-label="Quick actions" style={{ marginTop: 16 }}>
         <div className="card" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">New Registration</Link> : null}
+          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">New Admission</Link> : null}
           <Link className="btn btn-secondary" to="/students">Find Student</Link>
           {canViewLessons ? <Link className="btn btn-secondary" to="/schedule">Today&apos;s Classes</Link> : null}
           {(canViewContracts || canViewPayments) ? <Link className="btn btn-secondary" to="/finance/accounts">Payments</Link> : null}
@@ -360,7 +360,7 @@ export default function ReceptionToday() {
       {/* QUICK ACCESS — dense, uses existing routes; no duplicate screens */}
       <section aria-label="Quick access" style={{ marginTop: 16 }}>
         <p className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
-          Every action above uses an existing route: New Registration → <code>/admissions/new</code> · Find Student → <code>/students</code> · Today&apos;s Classes → <code>/schedule</code> · Payments → <code>/finance/accounts</code> · Attendance → <code>/attendance/workspace</code>. No new screens introduced.
+          Every action above uses an existing route: New Admission → <code>/admissions/new</code> · Find Student → <code>/students</code> · Today&apos;s Classes → <code>/schedule</code> · Payments → <code>/finance/accounts</code> · Attendance → <code>/attendance/workspace</code>. No new screens introduced.
         </p>
       </section>
     </div>

@@ -7,7 +7,7 @@
 // ACT-01 — Admission is the SINGLE operational entry point for registering a
 // new student. This menu used to offer two parallel ways to start one:
 // "New Student" → `/students/new` (a direct `POST /students` that skipped
-// placement, the management decision and confirmation) and "New Registration"
+// placement, the management decision and confirmation) and "New Admission"
 // → `/admissions/new`. They are now one entry pointing at Admission.
 //
 // `/students/new` is NOT deleted — Student management stays available for the
@@ -27,7 +27,7 @@ interface QuickAction {
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'New Registration', to: '/admissions/new', permission: 'admission.create', icon: '📋' },
+  { label: 'New Admission', to: '/admissions/new', permission: 'admission.create', icon: '📋' },
   { label: 'New Teacher', to: '/teachers/new', permission: 'teachers.create', icon: '👩‍🏫' },
   { label: 'New Group', to: '/groups/new', permission: 'groups.create', icon: '🏫' },
   { label: 'Schedule Lesson', to: '/lessons/new', permission: 'teaching.create', icon: '📘' },

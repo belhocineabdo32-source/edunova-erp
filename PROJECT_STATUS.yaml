@@ -599,7 +599,8 @@ owner_decision_instrument_2026_12_04:
   technical_design_authorization: NOT GRANTED
   still_open: [F-DP-03-subquestions, I004-PQ-2, I004-PQ-3, I004-PQ-9, I004-UVR-1..11, F-DP-01, F-DP-02, F-DP-04, F-DP-05]
 slice_a_implementation_2026_12_04:
-  status: IMPLEMENTED_AWAITING_PUSH_APPROVAL
+  status: PUSHED
+  commit: '37be539'
   path: governance/IMPLEMENTATION-AUTHORIZATION-SLICE-A-2026-12-04.md
   authorized_by: Project Owner
   authorized_on: '2026-12-04'
@@ -616,6 +617,25 @@ slice_a_implementation_2026_12_04:
   unchanged:
   - 'ABSENT/EXCUSED non-consuming; SD-017 OPEN'
   - 'no schema, migration, API shape, or permission change'
-  - 'X-DP-06 items 1/2/5/6 remain unauthorized'
+  - 'X-DP-06 items 5/6 remain unauthorized'
   - 'X-DP-08, BCMP-013, PaymentRecordedConsumer, Finance v1.2, book sales remain unauthorized'
+  push: PUSHED_ORIGIN
+x_dp_06_ui_decisions_2026_12_04:
+  status: IMPLEMENTED_AWAITING_PUSH_APPROVAL
+  path: governance/DECISION-MEMORANDUM-2026-12-04.md
+  authority: 'engineering decision under owner delegation — not a business or board ratification'
+  scope:
+  - 'X-DP-06 item 1 — student header states Not registered for an absent guardian; no ranking'
+  - 'X-DP-06 item 2 — New Registration → New Admission across nav/quick actions/dashboard/reception; + Enroll → + Enroll Student'
+  verification:
+    frontend_suite: '957 passed / 62 files'
+    frontend_typecheck: PASS
+    affected_files: '182 passed / 7 files'
+    backend: NOT_CHANGED
+    alembic: NOT_RUN
+  unchanged:
+  - 'no schema, migration, API shape, or permission change'
+  - 'X-DP-06 items 5/6 remain recorded decisions, not code'
+  - 'X-DP-08, BCMP-013, PaymentRecordedConsumer, Finance v1.2, book sales remain unauthorized'
+  - 'business decisions and Board gates untouched'
   push: PENDING_APPROVAL
