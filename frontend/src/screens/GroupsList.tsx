@@ -140,13 +140,14 @@ export default function GroupsList() {
   )
   // D2 flexible academic depth: Subject is the stable anchor. Program and Level
   // are optional refinements, so choosing a Subject narrows the Program choices
-  // without requiring one, and Level is only offered after a Program is chosen.
+  // without requiring one. The Level filter offers the whole catalogue, each
+  // option named with its Program, and narrows once a Program is chosen.
   const programChoices = useMemo(
     () => programsForSubject(programs, subjectId),
     [programs, subjectId],
   )
   const levelChoices = useMemo(() => {
-    if (!programId) return []
+    if (!programId) return levels
     return levels.filter((l) => programByCurriculum.get(l.curriculum_id) === programId)
   }, [levels, programId, programByCurriculum])
 
@@ -265,7 +266,6 @@ export default function GroupsList() {
                 id={id}
                 aria-label="Filter by level"
                 value={levelId}
-                disabled={!programId}
                 onChange={(e) => { setLevelId(e.target.value); setPage(0) }}
               >
                 <option value="">All levels</option>

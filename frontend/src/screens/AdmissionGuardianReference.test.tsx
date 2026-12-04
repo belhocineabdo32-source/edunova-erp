@@ -100,7 +100,7 @@ function seedBackend(opts: SeedOptions = {}) {
     }
     if (u.endsWith('/subjects')) return ok(200, [{ id: SUBJECT, code: 'Eng', name: 'English' }])
     if (u.endsWith('/curricula')) return ok(200, [{ id: CURRICULUM, code: 'CUR', name: 'Default', program_id: PROGRAM }])
-    if (u.endsWith('/programs')) return ok(200, [{ id: PROGRAM, code: 'PRG-B1', name: 'B1' }])
+    if (u.endsWith('/programs')) return ok(200, [{ id: PROGRAM, code: 'PRG-B1', name: 'B1', subject_id: SUBJECT }])
     if (u.endsWith('/levels')) return ok(200, [{ id: LEVEL, code: 'L1', name: 'Level 1', curriculum_id: CURRICULUM }])
     return ok(200, [])
   })
