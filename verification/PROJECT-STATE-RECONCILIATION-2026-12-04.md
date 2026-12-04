@@ -148,14 +148,15 @@ does not reinterpret that review.
 | `import app.main` on the working tree | PASS (registered tables include `lesson_entitlements` and `attendance_consequences`) |
 | `import app.main` on detached `HEAD` with a supplied gitignored `.env` | PASS |
 | Targeted backend tests: `tests/infrastructure/outbox`, `test_lesson_entitlement_domain.py`, `test_payment_recorded_consumer.py`, `test_admission_intake_capture_domain.py` | **258 passed, 2 warnings in 1.83s** |
-| Full backend suite | NOT RUN in this reconciliation `[OPEN]` |
-| Frontend typecheck (`tsc -b --noEmit`) | PASS on 2026-12-04 |
-| Full frontend suite | RUN on 2026-12-04: **926 passed, 10 failed in 2 files**; after `4b57560`: **936 passed, 0 failed** |
-| Alembic test-safety verification | NOT RE-RUN `[OPEN]` |
+| Full backend suite | **RUN on 2026-12-04 against isolated `edunova_test` (`localhost:5433`): 4878 passed, 4 skipped, 0 failed, exit 0 (20m 02s)** |
+| Alembic PostgreSQL verification | **RUN on 2026-12-04 on the scratch database `edunova_alembic_check` (`localhost:55432`): `upgrade head` → 81 tables, I-002/I-003 tables present → `downgrade v5e6f7a8b9c0` removes them → `upgrade head` restores → scratch database dropped. No credentials printed.** |
+| Frontend typecheck (`tsc -b --noEmit`) | PASS on 2026-12-04 after `3ee2950` |
+| Full frontend suite | RUN on 2026-12-04: **926 passed, 10 failed in 2 files**; after `4b57560`: **936 passed, 0 failed**; after the completion commits (`fe3fbfd`, `64f4884`, `3ee2950`): **941 passed, 0 failed in 61 files** |
 | SHA-256 of `governance/TD-07-A-FINALIZATION.md` | `8B0346E226B23E4E75F1E4947D94BBA0DF23938C8F20061231F1F60DB13598FC` — matches the ratified hash |
 
-The 258-test run is a focused regression check, not a release gate. It does not
-cover the full backend suite or the Alembic/migration tests.
+The 258-test run was a focused regression check; the release gate is the full
+suite above. The suite runs only against the isolated `edunova_test` database
+(`TEST_DATABASE_URL`, `localhost:5433`), never the live `edunova` database.
 
 ### 3.6 Post-reconciliation commits (2026-12-04)
 
@@ -203,6 +204,42 @@ Verification recorded by this act:
 
 `fce032a` and `e5030d3` are preservation commits, not feature certifications.
 The governance commit `ebe3c94` does not ratify, approve, or authorize anything.
+
+#### 3.7.1 Completion runs (2026-12-04, after the preservation commits)
+
+The "NOT RUN" note above records the preservation act's own state. Two later
+acts superseded it; this subsection records them without rewriting that row.
+
+| Commit | Subject | Files |
+|---|---|---|
+| `fe3fbfd` | fix(frontend): read every page where finance and schedule join rows | 6 |
+| `82525a2` | fix(demo): restore the seed's command-handler wiring | 4 |
+| `64f4884` | fix(frontend): page the finance pickers and the teacher filter | 7 |
+| `3ee2950` | fix(frontend): gate the enrollment curriculum on `curriculum.view` | 3 |
+
+- **Full backend suite** (isolated `edunova_test`, `localhost:5433`):
+  **4878 passed, 4 skipped, 0 failed**, exit 0, 20m 02s. Before `82525a2` the
+  same suite returned 17 failures, all in `tests/scripts/demo`: the seed called
+  five command handlers with signatures that had since grown a
+  `DomainEventDispatcher` (and the payment handler, the contract repository).
+  A guard test now binds every `*Handler(...)` call in `scripts/demo` and
+  `scripts/` against the live signature.
+- **Alembic on disposable PostgreSQL** (`edunova_alembic_check`,
+  `localhost:55432`): create → `upgrade head` (81 tables; I-002/I-003 tables
+  present) → `downgrade v5e6f7a8b9c0` (both removed) → `upgrade head` (both
+  restored) → scratch database dropped. No credentials printed.
+- **Frontend suite:** 61 files / **941 passed, 0 failed**; `tsc -b --noEmit`
+  clean. The two new paging tests pin a row that only exists on page two (a
+  contract form's 101st enrollment, the schedule's 101st teacher); the
+  curriculum test holds exactly the academic permission family the backend
+  grants, so PA-01 P0-3 cannot silently regress to a code with no grant.
+- **PA-01 findings closed by this work:** P0-3 (`curriculum.view` gate),
+  P2-4 (finance student names — resolved by the paged joins in `fe3fbfd` and
+  `64f4884`), and the CAP-02 silent-truncation class in the contracts list,
+  contract form, student accounts, and weekly schedule.
+
+Nothing in this subsection changes a permission code, a role, a schema
+object, a migration, or a governance status. No push was performed.
 
 ---
 
@@ -421,9 +458,13 @@ The master status document itself records that several sources it cites were
    (`ab9f2d3`), governance/verification documents (`ebe3c94`), backend
    (`fce032a`), frontend (`e5030d3`), build artifact (`6ba6beb`), ADR index
    (`7ce2383`).
-5. **PARTIAL** — the 10 frontend failures are resolved by `4b57560` (58 files /
-   936 tests passed; typecheck clean). Still **OPEN**: the full backend gate and
-   the Alembic tests on an isolated/disposable PostgreSQL database.
+5. **DONE** — the 10 frontend failures are resolved by `4b57560` (58 files /
+   936 tests passed; typecheck clean). The full backend gate is now closed on
+   the isolated `edunova_test` database (**4878 passed, 4 skipped, 0 failed**),
+   and the Alembic chain was verified on the disposable
+   `edunova_alembic_check` database (upgrade → downgrade → upgrade → drop).
+   Finance/schedule paging and the curriculum gate follow in `fe3fbfd`,
+   `64f4884`, `82525a2`, `3ee2950`; frontend **941/941**. See §3.7.1.
 6. **DONE** — the governance documents (`TD-07-A-*`, ADR-046/047, Study Dues,
    I-004/UVR) are committed in `ebe3c94` with the baseline hash verified.
 7. **Board decision — I-004:** choose Path A or Path B and resolve the

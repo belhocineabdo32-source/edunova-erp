@@ -4,6 +4,55 @@
 
 ## [Unreleased] — 2026-12-04
 
+### FINANCE / SCHEDULE COMPLETION AND THE FIRST FULL BACKEND GATE — 2026-12-04 (follow-up; no schema, migration, API, or permission change)
+
+Closes the first verified full backend run and the remaining finance/schedule
+defects that were both reproducible and free of governance decisions.
+
+**Demo seed (new commit `82525a2`).** The demo seed constructs command handlers
+directly. Five constructors had since gained a `DomainEventDispatcher` — and
+`RecordPaymentHandler` the contract repository used to resolve the enrollment
+correlation — while the seed still called the old signatures. Nothing
+type-checks those calls, so the whole demo suite failed at run time
+(**17 failed**: 8 learning-window, 9 seed). The five seed sites and five stale
+sites in `scripts/smoke_finance_refunds_pg.py` are corrected.
+`tests/scripts/demo/test_demo_handler_wiring.py` now binds every
+`*Handler(...)` call in `scripts/demo` and `scripts/` against the live class
+signature, so the next constructor change fails at test time, naming the file,
+line, and missing argument. It lives under `tests/` because
+`test_the_demo_has_exactly_one_entry_point` forbids runnable modules inside
+`scripts.demo`.
+
+**Paged joins (`fe3fbfd`, `64f4884`).** List reads default to 20 rows and cap
+at 100, so a single unpaged call returns a prefix and every join past it
+renders a plausible fallback for a row that exists. `src/api/pagination.ts`
+now exposes the offset walk and a page-number walk (the teachers list returns
+`{items, page, pages}`). Used by the contracts list, the contract form's
+enrollment/student pickers, student accounts' groups, the weekly schedule's
+lessons and groups, and the schedule's teacher filter. PA-01 P2-4 ("finance
+screens do not resolve student names") is closed by this: the unresolved
+contracts were rows outside the first enrollment page. Four tests pin rows
+that only exist on page two.
+
+**Curriculum gate (`3ee2950`).** PA-01 P0-3. `AdmissionEnroll` gated the
+curriculum read on `curricula.view`, a phrase with no grant behind it:
+`/api/v1/curricula` enforces `curriculum.view`, and `seed_identity_roles.py`
+grants only that. The gate never opened, the fetch short-circuited to
+`noop()`, and the curriculum stayed hidden from every principal. The screen
+and its fixtures now use the enforced code; a test holds exactly the backend's
+academic family and asserts the request and label. No permission was created,
+renamed, or reassigned.
+
+**Verification.** Full backend suite on the isolated `edunova_test`
+(`localhost:5433`): **4878 passed, 4 skipped, 0 failed**, exit 0, 20m 02s.
+Alembic on the disposable `edunova_alembic_check` (`localhost:55432`):
+`upgrade head` (81 tables, I-002/I-003 present) → `downgrade v5e6f7a8b9c0`
+(removed) → `upgrade head` (restored) → database dropped; no credentials
+printed. Frontend: **61 files / 941 tests passed**, `tsc -b --noEmit` clean.
+Ruff clean on the touched backend files. The TD-07-A baseline SHA-256 still
+verifies. Branch `release/pilot-sprint1-task2-metadata-fix`, HEAD `3ee2950`,
+no upstream, nothing pushed.
+
 ### FRONTEND GATE REMEDIATION — 2026-12-04 (follow-up; no backend change)
 
 Commit `4b57560` closes the 10 frontend failures recorded by the preservation act. The admission test fixture now seeds `subject_id` on the Program row (the authoritative shape the screen uses to narrow Programs after a Subject is chosen); without it the Program selector emptied and the submit guard rejected every create. `GroupsList` now offers the whole Level catalogue with Program-qualified labels and narrows once a Program is chosen, matching R-2.1 and the PA-01 finding; the program-gated disabled Level filter is removed. Verification: **58 files / 936 tests passed, 0 failed**; `tsc -b --noEmit` clean. No backend, schema, migration, or permission change.
