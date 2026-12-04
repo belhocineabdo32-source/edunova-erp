@@ -47,7 +47,7 @@ const GROUPS: Group[] = [
   { id: 'g-9', code: 'G-Z9', name: 'Another Path Z9', status: 'OPEN', subject_id: 'sub-9', program_id: 'prg-9', level_id: 'lv-9' },
 ]
 const SUBJECTS: Subject[] = [{ id: 'sub-1', school_id: 't1', code: 'ENG', name: 'English', description: null, display_order: 1, color: null, icon: null, is_active: true, created_at: null, updated_at: null }]
-const PROGRAMS: Program[] = [{ id: 'prg-1', school_id: 't1', code: 'PRG-B1', name: 'English Program', description: null, display_order: 1, is_active: true, requires_placement_test: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
+const PROGRAMS: Program[] = [{ id: 'prg-1', school_id: 't1', code: 'PRG-B1', name: 'English Program', description: null, display_order: 1, is_active: true, requires_placement_test: false, subject_id: 'sub-1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]
 
 const ENROLLMENT_ACTIVE: Enrollment = {
   id: 'enr-1', student_id: 'stu-1', subject_id: 'sub-1', program_id: 'prg-1', level_id: 'lv-1',

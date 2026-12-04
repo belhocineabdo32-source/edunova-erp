@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   api,
   type LevelRef,
@@ -9,6 +9,7 @@ import {
 import { DetailItem } from './ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied, permissionRequiredNote } from '../auth/permissionMessages'
+import { buildLevelContext, type CurriculumLike, type ProgramLike } from '../api/academicContext'
 
 // ACT-29 (Enrollment V2) — the READ-ONLY placement reading, for surfaces that
 // need to *see* a placement decision without being the place it is made.
@@ -29,17 +30,27 @@ import { permissionDenied, permissionRequiredNote } from '../auth/permissionMess
 //     (S360-6: no raw uuid as a label) and no name is invented for it — the
 //     honest attribution is the *kind* of act, and an override is by
 //     definition an `admission.decide` act, i.e. a management override.
+//
+// R-2.1 — the recommended and final levels name the program they belong to,
+// because nothing constrains a recommendation to the program applied for and
+// "Level 1" alone cannot show whether it agrees with the rest of the path.
+// `curricula`/`programs` are optional: without them the label degrades to the
+// level's own name rather than failing.
 export default function PlacementSummary({
   admissionId,
   levels,
   canViewLevels,
   enrollmentLevelId = null,
+  curricula = [],
+  programs = [],
 }: {
   admissionId: string
   levels: LevelRef[]
   canViewLevels: boolean
   /** The level the enrollment carries, when there is one to compare against. */
   enrollmentLevelId?: string | null
+  curricula?: CurriculumLike[]
+  programs?: ProgramLike[]
 }) {
   const { user } = useAuth()
   const canView = user?.permissions?.includes('admission.view') ?? false
@@ -87,10 +98,11 @@ export default function PlacementSummary({
     return () => { live = false }
   }, [admissionId, canView])
 
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
   const levelLabel = (id: string | null | undefined) => {
     if (!id) return '—'
     const level = levels.find((l) => l.id === id)
-    const named = [level?.code, level?.name].filter(Boolean).join(' · ')
+    const named = level ? levelContext.optionLabel(level) : ''
     if (named) return named
     return canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`
   }

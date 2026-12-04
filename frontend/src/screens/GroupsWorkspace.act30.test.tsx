@@ -188,12 +188,16 @@ describe('GroupsList — the group finder (ACT-30)', () => {
     expect(screen.queryByText('Group A1')).toBeNull()
   })
 
-  it('offers only the levels of the chosen program', async () => {
+  // R-2.1 — the Level filter's option labels now carry the Program they belong
+  // to, because "L1 · Level 2" names one level here but six in the live
+  // catalogue. The row cells below are unchanged: they sit beside a Program
+  // column already, so `code · name` there is not ambiguous.
+  it('offers only the levels of the chosen program, each named with its program', async () => {
     renderAt('/groups', <GroupsList />, '/groups')
-    await waitFor(() => expect(screen.getByRole('option', { name: 'L2 · Level 2' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('option', { name: 'French Program · Level 2 (L2)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Filter by program'), { target: { value: 'prg-1' } })
-    await waitFor(() => expect(screen.queryByRole('option', { name: 'L2 · Level 2' })).toBeNull())
-    expect(screen.getByRole('option', { name: 'L1 · Level 1' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'French Program · Level 2 (L2)' })).toBeNull())
+    expect(screen.getByRole('option', { name: 'English Program · Level 1 (L1)' })).toBeTruthy()
   })
 
   it('refines the loaded page without inventing a server parameter', async () => {
@@ -301,6 +305,33 @@ describe('GroupDetail — the operational workspace (ACT-30)', () => {
     await waitFor(() => expect(calls.some((c) => c.url.includes('/lessons'))).toBe(true))
     expect(calls.filter((c) => c.url.includes('/lessons'))
       .every((c) => c.url.includes(`group_id=${GROUP}`))).toBe(true)
+  })
+
+  // PILOT-HARDENING-F3 — a session created from a group is a session OF that
+  // group, so the group travels with the link and the form never asks for it
+  // again. The affordance is gated on the same `attendance.create` the form
+  // itself enforces: nothing here offers an action the destination refuses.
+  it('F3-1 — Group → New Session carries the group_id', async () => {
+    renderAt(`/groups/${GROUP}`, <GroupDetail />, '/groups/:groupId', {
+      permissions: [...FULL, 'attendance.create'],
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    const link = screen.getByRole('link', { name: 'New Session' })
+    expect(link.getAttribute('href')).toBe(`/attendance/sessions/new?group_id=${GROUP}`)
+    // The handoff already there is unchanged beside it — F3 adds a way in, it
+    // does not re-route the one operators already use.
+    expect(screen.getByRole('link', { name: 'Open attendance for this group' })
+      .getAttribute('href')).toBe(`/attendance/workspace?group_id=${GROUP}`)
+  })
+
+  it('F3-1b — offers no session creation the caller may not perform', async () => {
+    // FULL carries attendance.view but NOT attendance.create: the attendance
+    // section still opens exactly as before, and the creation affordance is
+    // absent rather than offered and then refused by the form.
+    renderAt(`/groups/${GROUP}`, <GroupDetail />, '/groups/:groupId', { permissions: FULL })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    expect(screen.getByRole('link', { name: 'Open attendance for this group' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'New Session' })).toBeNull()
   })
 })
 

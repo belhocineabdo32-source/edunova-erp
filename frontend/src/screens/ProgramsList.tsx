@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { api, type Program } from '../api/client'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, type Program, type Subject } from '../api/client'
+import { UNASSIGNED_SUBJECT_LABEL } from '../api/academicContext'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 
@@ -22,22 +23,57 @@ export default function ProgramsList() {
   const canUpdate = user?.permissions?.includes('programs.update') ?? false
   const canDelete = user?.permissions?.includes('programs.delete') ?? false
   const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
+  // Contextual navigation: ?subject_id=<id> pre-narrows this list to one
+  // subject (the SubjectsList "Programs →" link). It initializes the existing
+  // subjectFilter control, so the operator can still clear or change it.
+  const [searchParams] = useSearchParams()
   const [programs, setPrograms] = useState<Program[] | null>(null)
+  const [subjects, setSubjects] = useState<Subject[] | null>(null)
+  const [search, setSearch] = useState('')
+  const [subjectFilter, setSubjectFilter] = useState(searchParams.get('subject_id') ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     const load = async () => {
       setError(null)
-      const r = await api.get<Program[]>('/api/v1/programs')
-      if (!r.ok) {
-        setError(r.error?.message ?? 'Failed to load programs')
+      const [programResult, subjectResult] = await Promise.all([
+        api.get<Program[]>('/api/v1/programs'),
+        canViewSubjects ? api.get<Subject[]>('/api/v1/subjects') : api.noop<Subject[]>(),
+      ])
+      if (!programResult.ok) {
+        setError(programResult.error?.message ?? 'Failed to load programs')
         return
       }
-      setPrograms(r.data ?? [])
+      setPrograms(programResult.data ?? [])
+      if (subjectResult.ok && Array.isArray(subjectResult.data)) {
+        setSubjects(subjectResult.data)
+      }
     }
     void load()
-  }, [])
+  }, [canViewSubjects])
+
+  const subjectById = useMemo(
+    () => new Map((subjects ?? []).map((s) => [s.id, s] as const)),
+    [subjects],
+  )
+
+  const subjectLabel = (program: Program): string => {
+    if (!program.subject_id) return UNASSIGNED_SUBJECT_LABEL
+    const subject = subjectById.get(program.subject_id)
+    return subject ? `${subject.code} · ${subject.name}` : 'Subject unavailable'
+  }
+
+  const filteredPrograms = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return (programs ?? []).filter((p) => {
+      if (subjectFilter === '__no_subject__' && p.subject_id) return false
+      if (subjectFilter && subjectFilter !== '__no_subject__' && p.subject_id !== subjectFilter) return false
+      if (!needle) return true
+      return `${p.code} ${p.name}`.toLowerCase().includes(needle)
+    })
+  }, [programs, search, subjectFilter])
 
   const toggle = async (p: Program) => {
     const next = !p.is_active
@@ -69,6 +105,31 @@ export default function ProgramsList() {
       <div className="card-header"><h1>Programs</h1></div>
       <div className="toolbar">
         <span className="text-muted">Teaching programs / methods — each program holds its own curricula</span>
+        <input
+          id="program-search"
+          className="input"
+          type="search"
+          placeholder="Search code or name"
+          aria-label="Search programs"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 240 }}
+        />
+        <select
+          id="program-subject-filter"
+          className="select"
+          aria-label="Filter programs by subject"
+          value={subjectFilter}
+          onChange={(e) => setSubjectFilter(e.target.value)}
+          style={{ maxWidth: 240 }}
+          disabled={!canViewSubjects}
+        >
+          <option value="">All subjects</option>
+          <option value="__no_subject__">{UNASSIGNED_SUBJECT_LABEL}</option>
+          {(subjects ?? []).map((s) => (
+            <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
+          ))}
+        </select>
         {canCreate ? (
           <Link className="btn btn-primary" to="/programs/new">+ Add Program</Link>
         ) : null}
@@ -78,17 +139,21 @@ export default function ProgramsList() {
       {programs && programs.length === 0 ? (
         <EmptyState title="No programs" hint={canCreate ? 'Add the first program to begin.' : undefined} />
       ) : null}
-      {programs && programs.length > 0 ? (
+      {programs && programs.length > 0 && filteredPrograms.length === 0 ? (
+        <EmptyState title="No programs match the filters" hint="Clear the search or subject filter to see every program." />
+      ) : null}
+      {filteredPrograms.length > 0 ? (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>Code</th><th>Name</th><th>Order</th><th>Status</th><th>Placement test</th><th></th></tr>
+              <tr><th>Code</th><th>Name</th><th>Subject</th><th>Order</th><th>Status</th><th>Placement test</th><th></th></tr>
             </thead>
             <tbody>
-              {programs.map((p) => (
+              {filteredPrograms.map((p) => (
                 <tr key={p.id}>
                   <td>{p.code}</td>
                   <td>{p.name}</td>
+                  <td>{subjectLabel(p)}</td>
                   <td>{p.display_order}</td>
                   <td><StatusBadge status={p.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
                   <td>{p.requires_placement_test ? 'Required' : '—'}</td>

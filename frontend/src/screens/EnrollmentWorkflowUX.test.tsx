@@ -79,6 +79,10 @@ interface SeedOptions {
   failSiblings?: boolean
   /** How the enroll POST answers, when the test is about the answer. */
   enrollFailure?: { status: number; code: string; message: string }
+  /** ACT-01 — how the student-materialization POST answers. Its success case is
+   *  always the same shape (the request, now carrying its student), so only the
+   *  refusal needs seeding. */
+  materializeFailure?: { status: number; code: string; message: string }
   /** The enroll POST alone loses the network; every read has already landed. */
   offlineEnroll?: boolean
   /** Admission rows answered for `?student_id=` — the Student 360 history. */
@@ -142,6 +146,15 @@ function seedBackend(opts: SeedOptions = {}): FetchCall[] {
         return fail(opts.enrollFailure.status, opts.enrollFailure.code, opts.enrollFailure.message)
       }
       return ok(201, { ...admission, status: 'ENROLLED', enrollment_id: 'enr-1' })
+    }
+    // ACT-01 — the admission produces its own student. Ahead of the
+    // `/admission-requests` catch-all below, which answers GETs to the list.
+    if (u === `/admission-requests/${ADMISSION}/student` && method === 'POST') {
+      if (opts.materializeFailure) {
+        const f = opts.materializeFailure
+        return fail(f.status, f.code, f.message)
+      }
+      return ok(201, { ...admission, student_id: STUDENT, missing_intake_data: [] })
     }
     if (u === `/admission-requests/${ADMISSION}`) {
       return opts.denyAdmissionRead
@@ -246,49 +259,202 @@ async function searchGuardians(term: string) {
 describe('REPAIR-04 §10.1 — an admission with no student record', () => {
   beforeEach(() => vi.restoreAllMocks())
 
+  // ACT-01 changed what "no student record" MEANS on this card, and these three
+  // cases were rewritten to the new meaning rather than patched around it.
+  // REPAIR-04's four-part contract is intact — state, why, next action, and no
+  // claim about anything the system cannot do — but the next action is no longer
+  // "go and find this person among every student on file". Admission is the
+  // single intake, so the student is created FROM this request, right here.
   it('says what is missing and what the operator does, not what the record lacks', async () => {
     const calls = await renderEnroll({ admission: { ...ADMISSION_ROW, student_id: null } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create Enrollment' })).toBeTruthy())
 
-    // The sentence the audit quoted, in every shape it was written in.
+    // The sentences the audit quoted, in every shape they were written in.
     expect(pageText()).not.toMatch(/has no student record/i)
     expect(pageText()).not.toMatch(/Enrollment cannot proceed/i)
     expect(pageText()).not.toMatch(/student_id|student record is missing/i)
 
-    // [Current state] [Why] [Next action], and the next action exists: the
-    // search below it is on the page, and registering is on the Students page.
-    expect(screen.getByText(/No student is selected yet, and enrolling needs one\./)).toBeTruthy()
-    expect(pageText()).toContain('Search for the student below and select them.')
-    expect(pageText()).toContain('register them on the Students page first')
-    expect(screen.getByLabelText('Find the student (name, code, phone or email)')).toBeTruthy()
+    // [Current state] [Why] [Next action] — and the next action is a control on
+    // this card, not a hunt through the Students dataset.
+    expect(screen.getByTestId('student-not-materialized')).toBeTruthy()
+    expect(pageText()).toContain('This admission has not produced its student yet.')
+    expect(screen.getByRole('button', { name: 'Create the student' })).toBeTruthy()
+    // The search still exists, because a pre-existing student is a real case —
+    // but it is behind a click and labelled as the exception, never the path.
+    expect(screen.queryByLabelText('Find the student (name, code, phone or email)')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Link an existing student instead' })).toBeTruthy()
+    expect(pageText()).toContain('Exceptional — only for an applicant who was already registered')
 
     // The action stays offered and stays refused, and nothing was written.
     expect((screen.getByRole('button', { name: 'Create Enrollment' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(pageText()).toContain('Before enrolling, select the student in the Student section above.')
+    expect(pageText()).toContain('Before enrolling, create the student from this admission in the Student section above.')
     expect(writes(calls)).toEqual([])
   })
 
   it('does not point at a page the operator cannot open', async () => {
-    // No `students.create`: registering is not theirs to do, so it is not named.
+    // No `students.create`: materializing the student is not theirs to do, so it
+    // is not offered — and the Students page is not named either, because
+    // sending someone to a second registration form was the thing ACT-01 ended.
     await renderEnroll({
       admission: { ...ADMISSION_ROW, student_id: null },
       permissions: ENROLL_PERMS.filter((p) => p !== 'students.create'),
     })
-    await waitFor(() => expect(screen.getByText(/No student is selected yet/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByTestId('student-not-materialized')).toBeTruthy())
     expect(pageText()).not.toMatch(/Students page/)
-    expect(pageText()).toContain('Search for the student below and select them.')
+    expect(screen.queryByRole('button', { name: 'Create the student' })).toBeNull()
+    expect(pageText()).toContain('have someone with admission and student access create the student from this admission')
   })
 
-  it('asks a colleague when the search itself is not available', async () => {
-    await renderEnroll({
+  it('asks nobody to search when the search itself is not available', async () => {
+    // No `students.view`. REPAIR-04 sent this role to a colleague, because the
+    // search was the only way to a student. ACT-01 gives the card a second way
+    // that needs neither claim: materialization goes through Admission and the
+    // Student BC, so it still works — and the search simply does not render.
+    const calls = await renderEnroll({
       admission: { ...ADMISSION_ROW, student_id: null },
       permissions: ENROLL_PERMS.filter((p) => p !== 'students.view'),
     })
-    await waitFor(() => expect(screen.getByText(/No student is selected yet/)).toBeTruthy())
-    // Neither of the two things this role cannot reach is named as a next step.
+    await waitFor(() => expect(screen.getByTestId('student-not-materialized')).toBeTruthy())
     expect(pageText()).not.toMatch(/Search for the student below/)
     expect(pageText()).not.toMatch(/Students page/)
-    expect(pageText()).toContain('have someone with student access select the student')
+    expect(screen.queryByRole('button', { name: 'Link an existing student instead' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Create the student' })).toBeTruthy()
+    expect(writes(calls)).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ACT-01 — ADMISSION IS THE SINGLE STUDENT INTAKE
+//
+// OWNER DECISION 3's completion path, on the screen where an operator meets it:
+// "CONFIRMED -> required data missing -> operator supplies missing data ->
+// Student materialization -> Enrollment". Every assertion here is about the
+// operator supplying and nothing being assumed.
+// ---------------------------------------------------------------------------
+
+/** A request CONFIRMED before ACT-01 existed: no student, and the intake it
+ *  never captured. `missing_intake_data` is the server's own derivation, read
+ *  here rather than recomputed — a screen that worked it out locally would be
+ *  free to get it wrong in the direction that invents a value. */
+const LEGACY_ROW = {
+  ...ADMISSION_ROW,
+  student_id: null,
+  gender: null,
+  guardian_relationship: null,
+  missing_intake_data: ['gender', 'guardian_relationship'],
+}
+
+describe('ACT-01 — a confirmed admission from before the intake existed', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('names exactly what is missing, and fabricates none of it', async () => {
+    await renderEnroll({ admission: LEGACY_ROW })
+    const missing = await screen.findByTestId('missing-intake-data')
+    expect(missing.textContent).toContain('the student’s gender')
+    expect(missing.textContent).toContain('the guardian’s relationship to the applicant')
+    expect(missing.textContent).toContain('Nothing has been filled in on your behalf')
+    // The record was not quietly repaired on the way in: it is still CONFIRMED
+    // and still without a student, and the card opened by reading it.
+    expect(pageText()).toMatch(/Confirmed/)
+    expect(screen.getByTestId('student-not-materialized')).toBeTruthy()
+  })
+
+  it('opens both answers on their empty placeholder — no preselection', async () => {
+    await renderEnroll({ admission: LEGACY_ROW })
+    const gender = (await screen.findByLabelText(/^Gender/)) as HTMLSelectElement
+    const relationship = screen.getByLabelText(/^Guardian relationship/) as HTMLSelectElement
+    expect(gender.value).toBe('')
+    expect(relationship.value).toBe('')
+    // Two labels and three, as ratified — no "unknown", no "other" standing in
+    // for an unanswered question.
+    expect(Array.from(gender.options).map((o) => o.value)).toEqual(['', 'MALE', 'FEMALE'])
+    expect(Array.from(relationship.options).map((o) => o.value)).toEqual(['', 'FATHER', 'MOTHER', 'OTHER'])
+  })
+
+  it('refuses an unanswered gender rather than assuming MALE', async () => {
+    const calls = await renderEnroll({ admission: LEGACY_ROW })
+    await screen.findByLabelText(/^Gender/)
+    fireEvent.change(screen.getByLabelText(/^Guardian relationship/), { target: { value: 'MOTHER' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create the student' }))
+    await waitFor(() => expect(pageText()).toMatch(/Select the student’s gender/))
+    // The whole guarantee: no student was asked for, so nothing could default.
+    expect(writes(calls)).toEqual([])
+    expect(calls.filter((c) => c.url === `/admission-requests/${ADMISSION}/student`)).toEqual([])
+  })
+
+  it('refuses an unanswered relationship when a guardian is referenced', async () => {
+    const calls = await renderEnroll({ admission: LEGACY_ROW })
+    await screen.findByLabelText(/^Gender/)
+    fireEvent.change(screen.getByLabelText(/^Gender/), { target: { value: 'MALE' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create the student' }))
+    await waitFor(() => expect(pageText()).toMatch(/Select how this guardian is related/))
+    expect(writes(calls)).toEqual([])
+  })
+
+  it('sends exactly the two answers, to the admission, and never to /students', async () => {
+    const calls = await renderEnroll({ admission: LEGACY_ROW })
+    await screen.findByLabelText(/^Gender/)
+    fireEvent.change(screen.getByLabelText(/^Gender/), { target: { value: 'FEMALE' } })
+    fireEvent.change(screen.getByLabelText(/^Guardian relationship/), { target: { value: 'MOTHER' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create the student' }))
+
+    await waitFor(() => expect(writes(calls)).toHaveLength(1))
+    const post = writes(calls)[0]
+    // One POST, to the ADMISSION. This screen holds no student form and writes
+    // no `students` row of its own — the Student BC creates, through Admission.
+    expect(post.url).toBe(`/admission-requests/${ADMISSION}/student`)
+    expect(post.body).toEqual({ gender: 'FEMALE', guardian_relationship: 'MOTHER' })
+    expect(calls.filter((c) => c.url.startsWith('/students') && c.method === 'POST')).toEqual([])
+  })
+
+  it('after materialization the student is a fact, and the search is gone', async () => {
+    const calls = await renderEnroll({ admission: LEGACY_ROW })
+    await screen.findByLabelText(/^Gender/)
+    fireEvent.change(screen.getByLabelText(/^Gender/), { target: { value: 'FEMALE' } })
+    fireEvent.change(screen.getByLabelText(/^Guardian relationship/), { target: { value: 'MOTHER' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create the student' }))
+
+    // The section stops being a form: the request now carries its student, so
+    // the card reads it like any other admission and the CTA unblocks.
+    await waitFor(() => expect(screen.queryByTestId('materialize-student')).toBeNull())
+    expect(screen.queryByTestId('missing-intake-data')).toBeNull()
+    expect(screen.queryByTestId('student-not-materialized')).toBeNull()
+    expect(screen.getByText('Student code')).toBeTruthy()
+    const cta = screen.getByRole('button', { name: 'Create Enrollment' }) as HTMLButtonElement
+    await waitFor(() => expect(cta.disabled).toBe(false))
+    expect(pageText()).not.toMatch(/Before enrolling/)
+
+    // And the enrollment that follows is for THAT student — no id to send, so
+    // none is sent, which is how the card proves it is not re-picking someone.
+    fireEvent.click(cta)
+    await waitFor(() => expect(writes(calls).length).toBe(2))
+    expect(writes(calls)[1].url).toBe(`/admission-requests/${ADMISSION}/enroll`)
+    expect(writes(calls)[1].body ?? {}).not.toHaveProperty('student_id')
+  })
+
+  it('reports the server’s own missing-data refusal instead of retrying blind', async () => {
+    // A 400 here is OWNER DECISION 3 arriving from the backend: the request is
+    // still short of something this card cannot see. Both answers are filled so
+    // the client-side guard passes and the refusal really is the server's — the
+    // card prints it, keeps the form standing, and posts nothing further.
+    const calls = await renderEnroll({
+      admission: LEGACY_ROW,
+      materializeFailure: {
+        status: 400,
+        code: 'VALIDATION',
+        message: 'This admission request cannot materialize a student yet: gender must be supplied. Nothing is assumed on your behalf.',
+      },
+    })
+    await screen.findByLabelText(/^Gender/)
+    fireEvent.change(screen.getByLabelText(/^Gender/), { target: { value: 'FEMALE' } })
+    fireEvent.change(screen.getByLabelText(/^Guardian relationship/), { target: { value: 'MOTHER' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create the student' }))
+    await waitFor(() => expect(pageText()).toContain('Nothing is assumed on your behalf.'))
+    expect(writes(calls).filter((c) => c.url === `/admission-requests/${ADMISSION}/student`)).toHaveLength(1)
+    // Still a form, still unanswered: the refusal did not clear what was typed
+    // and did not quietly mark the student as created.
+    expect(screen.queryByTestId('materialize-student')).toBeTruthy()
+    expect(screen.queryByTestId('student-not-materialized')).toBeTruthy()
   })
 })
 

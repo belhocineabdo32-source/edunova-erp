@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Subject } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
@@ -15,6 +15,7 @@ export default function SubjectsList() {
   const canCreate = user?.permissions?.includes('subjects.create') ?? false
   const canUpdate = user?.permissions?.includes('subjects.update') ?? false
   const [subjects, setSubjects] = useState<Subject[] | null>(null)
+  const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -44,11 +45,29 @@ export default function SubjectsList() {
     setSubjects((prev) => (prev ?? []).map((x) => (x.id === r.data?.id ? r.data : x)))
   }
 
+  const filteredSubjects = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    if (!needle) return subjects ?? []
+    return (subjects ?? []).filter((s) =>
+      `${s.code} ${s.name}`.toLowerCase().includes(needle),
+    )
+  }, [subjects, search])
+
   return (
     <div>
       <div className="card-header"><h1>Subjects</h1></div>
       <div className="toolbar">
         <span className="text-muted">Academic subjects taught at the school</span>
+        <input
+          id="subject-search"
+          className="input"
+          type="search"
+          placeholder="Search code or name"
+          aria-label="Search subjects"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ maxWidth: 260 }}
+        />
         {canCreate ? (
           <Link className="btn btn-primary" to="/subjects/new">+ Add Subject</Link>
         ) : null}
@@ -58,20 +77,25 @@ export default function SubjectsList() {
       {subjects && subjects.length === 0 ? (
         <EmptyState title="No subjects" hint={canCreate ? 'Add the first subject to begin.' : undefined} />
       ) : null}
-      {subjects && subjects.length > 0 ? (
+      {subjects && subjects.length > 0 && filteredSubjects.length === 0 ? (
+        <EmptyState title="No subjects match the search" hint="Clear the search to see every subject." />
+      ) : null}
+      {filteredSubjects.length > 0 ? (
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
               <tr><th>Code</th><th>Name</th><th>Order</th><th>Status</th><th></th></tr>
             </thead>
             <tbody>
-              {subjects.map((s) => (
+              {filteredSubjects.map((s) => (
                 <tr key={s.id}>
                   <td>{s.icon ? `${s.icon} ` : ''}{s.code}</td>
                   <td>{s.name}</td>
                   <td>{s.display_order}</td>
                   <td><StatusBadge status={s.is_active ? 'ACTIVE' : 'INACTIVE'} /></td>
                   <td>
+                    <Link to={`/programs?subject_id=${s.id}`}>Programs →</Link>
+                    {canUpdate ? <span className="sep"> · </span> : null}
                     {canUpdate ? <Link to={`/subjects/${s.id}/edit`}>Edit</Link> : null}
                     {canUpdate ? <span className="sep"> · </span> : null}
                     {canUpdate ? (

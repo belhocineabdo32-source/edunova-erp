@@ -15,6 +15,7 @@ import ProgramForm from './ProgramForm'
 //     409 when referenced by curricula/enrollments/groups.
 
 const SUBJECT = 'sub-1'
+const RETIRED_SUBJECT = 'sub-old'
 const PROGRAM = 'prg-1'
 
 interface FetchCall {
@@ -22,10 +23,20 @@ interface FetchCall {
   init?: RequestInit
 }
 
+// R-2.2: one row shape for the subject list, so a test can vary lifecycle
+// without restating the ten certified Subject fields each time. The default
+// list is unchanged (English alone) — only the tests that need a second row
+// pass one, because SubjectsList renders one action set per row.
+const subjectRow = (id: string, code: string, name: string, isActive: boolean, order: number) => ({
+  id, school_id: 't1', code, name, description: null, display_order: order,
+  color: null, icon: null, is_active: isActive, created_at: '2026-01-01', updated_at: '2026-01-01',
+})
+type SubjectRow = ReturnType<typeof subjectRow>
+
 const SUBJ_PERMS = ['subjects.view', 'subjects.create', 'subjects.update']
 const PROG_PERMS = ['programs.view', 'programs.create', 'programs.update', 'programs.delete', 'curriculum.view']
 
-function seedBackend(permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string; requiresPlacementTest?: boolean }) {
+function seedBackend(permissions: string[], opts?: { deleteStatus?: number; deleteMessage?: string; requiresPlacementTest?: boolean; subjectId?: string | null; subjects?: SubjectRow[]; subjectListFails?: boolean }) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -51,14 +62,16 @@ function seedBackend(permissions: string[], opts?: { deleteStatus?: number; dele
       return { ok: true, status: 201, json: async () => ({ id: 'sub-new', school_id: 't1', code: 'MATH', name: 'Mathematics', description: null, display_order: 1, color: null, icon: null, is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
     }
     if (u.endsWith('/subjects')) {
-      return { ok: true, status: 200, json: async () => ([{ id: SUBJECT, school_id: 't1', code: 'ENG', name: 'English', description: null, display_order: 1, color: null, icon: null, is_active: true, created_at: '2026-01-01', updated_at: '2026-01-01' }]) } as Response
+      if (opts?.subjectListFails) return { ok: false, status: 503, json: async () => ({}) } as Response
+      const rows = opts?.subjects ?? [subjectRow(SUBJECT, 'ENG', 'English', true, 1)]
+      return { ok: true, status: 200, json: async () => rows } as Response
     }
     // --- Programs ---
     if (u.endsWith(`/programs/${PROGRAM}`) && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>
       return {
         ok: true, status: 200,
-        json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: body.is_active ?? true, requires_placement_test: body.requires_placement_test ?? (opts?.requiresPlacementTest ?? false), created_at: '2026-01-01', updated_at: '2026-01-02' }),
+        json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: body.is_active ?? true, requires_placement_test: body.requires_placement_test ?? (opts?.requiresPlacementTest ?? false), subject_id: 'subject_id' in body ? (body.subject_id as string | null) : (opts?.subjectId ?? null), created_at: '2026-01-01', updated_at: '2026-01-02' }),
       } as Response
     }
     if (u.endsWith(`/programs/${PROGRAM}`) && init?.method === 'DELETE') {
@@ -68,13 +81,13 @@ function seedBackend(permissions: string[], opts?: { deleteStatus?: number; dele
       } as Response
     }
     if (u.endsWith(`/programs/${PROGRAM}`)) {
-      return { ok: true, status: 200, json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
+      return { ok: true, status: 200, json: async () => ({ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, subject_id: opts?.subjectId ?? null, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
     }
     if (u.endsWith('/programs') && init?.method === 'POST') {
-      return { ok: true, status: 201, json: async () => ({ id: 'prg-new', school_id: 't1', code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, requires_placement_test: false, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
+      return { ok: true, status: 201, json: async () => ({ id: 'prg-new', school_id: 't1', code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, requires_placement_test: false, subject_id: null, created_at: '2026-01-01', updated_at: '2026-01-01' }) } as Response
     }
     if (u.endsWith('/programs')) {
-      return { ok: true, status: 200, json: async () => ([{ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, created_at: '2026-01-01', updated_at: '2026-01-01' }]) } as Response
+      return { ok: true, status: 200, json: async () => ([{ id: PROGRAM, school_id: 't1', code: 'FNF', name: 'Family and Friends', description: null, display_order: 1, is_active: true, requires_placement_test: opts?.requiresPlacementTest ?? false, subject_id: opts?.subjectId ?? null, created_at: '2026-01-01', updated_at: '2026-01-01' }]) } as Response
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response
   })
@@ -371,5 +384,175 @@ describe('ProgramsList / ProgramForm', () => {
     await waitFor(() => expect(screen.getByText(/referenced by 1 row\(s\) in `curricula`/)).toBeTruthy())
     // the program remains listed (guard respected, no cascade)
     expect(screen.getByText('Family and Friends')).toBeTruthy()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// R-2.2 — the Subject → Program reference, from the one surface that writes it.
+//
+// `programs.subject_id` is the authoritative side of Subject 1 ─── * Program
+// (R-2 requirement B). This form is the only place in the product that can set
+// it: without these tests the column could exist in the schema, pass every
+// backend test, and still be unreachable to an operator. The backend half of
+// requirement B — existence, same-tenant ownership, tenant isolation (C) and
+// preservation of existing Programs (D) — is proven in
+// backend/tests/api/business/test_programs_api.py, .../application/program/
+// test_program_application.py and .../infrastructure/program/
+// test_program_subject_reference_migration.py.
+//
+// No new permission code: reading the list is `subjects.view`, writing the
+// reference is the `programs.create` / `programs.update` that already gates
+// this form.
+// ---------------------------------------------------------------------------
+describe('ProgramForm — Subject reference (R-2.2)', () => {
+  const WITH_SUBJECTS = [...PROG_PERMS, 'subjects.view']
+  const TWO_SUBJECTS = [
+    subjectRow(SUBJECT, 'ENG', 'English', true, 1),
+    subjectRow(RETIRED_SUBJECT, 'PHO', 'Phonics', false, 3),
+  ]
+
+  // `/programs` is a sentinel rather than ProgramsList so a completed save is
+  // observable; the placement-test tests above render the same way.
+  function renderForm(path: string, permissions: string[], opts?: Parameters<typeof seedBackend>[1]) {
+    const calls = seedBackend(permissions, opts)
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/programs/new" element={<ProgramForm />} />
+              <Route path="/programs/:programId/edit" element={<ProgramForm />} />
+              <Route path="/programs" element={<div>back</div>} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    return calls
+  }
+
+  it('defaults the Subject to "Not recorded" on a new program', async () => {
+    renderForm('/programs/new', WITH_SUBJECTS)
+    await waitFor(() => expect(screen.getByRole('option', { name: 'English' })).toBeTruthy())
+    const select = screen.getByLabelText('Subject') as HTMLSelectElement
+    expect(select.value).toBe('')
+    expect(select.disabled).toBe(false)
+    // "Not recorded" is a value the nullable column really holds, not a prompt
+    // to be cleared before saving.
+    expect(screen.getByRole('option', { name: 'Not recorded' })).toBeTruthy()
+  })
+
+  it('records the Subject on create, adding exactly one key to the payload', async () => {
+    const calls = renderForm('/programs/new', WITH_SUBJECTS)
+    await waitFor(() => expect(screen.getByRole('option', { name: 'English' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'BEH' } })
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Beehive' } })
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const post = calls.find((c) => c.url.endsWith('/programs') && c.init?.method === 'POST')
+    const body = JSON.parse(String(post?.init?.body ?? '{}')) as Record<string, unknown>
+    expect(body).toEqual({ code: 'BEH', name: 'Beehive', description: null, display_order: 1, is_active: true, requires_placement_test: false, subject_id: SUBJECT })
+    // R-2.2 adds one key and only one: the reference. No subject name, no
+    // subject code, no nested Subject object — the id *is* the relationship.
+    expect(Object.keys(body).filter((k) => k.includes('subject'))).toEqual(['subject_id'])
+  })
+
+  it('loads the stored Subject when editing and can retract it to "Not recorded"', async () => {
+    const calls = renderForm(`/programs/${PROGRAM}/edit`, WITH_SUBJECTS, { subjectId: SUBJECT })
+    await waitFor(() => expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('FNF'))
+    await waitFor(() => expect((screen.getByLabelText('Subject') as HTMLSelectElement).value).toBe(SUBJECT))
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    const body = JSON.parse(String(put?.init?.body ?? '{}')) as Record<string, unknown>
+    // Retraction is explicit: `null` is sent, not omitted, because omitting a
+    // key means "leave it alone" on the update contract.
+    expect('subject_id' in body).toBe(true)
+    expect(body.subject_id).toBeNull()
+  })
+
+  it('omits subject_id entirely for an editor without subjects.view', async () => {
+    const calls = renderForm(`/programs/${PROGRAM}/edit`, PROG_PERMS, { subjectId: SUBJECT })
+    await waitFor(() => expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('FNF'))
+    const select = screen.getByLabelText('Subject') as HTMLSelectElement
+    expect(select.disabled).toBe(true)
+    // The stored reference is still matched by an option, so the control reads
+    // back as "recorded" instead of silently as "Not recorded".
+    expect(select.value).toBe(SUBJECT)
+    expect(screen.getByRole('option', { name: 'Recorded — subjects.view required to show it' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'English' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    const body = JSON.parse(String(put?.init?.body ?? '{}')) as Record<string, unknown>
+    // Saving a form that could not display the list must not retract an
+    // assignment the operator never saw.
+    expect('subject_id' in body).toBe(false)
+    expect(Object.keys(body).filter((k) => k.includes('subject'))).toEqual([])
+  })
+
+  it('keeps a deactivated Subject selected when editing and re-sends it unchanged', async () => {
+    const calls = renderForm(`/programs/${PROGRAM}/edit`, WITH_SUBJECTS, { subjectId: RETIRED_SUBJECT, subjects: TWO_SUBJECTS })
+    await waitFor(() => expect((screen.getByLabelText('Subject') as HTMLSelectElement).value).toBe(RETIRED_SUBJECT))
+    // R-2.3 case B: the stored value survives, and says so rather than looking
+    // like a live choice.
+    expect(screen.getByRole('option', { name: 'Phonics (inactive)' })).toBeTruthy()
+    expect(screen.getByText(/stays selected so saving the program does not retract/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    const body = JSON.parse(String(put?.init?.body ?? '{}')) as Record<string, unknown>
+    expect(body.subject_id).toBe(RETIRED_SUBJECT)
+  })
+
+  it('preserves the stored Subject when the Subject list fails to load', async () => {
+    const calls = renderForm(`/programs/${PROGRAM}/edit`, WITH_SUBJECTS, { subjectId: SUBJECT, subjectListFails: true })
+    await waitFor(() => expect((screen.getByLabelText('Code') as HTMLInputElement).value).toBe('FNF'))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    expect(JSON.parse(String(put?.init?.body ?? '{}')).subject_id).toBe(SUBJECT)
+  })
+
+  it('preserves the stored Subject when it is absent from the fetched list', async () => {
+    const calls = renderForm(`/programs/${PROGRAM}/edit`, WITH_SUBJECTS, { subjectId: SUBJECT, subjects: [] })
+    await waitFor(() => expect((screen.getByLabelText('Subject') as HTMLSelectElement).value).toBe(SUBJECT))
+    expect(screen.getByRole('option', { name: 'Recorded — subject unavailable' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const put = calls.find((c) => c.url.endsWith(`/programs/${PROGRAM}`) && c.init?.method === 'PUT')
+    expect(JSON.parse(String(put?.init?.body ?? '{}')).subject_id).toBe(SUBJECT)
+  })
+
+  it('does not offer a deactivated Subject to a new program', async () => {
+    renderForm('/programs/new', WITH_SUBJECTS, { subjects: TWO_SUBJECTS })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'English' })).toBeTruthy())
+    // R-2.3 case C: a selector that creates something offers active records
+    // only — under either spelling of the label.
+    expect(screen.queryByRole('option', { name: 'Phonics (inactive)' })).toBeNull()
+    expect(screen.queryByRole('option', { name: 'Phonics' })).toBeNull()
+    expect(screen.getByRole('option', { name: 'Not recorded' })).toBeTruthy()
+  })
+
+  it('never infers the Subject from the program name', async () => {
+    const calls = renderForm('/programs/new', WITH_SUBJECTS)
+    await waitFor(() => expect(screen.getByRole('option', { name: 'English' })).toBeTruthy())
+    // A program named exactly after a Subject is still unrecorded until someone
+    // records it. The reference is data, never a naming coincidence — the same
+    // property `programsForSubject` holds in api/academicContext.test.ts and
+    // `test_the_reference_is_never_inferred_from_the_program_name` holds at the
+    // application layer.
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'ENG' } })
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'English' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create program' }))
+    await waitFor(() => expect(screen.getByText('back')).toBeTruthy())
+    const post = calls.find((c) => c.url.endsWith('/programs') && c.init?.method === 'POST')
+    const body = JSON.parse(String(post?.init?.body ?? '{}')) as Record<string, unknown>
+    expect(body.name).toBe('English')
+    expect(body.subject_id).toBeNull()
   })
 })

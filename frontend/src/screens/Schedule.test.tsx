@@ -590,3 +590,31 @@ describe('Schedule — week, error and loading states', () => {
     await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
   })
 })
+
+describe('F4 — Schedule → Attendance context handoff (PILOT-HARDENING-F4)', () => {
+  it('F4-S1 — Attendance links carry group_id, date, and time from the lesson', async () => {
+    renderSchedule(FULL)
+    await waitFor(() => expect(screen.getAllByText('Ahmed Ben Ali').length).toBeGreaterThan(0))
+    // Every lesson card with attendance.view offers an "Attendance" link.
+    const links = screen.getAllByRole('link', { name: 'Attendance' })
+    expect(links.length).toBeGreaterThan(0)
+    // Each link carries the lesson's group_id, date (YYYY-MM-DD), and time (HH:MM).
+    for (const link of links) {
+      const href = link.getAttribute('href')!
+      expect(href).toMatch(/^\/attendance\/workspace\?/)
+      expect(href).toMatch(/group_id=/)
+      expect(href).toMatch(/date=\d{4}-\d{2}-\d{2}/)
+      expect(href).toMatch(/time=\d{2}:\d{2}/)
+    }
+  })
+
+  it('F4-S2 — Attendance link is absent when attendance.view is missing', async () => {
+    renderSchedule(['teaching.view', 'groups.view', 'teachers.view', 'subjects.view', 'programs.view', 'levels.view'])
+    await waitFor(() => expect(screen.getAllByText('Ahmed Ben Ali').length).toBeGreaterThan(0))
+    // Filter out the "Open lesson" links to check only attendance links
+    const attendanceLinks = screen.getAllByRole('link').filter(
+      (link) => link.getAttribute('href')?.includes('/attendance/workspace')
+    )
+    expect(attendanceLinks).toEqual([])
+  })
+})

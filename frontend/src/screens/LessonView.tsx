@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, type Lesson, type TeacherRef } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { lessonDay, localTime } from '../api/lessonTime'
 
 // LessonView — operational center for the lesson (Teaching v2 endpoints).
 // Certified transitions (lesson_status.py): SCHEDULED→{IN_PROGRESS,
@@ -26,6 +27,7 @@ export default function LessonView() {
 
   const canUpdate = user?.permissions?.includes('teaching.update') ?? false
   const canViewTeachers = user?.permissions?.includes('teachers.view') ?? false
+  const canViewAttendance = user?.permissions?.includes('attendance.view') ?? false
 
   const load = async () => {
     if (!lessonId) return
@@ -136,7 +138,17 @@ export default function LessonView() {
 
   return (
     <div>
-      <Link to="/lessons">← Lessons</Link>
+      <div className="toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Link to="/lessons">← Lessons</Link>
+        {canViewAttendance ? (
+          <Link
+            className="btn btn-secondary"
+            to={`/attendance/workspace?group_id=${lesson.group_id}&date=${lessonDay(lesson)}&time=${localTime(lesson.start_time)}`}
+          >
+            Take Attendance
+          </Link>
+        ) : null}
+      </div>
       <h1 style={{ marginTop: 8 }}>Lesson {lesson.lesson_number}</h1>
       {notice ? <div className="alert alert-success">{notice}</div> : null}
       <div className="card">

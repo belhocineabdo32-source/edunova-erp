@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, type Lesson, type LessonPayload, type LevelRef, type ReferenceItem, type TeacherRef } from '../api/client'
+import { api, type Curriculum, type Lesson, type LessonPayload, type LevelRef, type Program, type ReferenceItem, type TeacherRef } from '../api/client'
+import { buildLevelContext, creatableOptions } from '../api/academicContext'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -25,8 +26,10 @@ export default function LessonForm() {
     (user?.permissions?.includes('teachers.view') ?? false)
 
   const [groups, setGroups] = useState<ReferenceItem[] | null>(null)
-  const [programs, setPrograms] = useState<ReferenceItem[] | null>(null)
-  const [curricula, setCurricula] = useState<ReferenceItem[] | null>(null)
+  // R-2: authoritative shapes — `program_id` on the Curriculum, `is_active` on
+  // both, so the chain below can narrow and exclude correctly.
+  const [programs, setPrograms] = useState<Program[] | null>(null)
+  const [curricula, setCurricula] = useState<Curriculum[] | null>(null)
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
   const [teachers, setTeachers] = useState<TeacherRef[] | null>(null)
   const [groupId, setGroupId] = useState('')
@@ -46,8 +49,8 @@ export default function LessonForm() {
     const load = async () => {
       const [g, p, c, l, t] = await Promise.all([
         api.get<ReferenceItem[]>('/api/v1/groups'),
-        api.get<ReferenceItem[]>('/api/v1/programs'),
-        api.get<ReferenceItem[]>('/api/v1/curricula'),
+        api.get<Program[]>('/api/v1/programs'),
+        api.get<Curriculum[]>('/api/v1/curricula'),
         api.get<LevelRef[]>('/api/v1/levels'),
         // TeacherListResponse is a wrapped object {items: [...]}.
         api.get<{ items: TeacherRef[] }>('/api/v1/teachers/'),
@@ -60,6 +63,25 @@ export default function LessonForm() {
     }
     void load()
   }, [canLoadRefs])
+
+  // R-2.1 — the Level named from Program → Curriculum → Level; R-2.3 — this form
+  // only schedules a new lesson, so the academic selectors are creation
+  // selectors and deactivated records are excluded.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+  const programOptions = useMemo(() => creatableOptions(programs, programId), [programs, programId])
+  const curriculumOptions = useMemo(
+    () => creatableOptions(curricula, curriculumId).filter((c) => !programId || c.program_id === programId),
+    [curricula, curriculumId, programId],
+  )
+  const levelOptions = useMemo(
+    () =>
+      creatableOptions(levels, levelId).filter((l) => {
+        if (curriculumId) return l.curriculum_id === curriculumId
+        if (programId) return levelContext.programOf(l)?.id === programId
+        return true
+      }),
+    [levels, levelId, curriculumId, programId, levelContext],
+  )
 
   if (!canCreate) {
     return <EmptyState title="No access" hint={permissionDenied('teaching.create', { contact: true })} />
@@ -140,7 +162,7 @@ export default function LessonForm() {
               setLevelId('')
             }}>
               <option value="">Select program</option>
-              {(programs ?? []).map((p) => (
+              {programOptions.map((p) => (
                 <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
               ))}
             </select>
@@ -152,7 +174,7 @@ export default function LessonForm() {
               setLevelId('')
             }}>
               <option value="">Select curriculum</option>
-              {(curricula ?? []).filter((c) => !programId || (c as { program_id?: string }).program_id === programId).map((c) => (
+              {curriculumOptions.map((c) => (
                 <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
               ))}
             </select>
@@ -161,8 +183,8 @@ export default function LessonForm() {
             <label className="label" htmlFor="level_id">Level</label>
             <select id="level_id" className="select" style={{ width: '100%' }} value={levelId} onChange={(e) => setLevelId(e.target.value)}>
               <option value="">Select level</option>
-              {(levels ?? []).filter((l) => !curriculumId || l.curriculum_id === curriculumId).map((l) => (
-                <option key={l.id} value={l.id}>{l.code} · {l.name}</option>
+              {levelOptions.map((l) => (
+                <option key={l.id} value={l.id}>{levelContext.optionLabel(l)}</option>
               ))}
             </select>
           </div>

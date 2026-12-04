@@ -46,6 +46,10 @@ export default function GroupDetail() {
   const { user } = useAuth()
   const canUpdate = user?.permissions?.includes('groups.update') ?? false
   const canViewAttendance = user?.permissions?.includes('attendance.view') ?? false
+  // PILOT-HARDENING-F3 — creating a session for THIS group. Read from the same
+  // permission SessionForm and the workspace already gate on; no permission is
+  // added, widened or reinterpreted here.
+  const canCreateSession = user?.permissions?.includes('attendance.create') ?? false
   const canViewAssessments = user?.permissions?.includes('assessment.view') ?? false
   const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
@@ -80,6 +84,9 @@ export default function GroupDetail() {
   const [endingId, setEndingId] = useState<string | null>(null)
   const [endingDate, setEndingDate] = useState(today)
   const [error, setError] = useState<string | null>(null)
+  // CAP-04 — the read-only occupancy fact (OD-G7). Fetched on mount alongside
+  // the group itself; `null` means "not yet loaded" and renders as "—".
+  const [occupancy, setOccupancy] = useState<number | null>(null)
 
   useEffect(() => {
     if (!groupId) return
@@ -108,9 +115,14 @@ export default function GroupDetail() {
       // over every enrollment in the tenant. The server returns the CURRENT
       // members of this group; a membership a later assignment closed is
       // history and is deliberately absent. A row count here is not a
-      // capacity or occupancy figure (G-2, G-7 are NOT_DECIDED).
+      // capacity or occupancy figure; the occupancy is displayed separately
+      // via the CAP-04 endpoint (OD-G7).
       const e = await api.get<Enrollment[]>('/api/v1/enrollments', { group_id: groupId })
       if (e.ok) setEnrollments(Array.isArray(e.data) ? e.data : [])
+      // CAP-04 — the occupied-seat count (OD-G7). A separate read; failure
+      // degrades to "—" rather than blocking the whole screen.
+      const occ = await api.getGroupOccupancy(groupId)
+      if (occ.ok && occ.data) setOccupancy(occ.data.occupied_count)
       // ACT-28 (GOV-11 §4.6): "who teaches Group A?" — answered from the group.
       // Closed intervals come back too and are shown: they are the answer to
       // "who taught it before?" (R4), not noise to filter out.
@@ -289,6 +301,15 @@ export default function GroupDetail() {
           <DetailItem label="Code" value={group.code} />
           <DetailItem label="Status" value={<StatusBadge status={group.status} />} />
           <DetailItem label="Capacity" value={`${group.min_capacity}–${group.max_capacity}`} />
+          {/* CAP-04 — read-only occupied-seat count (OD-G7). The occupancy
+              endpoint returns ACTIVE enrollments whose current_group_id is this
+              group; no other status participates. When the fetch fails or has
+              not completed, the value degrades to "—" rather than showing a
+              misleading 0. */}
+          <DetailItem
+            label="Occupied"
+            value={occupancy !== null ? String(occupancy) : '—'}
+          />
           <DetailItem label="Branch" value={group.branch ?? '—'} />
           <DetailItem label="Subject" value={subject} />
           <DetailItem label="Program" value={program} />
@@ -469,9 +490,24 @@ export default function GroupDetail() {
               Attendance is recorded per lesson. Open the workspace for this group, or a
               single lesson from the Schedule above.
             </p>
-            <Link className="btn btn-secondary" to={`/attendance/workspace?group_id=${group.id}`}>
-              Open attendance for this group
-            </Link>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Link className="btn btn-secondary" to={`/attendance/workspace?group_id=${group.id}`}>
+                Open attendance for this group
+              </Link>
+              {/* PILOT-HARDENING-F3 — a session created from here is a session
+                  OF THIS GROUP, so the group travels with the link and the
+                  form does not ask for it again. Gated on the same
+                  `attendance.create` the form itself enforces, so this offers
+                  no action the destination would refuse. */}
+              {canCreateSession ? (
+                <Link
+                  className="btn btn-secondary"
+                  to={`/attendance/sessions/new?group_id=${group.id}`}
+                >
+                  New Session
+                </Link>
+              ) : null}
+            </div>
           </div>
         </>
       ) : null}

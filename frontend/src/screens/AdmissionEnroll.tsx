@@ -2,19 +2,25 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   api,
+  GENDERS,
+  GUARDIAN_RELATIONSHIPS,
   type AdmissionRequest,
   type Curriculum,
   type Enrollment,
   type FinanceContract,
+  type GenderValue,
   type Group,
   type GroupTeacherAssignment,
   type Guardian,
+  type GuardianRelationshipValue,
   type LevelRef,
   type ReferenceItem,
   type Student,
   type StudentGuardian,
+  type StudentMaterializationPayload,
 } from '../api/client'
 import { searchStudents, studentDisplayName } from '../api/studentSearch'
+import { buildLevelContext, creatableOptions } from '../api/academicContext'
 import DataTable, { type Column } from '../components/DataTable'
 import { FilterBar, FilterField } from '../components/FilterBar'
 import PageHeader from '../components/PageHeader'
@@ -30,8 +36,10 @@ import {
 import {
   GUARDIAN_LINK_OPTIONAL,
   admissionEnrollmentGuidance,
+  enrollmentGroupGuidance,
   failureText,
   loadFailureText,
+  studentEnrollmentsPath,
 } from '../components/operatorGuidance'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied, permissionRequiredNote } from '../auth/permissionMessages'
@@ -45,13 +53,34 @@ import { permissionDenied, permissionRequiredNote } from '../auth/permissionMess
 // re-typed. That is not a UX preference — `RequestEnrollmentHandler` refuses a
 // handoff whose student, subject, program or level disagrees with the
 // admission's own anchors (422), so a form that offered to change them would be
-// offering an action the server rejects. The only inputs here are the two
-// things an admission may legitimately not carry: a student (Admission
-// materializes none — E-1) and a subject.
+// offering an action the server rejects.
+//
+// ACT-01 — ADMISSION IS THE SINGLE STUDENT INTAKE, and this screen is where
+// that shows most. It used to open with a global student search: the admission
+// materialized no student (E-1), so the receptionist had to find, in the whole
+// Students dataset, the person whose admission they were already holding. That
+// is now the exception and not the path.
+//
+//   * The normal path carries its own student. Confirming a request
+//     materializes the Student, so `admission.student_id` is set by the time
+//     this card opens and the card simply reads it — no search, no picking, no
+//     chance of enrolling the wrong person of the same name.
+//   * A request CONFIRMED before ACT-01 existed may still carry none (OWNER
+//     DECISION 3: those stay CONFIRMED and are never backfilled). For those,
+//     this card supplies what is missing and materializes the student FROM the
+//     admission — `POST /admission-requests/{id}/student`, idempotent, one
+//     student, linked back. It fabricates nothing: `missing_intake_data` names
+//     what the request owes, the operator answers it, and an unanswered field
+//     is left unsent so the server refuses rather than this screen guessing.
+//   * The manual search survives as an explicitly exceptional mechanism, for
+//     the applicant who was already a student before the admission was raised.
+//     It is behind a deliberate click and says what it is for.
 //
 // Boundaries this screen keeps, each one a ruling rather than a preference:
-//   * it creates nothing itself — Admission *requests* and the Enrollment BC
-//     creates (ADR-033 §8 / ACT-22), so the button posts to the admission;
+//   * it creates no enrollment itself — Admission *requests* and the Enrollment
+//     BC creates (ADR-033 §8 / ACT-22), so the button posts to the admission,
+//     and the student likewise comes from the Student BC through Admission's
+//     own route rather than from a `POST /students` typed here;
 //   * the enrollment is created with NO group (E-5), so a group is a second,
 //     separately authorized step (`enrollments.update`) that this card runs
 //     explicitly and reports on its own line — never silently folded into the
@@ -106,6 +135,13 @@ export default function AdmissionEnroll() {
   // REPAIR-04, wording only: whether the "register them on the Students page"
   // sentence may be printed. This card registers nobody either way.
   const canCreateStudent = has('students.create')
+  // ACT-01 — materializing the admission's own student needs both codes the
+  // route gates on: `admission.create`, because supplying intake data is
+  // reception recording its own, AND `students.create`, because the call ends
+  // in a `students` row written by the Student BC. Both are checked here for
+  // the same reason the CTA blocker exists — so the desk reads the refusal
+  // before the click rather than decoding a 403 after it.
+  const canMaterializeStudent = has('admission.create') && canCreateStudent
   // Wording only, likewise: linking a guardian happens on the student's own
   // Guardians tab and needs this claim, so the sentence naming it is printed
   // only where that tab would actually let the operator do it.
@@ -140,6 +176,14 @@ export default function AdmissionEnroll() {
   const [studentHits, setStudentHits] = useState<Student[] | null>(null)
   const [studentScan, setStudentScan] = useState<{ scanned: number; truncated: boolean } | null>(null)
   const [searching, setSearching] = useState(false)
+  // ACT-01 — the operator's own answers for a request confirmed before the
+  // intake required them, and the deliberate click that reveals the manual
+  // link. Both start empty: an empty select is an unanswered question, never a
+  // value, and it is never sent.
+  const [supplyGender, setSupplyGender] = useState<GenderValue | ''>('')
+  const [supplyRelationship, setSupplyRelationship] = useState<GuardianRelationshipValue | ''>('')
+  const [materializing, setMaterializing] = useState(false)
+  const [linkExisting, setLinkExisting] = useState(false)
 
   const [groups, setGroups] = useState<Group[] | null>(null)
   const [groupId, setGroupId] = useState('')
@@ -191,9 +235,12 @@ export default function AdmissionEnroll() {
     }
     void load()
   }, [canViewSubjects, canViewPrograms, canViewCurricula, canViewLevels])
-  // The student the admission already produced. Never created here: E-1 keeps
-  // student materialization out of Admission, and an enrolment is not a second
-  // registration form.
+  // The student the admission produced. ACT-01 makes that the normal case:
+  // confirming a request materializes the Student through the Student BC's own
+  // surface, so by the time this card opens `student_id` is set and this read
+  // is the whole "who is being enrolled" question. Nothing is created by this
+  // effect — where the id is absent, the Student section offers the admission's
+  // own materialization route rather than a second registration form.
   useEffect(() => {
     const id = admission?.student_id
     if (!id || !canViewStudents) { setStudent(null); return }
@@ -280,10 +327,16 @@ export default function AdmissionEnroll() {
     const named = codeName(p?.code, p?.name)
     return named || (canViewPrograms ? '—' : `— ${permissionRequiredNote('programs.view')}`)
   }
+  // R-2.1 — one form for a level on this screen, and it names the program the
+  // level belongs to. The academic-path grid already prints the admission's own
+  // program beside it, so the two agreeing is the point: a recommended or group
+  // level from a *different* program is now visible instead of reading as the
+  // same "L1 · Level 1" as everything else.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
   const levelLabel = (id?: string | null) => {
     if (!id) return '—'
     const l = levels.find((x) => x.id === id)
-    const named = codeName(l?.code, l?.name)
+    const named = l ? levelContext.optionLabel(l) : ''
     return named || (canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`)
   }
   const subjectLabel = (id?: string | null) => {
@@ -327,6 +380,19 @@ export default function AdmissionEnroll() {
   }
 
   const effectiveStudentId = admission?.student_id || pickedStudent?.id || ''
+  // ACT-01 — what this request still owes before it can produce its student,
+  // read from the server rather than worked out here. The list is derived from
+  // the record on every read, so it cannot go stale, and it is the ONLY thing
+  // this screen consults about missing intake data: guessing locally is how a
+  // default gets invented.
+  const missingIntake = admission?.missing_intake_data ?? []
+  const needsGender = missingIntake.includes('gender')
+  const needsRelationship = missingIntake.includes('guardian_relationship')
+  // In the operator's words. The tokens are the API's, and neither is printed.
+  const missingIntakeWords = [
+    needsGender ? 'the student’s gender' : '',
+    needsRelationship ? 'the guardian’s relationship to the applicant' : '',
+  ].filter(Boolean).join(' and ')
   // The contact reception typed on the request, as one string. Free text, and
   // named as such — it is not a guardian link and cannot become one from here.
   const guardianContact = [admission?.guardian_name, admission?.guardian_phone]
@@ -334,15 +400,74 @@ export default function AdmissionEnroll() {
     .join(' · ')
   // REPAIR-04 — what is still needed, phrased as the thing to do rather than as
   // a list of domain nouns ("student and subject"). Both clauses name a control
-  // this card actually renders: the student search in the Student section, the
+  // this card actually renders: the student action in the Student section, the
   // subject list in the Enrollment section. Neither is named when the operator
   // cannot reach it — the two branches below cover that.
+  //
+  // ACT-01 changed the first clause from "select the student" to creating it:
+  // the student comes from this admission, so the operator is sent to the
+  // button that produces it, not to a search across every student on file.
   const missing: string[] = []
   if (!effectiveStudentId) {
-    missing.push(canViewStudents ? 'select the student in the Student section above' : 'have someone with student access select the student')
+    missing.push(
+      canMaterializeStudent
+        ? (missingIntakeWords
+            ? `supply ${missingIntakeWords} and create the student in the Student section above`
+            : 'create the student from this admission in the Student section above')
+        : 'have someone with admission and student access create the student from this admission',
+    )
   }
   if (!subjectId) {
     missing.push(canViewSubjects ? 'choose the subject below' : 'have someone with subject access choose the subject')
+  }
+
+  // ACT-01 — the admission produces its own student. One POST to the ADMISSION
+  // (`/admission-requests/{id}/student`): this screen writes no `students` row
+  // and holds no student form, exactly as it creates no enrollment itself. The
+  // route is idempotent, so a double click, a refresh or a retry after a slow
+  // response still leaves exactly one student and one guardian link.
+  //
+  // Nothing is defaulted on the way out. A field the request still owes is sent
+  // only when the operator answered it; leaving it blank sends nothing and the
+  // server refuses by name, which is the whole point of OWNER DECISION 1 and 2.
+  // The guards below are the same refusal said earlier, in words, so the desk
+  // does not have to lose a round trip to learn it.
+  const materializeStudent = async () => {
+    if (!admissionId) return
+    const body: StudentMaterializationPayload = {}
+    if (needsGender) {
+      if (supplyGender === '') {
+        setError(
+          'Select the student’s gender — male or female. It is required to create the student and is never assumed on your behalf.',
+        )
+        return
+      }
+      body.gender = supplyGender
+    }
+    if (needsRelationship) {
+      if (supplyRelationship === '') {
+        setError(
+          'Select how this guardian is related to the applicant — father, mother or other. The link is not written without it.',
+        )
+        return
+      }
+      body.guardian_relationship = supplyRelationship
+    }
+    setMaterializing(true); setError(null)
+    const r = await api.materializeAdmissionStudent(admissionId, body)
+    setMaterializing(false)
+    if (!r.ok || !r.data) {
+      // The server's own refusal, in the operator's terms. A 400 here names the
+      // fields it is still short of — it is not a failure of this screen and is
+      // not retried for them.
+      setError(failureText(r.status, r.error, 'the student'))
+      return
+    }
+    // The request now carries its student, so the section above stops being a
+    // form and becomes the reading it is in the normal flow.
+    setAdmission(r.data)
+    setLinkExisting(false)
+    setStudentHits(null)
   }
 
   // ACT-22 — the button asks Admission; the Enrollment BC creates. Then, if a
@@ -433,6 +558,16 @@ export default function AdmissionEnroll() {
   // on. `next` is null wherever the workflow offers nothing this operator can
   // reach, and nothing is printed in its place.
   const guidance = admissionEnrollmentGuidance(admission.status, { canDecide, canNote })
+
+  // PILOT-HARDENING-F1 — the next step when the enrollment was created with no
+  // group, from the same helper EnrollmentForm uses: one business condition, one
+  // explanation, whichever screen the operator finished on. The helper owns the
+  // switch, so this is null when a group WAS assigned (the existing "Assigned to
+  // …" note stands, unchanged) and null when the group command itself failed
+  // (the existing ErrorState stands, unchanged).
+  const groupGuidance = outcome && !outcome.groupError
+    ? enrollmentGroupGuidance(outcome.groupAssigned, { canAssignGroup })
+    : null
 
   // FRONTEND V2 §24 PHASE 4 — the three lists on this card render through the
   // shared <DataTable> instead of three hand-rolled tables. They are rebuilt on
@@ -612,27 +747,108 @@ export default function AdmissionEnroll() {
             </div>
           ) : (
             <>
-              {/* REPAIR-04 — was "This admission has no student record on it, so
-                  the enrollment needs one. An admission never creates a student,
-                  and this card does not either…". The operator does not need to
-                  be told which bounded context materializes a student; they need
-                  to know what is missing and which control here supplies it. The
-                  Students page is named only where the operator can actually
-                  register one, and this card still creates nothing. */}
-              <p className="text-muted" role="note">
-                No student is selected yet, and enrolling needs one.
-                {canViewStudents
-                  ? ' Search for the student below and select them.'
-                  : ''}
-                {/* Both claims, not just `students.create`: the Students page
-                    itself is behind `students.view` (AppShell's nav gate), so a
-                    role that can create but not view has no page to be sent to
-                    — and cannot finish here anyway, because selecting the
-                    student is the step it is missing. */}
-                {canCreateStudent && canViewStudents
-                  ? ' If the student has never been registered, register them on the Students page first.'
-                  : ''}
+              {/* ACT-01 — Admission is the single student intake, so this is
+                  where the student is MADE, from this request. It replaces a
+                  paragraph that sent the operator to the Students page to
+                  register the applicant a second time, by hand, and then back
+                  here to find them again in a global search.
+
+                  A CONFIRMED request without a student is now the pre-ACT-01
+                  case only, and OWNER DECISION 3 rules exactly what may be done
+                  with it: it stays CONFIRMED, nothing is backfilled or inferred,
+                  the operator supplies what is missing, and the student is
+                  materialized from that. Every word below is written for that
+                  reading — "not yet", never "wrong". */}
+              <p className="text-muted" role="note" data-testid="student-not-materialized">
+                This admission has not produced its student yet. Creating it here is the normal
+                step: it uses this request&apos;s own applicant and guardian, and links the new
+                student back to this admission — so the enrollment below is for exactly this
+                person, with nobody to look up.
               </p>
+              {missingIntakeWords ? (
+                /* OWNER DECISION 3 — "the UI/API must clearly identify which
+                   required information is missing". The list is the server's,
+                   said in words, and the reason it is missing is said too: an
+                   operator who is told only "invalid" is an operator about to
+                   invent a value. */
+                <p className="text-muted" role="note" data-testid="missing-intake-data">
+                  This admission was confirmed before {missingIntakeWords} was required, so it is
+                  still needed. Nothing has been filled in on your behalf and nothing has been
+                  changed on the old record.
+                </p>
+              ) : null}
+              {!pickedStudent && canMaterializeStudent ? (
+                <div className="form-block" data-testid="materialize-student">
+                  {needsGender ? (
+                    <div className="field">
+                      <label className="label" htmlFor="materialize-gender">
+                        Gender <span aria-hidden="true">*</span>
+                      </label>
+                      <select
+                        id="materialize-gender"
+                        className="select"
+                        required
+                        aria-required="true"
+                        value={supplyGender}
+                        onChange={(e) => setSupplyGender(e.target.value as GenderValue | '')}
+                      >
+                        <option value="">Select gender</option>
+                        {GENDERS.map((g) => (
+                          <option key={g} value={g}>{g === 'MALE' ? 'Male' : 'Female'}</option>
+                        ))}
+                      </select>
+                      <p className="text-muted">
+                        Required to create the student, and never assumed on your behalf.
+                      </p>
+                    </div>
+                  ) : null}
+                  {needsRelationship ? (
+                    <div className="field">
+                      <label className="label" htmlFor="materialize-relationship">
+                        Guardian relationship <span aria-hidden="true">*</span>
+                      </label>
+                      <select
+                        id="materialize-relationship"
+                        className="select"
+                        required
+                        aria-required="true"
+                        value={supplyRelationship}
+                        onChange={(e) =>
+                          setSupplyRelationship(e.target.value as GuardianRelationshipValue | '')
+                        }
+                      >
+                        <option value="">Select the relationship</option>
+                        {GUARDIAN_RELATIONSHIPS.map((r) => (
+                          <option key={r} value={r}>{GUARDIAN_RELATIONSHIP_LABELS[r] ?? r}</option>
+                        ))}
+                      </select>
+                      <p className="text-muted">
+                        How {guardian?.full_name ?? 'the guardian on this request'} is related to{' '}
+                        {applicantName}. The link is recorded with this exact relationship and is
+                        not written without it.
+                      </p>
+                    </div>
+                  ) : null}
+                  <div className="form-actions">
+                    <button
+                      className="btn btn-primary"
+                      disabled={materializing}
+                      onClick={() => void materializeStudent()}
+                    >
+                      {materializing ? 'Creating the student…' : 'Create the student'}
+                    </button>
+                    <span className="text-muted">
+                      Creates one student from this admission and links it back. Pressing it twice,
+                      or retrying after a slow response, still leaves exactly one student.
+                    </span>
+                  </div>
+                </div>
+              ) : !pickedStudent ? (
+                <p className="text-muted">
+                  {permissionDenied(['admission.create', 'students.create'])} Creating the student
+                  from this admission needs both.
+                </p>
+              ) : null}
               {pickedStudent ? (
                 <>
                   <div className="detail-grid">
@@ -647,39 +863,84 @@ export default function AdmissionEnroll() {
                   </button>
                 </>
               ) : canViewStudents ? (
-                /* The search is a server search, so it reads as one: a labelled
-                   search bar whose only act is to ask the backend. The label
-                   keeps its exact wording — it is what the operator was told to
-                   type into — and the id now comes from FilterField's useId,
-                   which nothing outside this card referenced. */
-                <FilterBar
-                  label="Student search"
-                  onSubmit={() => void runStudentSearch()}
-                  actions={
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={searching}
-                      onClick={() => void runStudentSearch()}
-                    >
-                      {searching ? 'Searching…' : 'Search students'}
-                    </button>
-                  }
-                >
-                  <FilterField label="Find the student (name, code, phone or email)" wide>
-                    {(id) => (
-                      <input
-                        id={id}
-                        className="input"
-                        value={studentTerm}
-                        onChange={(e) => setStudentTerm(e.target.value)}
-                      />
-                    )}
-                  </FilterField>
-                </FilterBar>
-              ) : (
-                <p className="text-muted">{permissionDenied('students.view')} Searching for a student needs it.</p>
-              )}
+                /* The exception, and marked as one. ACT-01 makes Admission the
+                   single student intake, so searching the whole Students
+                   dataset is no longer how a receptionist reaches the student
+                   they are enrolling — it is how a person who was ALREADY a
+                   student before this admission was raised gets attached to it.
+                   That case is real and the architecture still carries it
+                   (`request-enrollment` accepts a `student_id` when the request
+                   holds none), so the search stays. It simply stops being the
+                   first thing on the card, and it costs a deliberate click that
+                   says what it is for.
+
+                   Nothing here creates a student: the search reads, the button
+                   selects, and the selection is sent with the enrollment. */
+                <div className="form-block" data-testid="exceptional-student-link">
+                  {!linkExisting ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setLinkExisting(true)}
+                      >
+                        Link an existing student instead
+                      </button>
+                      <p className="text-muted">
+                        Exceptional — only for an applicant who was already registered as a student
+                        before this admission was raised. Otherwise create the student above, so the
+                        record comes from this admission and carries its answers.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      {/* The search is a server search, so it reads as one: a
+                          labelled search bar whose only act is to ask the
+                          backend. The label keeps its exact wording — it is what
+                          the operator was told to type into — and the id comes
+                          from FilterField's useId, which nothing outside this
+                          card referenced. */}
+                      <FilterBar
+                        label="Student search"
+                        onSubmit={() => void runStudentSearch()}
+                        actions={
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={searching}
+                            onClick={() => void runStudentSearch()}
+                          >
+                            {searching ? 'Searching…' : 'Search students'}
+                          </button>
+                        }
+                      >
+                        <FilterField label="Find the student (name, code, phone or email)" wide>
+                          {(id) => (
+                            <input
+                              id={id}
+                              className="input"
+                              value={studentTerm}
+                              onChange={(e) => setStudentTerm(e.target.value)}
+                            />
+                          )}
+                        </FilterField>
+                      </FilterBar>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setLinkExisting(false)
+                          setStudentHits(null)
+                          setStudentScan(null)
+                          setStudentTerm('')
+                        }}
+                      >
+                        Cancel — create the student from this admission instead
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
               {studentHits && !pickedStudent ? (
                 studentHits.length === 0 ? (
                   <p className="text-muted">
@@ -808,7 +1069,9 @@ export default function AdmissionEnroll() {
                   onChange={(e) => setPickedSubjectId(e.target.value)}
                 >
                   <option value="">Choose the subject</option>
-                  {subjects.map((s) => (
+                  {/* R-2.3: the subject is chosen for a NEW enrollment, so a
+                      deactivated subject is not offered. */}
+                  {creatableOptions(subjects).map((s) => (
                     <option key={s.id} value={s.id}>{codeName(s.code, s.name)}</option>
                   ))}
                 </select>
@@ -833,6 +1096,8 @@ export default function AdmissionEnroll() {
             levels={levels}
             canViewLevels={canViewLevels}
             enrollmentLevelId={admission.level_id}
+            curricula={curricula}
+            programs={programs}
           />
           {/* ---------------------------------------------------------------
               Group — optional, and a second command. E-5 creates the enrollment
@@ -975,11 +1240,44 @@ export default function AdmissionEnroll() {
               a grouped one. */}
           {outcome.groupError ? (
             <ErrorState message={outcome.groupError} />
+          ) : groupGuidance ? (
+            /* PILOT-HARDENING-F1 — the group-less outcome, now with the way
+               forward named. This sentence used to send the operator to "the
+               group screens", which is not where Assign group lives: it is on
+               the student's own Enrollments tab. Guidance only — nothing here
+               assigns a group or activates the enrollment. */
+            <div role="note">
+              <p className="text-muted" style={{ margin: 0 }}>{groupGuidance.why}</p>
+              {canAssignGroup ? (
+                <>
+                  {groupGuidance.next ? (
+                    <p className="text-muted" style={{ marginTop: 4 }}>{groupGuidance.next}</p>
+                  ) : null}
+                  {effectiveStudentId ? (
+                    <Link
+                      className="btn btn-primary"
+                      style={{ marginTop: 8 }}
+                      to={studentEnrollmentsPath(effectiveStudentId)}
+                    >
+                      Assign group / continue enrollment
+                    </Link>
+                  ) : null}
+                </>
+              ) : (
+                /* No claim, no promise: the Assign group control does not exist
+                   on the destination tab for this principal, so the panel says
+                   which permission is missing in the app's own language and
+                   offers no workaround. Granting it is governance (F2), not
+                   something this card may imply. */
+                <p className="text-muted" style={{ marginTop: 4 }}>
+                  {permissionDenied('enrollments.update')} Assigning a group is done on the
+                  student&apos;s Enrollments tab by a colleague who has it.
+                </p>
+              )}
+            </div>
           ) : (
             <p className="text-muted" role="note">
-              {outcome.groupAssigned
-                ? `Assigned to ${groupLabel(groupId)}.`
-                : 'No group yet — assign one from the group screens when the placement is settled.'}
+              {`Assigned to ${groupLabel(groupId)}.`}
             </p>
           )}
           <div className="toolbar">

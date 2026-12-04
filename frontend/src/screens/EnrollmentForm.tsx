@@ -3,13 +3,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   api,
   type AdmissionRequest,
+  type Curriculum,
   type Enrollment,
   type EnrollmentPayload,
   type LevelRef,
+  type Program,
   type ReferenceItem,
   type Student,
   type StudentGuardian,
+  type Subject,
 } from '../api/client'
+import { buildLevelContext, creatableOptions, programsForSubject, UNASSIGNED_SUBJECT_MARKER } from '../api/academicContext'
 import { studentDisplayName } from '../api/studentSearch'
 import {
   EmptyState,
@@ -20,21 +24,24 @@ import {
 } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied, permissionRequiredNote } from '../auth/permissionMessages'
-import { failureText, loadFailureText } from '../components/operatorGuidance'
+import { failureText, loadFailureText, enrollmentGroupGuidance, studentEnrollmentsPath } from '../components/operatorGuidance'
 
 // Operational exposure — Enrollment form (student → enrollment → group).
-// Mirrors the certified EnrollmentCreate contract (extra=forbid):
-// student_id/subject_id/program_id/level_id/level_code/level_name required;
-// group_id optional; initial_status PENDING|WAITING_PLACEMENT|WAITING_PAYMENT
-// (default PENDING). level_code/level_name derive from the selected level
-// record (server data, never hardcoded). No tenant_id is ever sent.
+// D2 flexible academic depth: subject_id is always required; program_id and
+// level_id are optional and are omitted when the real structure does not use
+// them. When a level is present, curriculum is the UI-only parent used to
+// choose it, and level_code/level_name derive from the selected level record
+// (server data, never hardcoded). group_id remains optional;
+// initial_status PENDING|WAITING_PLACEMENT|WAITING_PAYMENT (default PENDING).
+// No tenant_id is ever sent.
 //
-// ACADEMIC-01 — the selectors form a genuinely dependent chain:
-//   Subject → Program → Curriculum → Level → Group
+// ACADEMIC-01 + D2 — the selectors form a dependent chain where each downstream
+// coordinate is optional:
+//   Subject → [Program → Curriculum → Level] → Group
 // Every downstream selector filters to values compatible with the selections
 // above it, downstream selections are cleared when an upstream one changes,
-// and the group selector is additionally constrained by subject + program +
-// level. The backend remains authoritative (the API rejects any unrelated
+// and the group selector matches the exact nullable subject/program/level
+// coordinates. The backend remains authoritative (the API rejects any unrelated
 // combination), so this is a usability layer, never a security boundary.
 //
 // ACT-29 (Enrollment V2) — this is the enrolment that starts from a STUDENT,
@@ -55,9 +62,9 @@ const INITIAL_STATUSES = ['PENDING', 'WAITING_PLACEMENT', 'WAITING_PAYMENT']
  *  (G-7 leaves live seat enforcement undecided, so this is not "seats free") and
  *  its own status. */
 interface GroupRef extends ReferenceItem {
-  subject_id?: string
-  program_id?: string
-  level_id?: string
+  subject_id?: string | null
+  program_id?: string | null
+  level_id?: string | null
   min_capacity?: number
   max_capacity?: number
   status?: string
@@ -69,24 +76,40 @@ export default function EnrollmentForm() {
   const { user } = useAuth()
 
   const canCreate = user?.permissions?.includes('enrollments.create') ?? false
+  // PILOT-HARDENING-F1 — read only, to decide what the success panel may promise.
+  // `enrollments.update` is the claim that gates Assign group on the Student 360
+  // Enrollments tab, so it is the same claim that decides whether this screen
+  // can offer that as a next step. Nothing here grants, widens or reinterprets
+  // it: a principal without it is told so, in the permission language the rest
+  // of the app already uses, and is not handed a button that would be refused.
+  const canAssignGroup = user?.permissions?.includes('enrollments.update') ?? false
   const canViewStudents = user?.permissions?.includes('students.view') ?? false
   const canViewAdmissions = user?.permissions?.includes('admission.view') ?? false
   const canEnrolFromAdmission = user?.permissions?.includes('admission.enroll') ?? false
-  const canLoadRefs =
-    (user?.permissions?.includes('subjects.view') ?? false) &&
-    (user?.permissions?.includes('programs.view') ?? false) &&
-    (user?.permissions?.includes('levels.view') ?? false) &&
-    (user?.permissions?.includes('groups.view') ?? false)
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
+  const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
+  const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
+  const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  const canViewGroups = user?.permissions?.includes('groups.view') ?? false
+  // D2: only Subject is required. Optional academic lists and the optional group
+  // list are loaded when permitted, but their absence does not block enrollment.
+  const canLoadRefs = canViewSubjects
+  const canLoadAnyRefs = canViewSubjects || canViewPrograms || canViewCurricula || canViewLevels || canViewGroups
 
-  const [subjects, setSubjects] = useState<ReferenceItem[] | null>(null)
-  const [programs, setPrograms] = useState<ReferenceItem[] | null>(null)
-  const [curricula, setCurricula] = useState<ReferenceItem[] | null>(null)
+  // R-2: authoritative shapes. Curriculum carries `program_id`, Program carries
+  // `subject_id` — which is what finally lets the Subject → Program link in the
+  // header comment above be real rather than aspirational — and all of them
+  // carry `is_active`.
+  const [subjects, setSubjects] = useState<Subject[] | null>(null)
+  const [programs, setPrograms] = useState<Program[] | null>(null)
+  const [curricula, setCurricula] = useState<Curriculum[] | null>(null)
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
   const [groups, setGroups] = useState<GroupRef[] | null>(null)
   const [student, setStudent] = useState<Student | null>(null)
   const [guardians, setGuardians] = useState<StudentGuardian[] | null>(null)
   const [confirmedAdmission, setConfirmedAdmission] = useState<AdmissionRequest | null>(null)
   const [refError, setRefError] = useState<string | null>(null)
+  const [groupError, setGroupError] = useState<string | null>(null)
   const [subjectId, setSubjectId] = useState('')
   const [programId, setProgramId] = useState('')
   const [curriculumId, setCurriculumId] = useState('')
@@ -95,15 +118,20 @@ export default function EnrollmentForm() {
   const [initialStatus, setInitialStatus] = useState('PENDING')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // PILOT-HARDENING-F1 — set only when a creation SUCCEEDED and the enrollment
+  // it created has no group. It replaces the form, the same "done" pattern
+  // AdmissionEnroll already uses, so the operator reads one outcome and cannot
+  // create a second enrollment by pressing the same button again.
+  const [created, setCreated] = useState<Enrollment | null>(null)
 
   useEffect(() => {
-    if (!canLoadRefs) return
+    if (!canLoadAnyRefs) return
     const load = async () => {
       const [s, p, c, l] = await Promise.all([
-        api.get<ReferenceItem[]>('/api/v1/subjects'),
-        api.get<ReferenceItem[]>('/api/v1/programs'),
-        api.get<ReferenceItem[]>('/api/v1/curricula'),
-        api.get<LevelRef[]>('/api/v1/levels'),
+        canViewSubjects ? api.get<Subject[]>('/api/v1/subjects') : api.noop<Subject[]>(),
+        canViewPrograms ? api.get<Program[]>('/api/v1/programs') : api.noop<Program[]>(),
+        canViewCurricula ? api.get<Curriculum[]>('/api/v1/curricula') : api.noop<Curriculum[]>(),
+        canViewLevels ? api.get<LevelRef[]>('/api/v1/levels') : api.noop<LevelRef[]>(),
       ])
       const failed = [s, p, c, l].filter((r) => !r.ok)
       if (failed.length > 0) {
@@ -113,29 +141,37 @@ export default function EnrollmentForm() {
         // else. Which lists loaded is unchanged.
         setRefError(failed.map((r) => loadFailureText(r.status, r.error, 'one of the reference lists')).join(' '))
       }
-      if (s.ok) setSubjects(s.data ?? [])
-      if (p.ok) setPrograms(p.data ?? [])
-      if (c.ok) setCurricula(c.data ?? [])
-      if (l.ok) setLevels(l.data ?? [])
+      setSubjects(s.ok ? (s.data ?? []) : [])
+      setPrograms(p.ok ? (p.data ?? []) : [])
+      setCurricula(c.ok ? (c.data ?? []) : [])
+      setLevels(l.ok ? (l.data ?? []) : [])
     }
     void load()
-  }, [canLoadRefs])
+  }, [canLoadAnyRefs, canViewSubjects, canViewPrograms, canViewCurricula, canViewLevels])
 
-  // ACT-29 — the groups are narrowed by the server on whichever of the three
-  // academic columns is chosen, instead of downloading a page of every group and
-  // filtering it here. The old read took only `limit`/`offset`, so a compatible
-  // group beyond the first page was simply invisible.
+  // ACT-29 + D2 — the groups are narrowed by the server on whichever academic
+  // coordinates are present. Absent program/level are themselves coordinates: the
+  // server cannot filter for NULL, so the local exact-match filter below removes
+  // groups that carry a program/level when the enrollment intentionally has none.
   useEffect(() => {
-    if (!canLoadRefs) return
-    const params: Record<string, string | number> = { limit: 100 }
-    if (subjectId) params.subject_id = subjectId
+    if (!canViewGroups || !subjectId) {
+      setGroups(null)
+      setGroupError(null)
+      return
+    }
+    const params: Record<string, string | number> = { limit: 100, subject_id: subjectId }
     if (programId) params.program_id = programId
     if (levelId) params.level_id = levelId
     void api.get<GroupRef[]>('/api/v1/groups', params).then((r) => {
-      if (r.ok) setGroups(Array.isArray(r.data) ? r.data : [])
-      else setRefError(loadFailureText(r.status, r.error, 'the groups for this choice'))
+      if (r.ok) {
+        setGroups(Array.isArray(r.data) ? r.data : [])
+        setGroupError(null)
+      } else {
+        setGroups(null)
+        setGroupError(loadFailureText(r.status, r.error, 'the groups for this choice'))
+      }
     })
-  }, [canLoadRefs, subjectId, programId, levelId])
+  }, [canViewGroups, subjectId, programId, levelId])
 
   // The student, by name — never by id. `students.view` owns this read, so
   // without it the form still works and simply says so.
@@ -168,25 +204,59 @@ export default function EnrollmentForm() {
     })
   }, [studentId, canViewAdmissions])
 
-  const loadingRefs = canLoadRefs && !refError && (
-    subjects === null || programs === null || curricula === null ||
-    levels === null || groups === null
+  const loadingRefs = canLoadAnyRefs && !refError && (
+    (canViewSubjects && subjects === null) ||
+    (canViewPrograms && programs === null) ||
+    (canViewCurricula && curricula === null) ||
+    (canViewLevels && levels === null) ||
+    (canViewGroups && subjectId !== '' && groups === null)
   )
 
-  // Groups constrained by the whole dependent chain. The server already applied
-  // these three filters; this repeats them locally so a stale list from an
-  // in-flight read can never offer an incompatible option for the instant before
-  // the new one lands.
+  // Groups constrained by the whole dependent chain, including intentionally empty
+  // program/level coordinates. A group with a program cannot be assigned to a
+  // subject-only enrollment, and vice versa.
   const visibleGroups = useMemo(() => {
-    if (!groups) return []
+    if (!groups || !subjectId) return []
     return groups.filter((g) =>
-      (!subjectId || g.subject_id === subjectId) &&
-      (!programId || g.program_id === programId) &&
-      (!levelId || g.level_id === levelId),
+      (g.subject_id ?? null) === subjectId &&
+      (g.program_id ?? null) === (programId || null) &&
+      (g.level_id ?? null) === (levelId || null),
     )
   }, [groups, subjectId, programId, levelId])
 
   const selectedGroup = visibleGroups.find((g) => g.id === groupId) ?? null
+
+  // R-2.1 — the Level is named from Program → Curriculum → Level. Without it the
+  // chain's last step offers "L1" six times over.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+
+  // R-2.2/R-2.3 — the dependent chain the header comment describes, now actually
+  // dependent at its first link: the Program list narrows to the chosen Subject
+  // through `program.subject_id`, which did not exist before this repair. A
+  // Program with no recorded Subject stays offerable (see `programsForSubject`).
+  // Every list is a creation selector here, so deactivated records are out.
+  const subjectOptions = useMemo(() => creatableOptions(subjects, subjectId), [subjects, subjectId])
+  const programOptions = useMemo(
+    () =>
+      subjectId
+        ? programsForSubject(creatableOptions(programs, programId), subjectId)
+        : [],
+    [programs, programId, subjectId],
+  )
+  const curriculumOptions = useMemo(
+    () =>
+      programId
+        ? creatableOptions(curricula, curriculumId).filter((c) => c.program_id === programId)
+        : [],
+    [curricula, curriculumId, programId],
+  )
+  const levelOptions = useMemo(
+    () =>
+      programId && curriculumId
+        ? creatableOptions(levels, levelId).filter((l) => l.curriculum_id === curriculumId)
+        : [],
+    [levels, levelId, curriculumId, programId],
+  )
 
   const resetGroup = () => setGroupId('')
 
@@ -198,24 +268,34 @@ export default function EnrollmentForm() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
-    const level = (levels ?? []).find((x) => x.id === levelId)
-    if (!subjectId || !programId || !curriculumId || !level) {
-      setError('Subject, program, curriculum and level are required to enroll a student.')
+    if (!subjectId) {
+      setError('Subject is required to enroll a student.')
+      return
+    }
+    const level = levelId ? (levels ?? []).find((x) => x.id === levelId) : undefined
+    if (levelId && (!programId || !curriculumId)) {
+      setError('A level requires its program and curriculum.')
+      return
+    }
+    if (levelId && !level) {
+      setError('The selected level could not be loaded.')
       return
     }
     if (groupId && !visibleGroups.some((g) => g.id === groupId)) {
-      setError('The selected group does not belong to the chosen subject, program and level.')
+      setError('The selected group does not match the chosen subject, program and level exactly.')
       return
     }
     const payload: EnrollmentPayload = {
       student_id: studentId,
       subject_id: subjectId,
-      program_id: programId,
-      level_id: levelId,
-      level_code: level.code,
-      level_name: level.name,
       group_id: groupId === '' ? null : groupId,
       initial_status: initialStatus as EnrollmentPayload['initial_status'],
+    }
+    if (programId) payload.program_id = programId
+    if (level && levelId) {
+      payload.level_id = levelId
+      payload.level_code = level.code
+      payload.level_name = level.name
     }
     setBusy(true)
     const r = await api.post<Enrollment>('/api/v1/enrollments', payload)
@@ -224,7 +304,78 @@ export default function EnrollmentForm() {
       setError(failureText(r.status, r.error, 'the enrollment'))
       return
     }
-    navigate(`/students/${studentId}`, { replace: true })
+    // PILOT-HARDENING-F1 — the created record decides what happens next, because
+    // what the server stored is what the operator now has to work with. The group
+    // is read the same way the Enrollments tab reads it
+    // (`group_id ?? current_group_id`), falling back to what was submitted only
+    // if the response names neither.
+    const createdEnrollment = r.data
+    const hasGroup = Boolean(
+      createdEnrollment.group_id ?? createdEnrollment.current_group_id ?? payload.group_id,
+    )
+    if (hasGroup) {
+      // Existing success behavior, untouched: an enrollment that already has its
+      // group needs no guidance, so the operator goes straight to the student.
+      navigate(`/students/${studentId}`, { replace: true })
+      return
+    }
+    // No group. Stay and say what the next step is, rather than navigating into a
+    // workspace where the operator has to rediscover it for themselves.
+    //
+    // This is guidance only. No group is assigned here and the enrollment is not
+    // activated: those stay the two separate commands they already are, performed
+    // by the operator on the tab that owns them.
+    setCreated(createdEnrollment)
+  }
+
+  // PILOT-HARDENING-F1 — the outcome of a creation that finished with no group.
+  // It REPLACES the form rather than sitting above it: the creation is done, and
+  // leaving a live form behind the outcome would invite a second enrollment for
+  // the same student.
+  if (created) {
+    // Derived from the created record, never from what the form believes it sent.
+    const guidance = enrollmentGroupGuidance(
+      Boolean(created.group_id ?? created.current_group_id),
+      { canAssignGroup },
+    )
+    return (
+      <div>
+        <Link to={`/students/${studentId}`}>← Student</Link>
+        <div className="card" style={{ marginTop: 8 }} role="status">
+          <h1 style={{ marginTop: 0 }}>{guidance?.state ?? 'Enrollment created'}</h1>
+          {created.status ? (
+            <p className="text-muted">
+              Status: <StatusBadge status={created.status} />
+            </p>
+          ) : null}
+          {guidance ? (
+            <>
+              <p>{guidance.why}</p>
+              {/* The next step is offered only to a principal who can actually
+                  take it. Without `enrollments.update` there is no Assign group
+                  control on the destination tab, so pointing at one would be a
+                  promise the app cannot keep. The operator is told which
+                  permission is missing, in the app's own permission language,
+                  and is offered no workaround — granting the claim is a
+                  governance decision, not something this panel may imply. */}
+              {canAssignGroup ? (
+                <>
+                  {guidance.next ? <p className="text-muted">{guidance.next}</p> : null}
+                  <Link className="btn btn-primary" to={studentEnrollmentsPath(studentId)}>
+                    Assign group / continue enrollment
+                  </Link>
+                </>
+              ) : (
+                <p className="text-muted">
+                  {permissionDenied('enrollments.update')} Assigning a group is done on the
+                  student&apos;s Enrollments tab by a colleague who has it.
+                </p>
+              )}
+            </>
+          ) : null}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -234,8 +385,19 @@ export default function EnrollmentForm() {
       {error ? <ErrorState message={error} /> : null}
       {!canLoadRefs ? (
         <div className="alert alert-info" role="note">
-          {permissionDenied(['subjects.view', 'programs.view', 'levels.view', 'groups.view'])} The
-          enrollment form needs those lists to offer a subject, program, level and group.
+          {permissionDenied('subjects.view')} The enrollment form needs the subject list because
+          subject is required. Program, level and group are optional (D2 flexible academic depth).
+        </div>
+      ) : (!canViewPrograms || !canViewCurricula || !canViewLevels || !canViewGroups) ? (
+        <div className="alert alert-info" role="note">
+          {permissionDenied(
+            [
+              !canViewPrograms && 'programs.view',
+              !canViewCurricula && 'curriculum.view',
+              !canViewLevels && 'levels.view',
+              !canViewGroups && 'groups.view',
+            ].filter((p): p is string => Boolean(p)),
+          )} The missing lists are optional. A subject-only enrollment can still be created.
         </div>
       ) : null}
       {refError ? (
@@ -311,70 +473,125 @@ export default function EnrollmentForm() {
           <div className="field">
             <label className="label" htmlFor="subject_id">Subject</label>
             <select id="subject_id" className="select" style={{ width: '100%' }} value={subjectId} onChange={(e) => {
+              // R-2.2: the Subject is now a real upstream link, so the three
+              // selections below it are cleared like every other upstream change
+              // in this chain — otherwise a Program belonging to the previous
+              // Subject would stay selected and the backend would reject it.
               setSubjectId(e.target.value)
+              setProgramId('')
+              setCurriculumId('')
+              setLevelId('')
               resetGroup()
             }}>
               <option value="">Select subject</option>
-              {(subjects ?? []).map((s) => (
+              {subjectOptions.map((s) => (
                 <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
               ))}
             </select>
           </div>
           <div className="field">
             <label className="label" htmlFor="program_id">Program</label>
-            <select id="program_id" className="select" style={{ width: '100%' }} value={programId} onChange={(e) => {
-              setProgramId(e.target.value)
-              setCurriculumId('')
-              setLevelId('')
-              resetGroup()
-            }}>
-              <option value="">Select program</option>
-              {(programs ?? []).map((p) => (
-                <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
+            <select
+              id="program_id"
+              className="select"
+              style={{ width: '100%' }}
+              value={programId}
+              disabled={!subjectId || !canViewPrograms}
+              onChange={(e) => {
+                setProgramId(e.target.value)
+                setCurriculumId('')
+                setLevelId('')
+                resetGroup()
+              }}
+            >
+              <option value="">No program</option>
+              {programOptions.map((p) => (
+                <option key={p.id} value={p.id}>{p.code} · {p.name}{p.subject_id ? '' : UNASSIGNED_SUBJECT_MARKER}</option>
               ))}
             </select>
+            <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+              Optional — choose only if this enrollment belongs to a program.
+            </p>
           </div>
           <div className="field">
             <label className="label" htmlFor="curriculum_id">Curriculum</label>
-            <select id="curriculum_id" className="select" style={{ width: '100%' }} value={curriculumId} onChange={(e) => {
-              setCurriculumId(e.target.value)
-              setLevelId('')
-              resetGroup()
-            }}>
-              <option value="">Select curriculum</option>
-              {(curricula ?? []).filter((c) => !programId || (c as { program_id?: string }).program_id === programId).map((c) => (
+            <select
+              id="curriculum_id"
+              className="select"
+              style={{ width: '100%' }}
+              value={curriculumId}
+              disabled={!programId || !canViewCurricula}
+              onChange={(e) => {
+                setCurriculumId(e.target.value)
+                setLevelId('')
+                resetGroup()
+              }}
+            >
+              <option value="">No curriculum</option>
+              {curriculumOptions.map((c) => (
                 <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
               ))}
             </select>
+            <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+              Optional — required only when a level is selected.
+            </p>
           </div>
           <div className="field">
             <label className="label" htmlFor="level_id">Level</label>
-            <select id="level_id" className="select" style={{ width: '100%' }} value={levelId} onChange={(e) => {
-              setLevelId(e.target.value)
-              resetGroup()
-            }}>
-              <option value="">Select level</option>
-              {(levels ?? []).filter((l) => !curriculumId || l.curriculum_id === curriculumId).map((l) => (
-                <option key={l.id} value={l.id}>{l.code} · {l.name}</option>
+            <select
+              id="level_id"
+              className="select"
+              style={{ width: '100%' }}
+              value={levelId}
+              disabled={!programId || !curriculumId || !canViewLevels}
+              onChange={(e) => {
+                setLevelId(e.target.value)
+                resetGroup()
+              }}
+            >
+              <option value="">No level</option>
+              {levelOptions.map((l) => (
+                <option key={l.id} value={l.id}>{levelContext.optionLabel(l)}</option>
               ))}
             </select>
-            {curriculumId && !(levels ?? []).some((l) => l.curriculum_id === curriculumId) ? (
+            <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+              Optional — choose only if this enrollment belongs to a level.
+            </p>
+            {curriculumId && levelOptions.length === 0 ? (
               <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
-                No levels exist for this curriculum yet. Configure a level first.
+                No levels exist for this curriculum yet. Configure a level first, or leave level empty.
               </p>
             ) : null}
           </div>
           <div className="field">
             <label className="label" htmlFor="group_id">Group (optional)</label>
-            <select id="group_id" className="select" style={{ width: '100%' }} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+            <select
+              id="group_id"
+              className="select"
+              style={{ width: '100%' }}
+              value={groupId}
+              disabled={!subjectId || !canViewGroups || groups === null}
+              onChange={(e) => setGroupId(e.target.value)}
+            >
               <option value="">No group yet</option>
               {visibleGroups.map((g) => (
                 <option key={g.id} value={g.id}>{g.code} · {g.name}</option>
               ))}
             </select>
+            {!canViewGroups ? (
+              <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                Group assignment is unavailable without permission to view groups. The enrollment can
+                still be created and assigned later.
+              </p>
+            ) : null}
+            {groupError ? (
+              <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                {groupError} The enrollment can still be created without a group.
+              </p>
+            ) : null}
             {groups && visibleGroups.length === 0 ? (
               <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
-                No groups match the selected subject, program and level. Create a compatible group
+                No groups match this exact subject, program and level. Create a compatible group
                 or leave the group empty (it can be assigned later).
               </p>
             ) : null}
@@ -407,7 +624,7 @@ export default function EnrollmentForm() {
           <p className="text-muted" style={{ marginTop: 16 }}>Loading academic references…</p>
         ) : null}
         <div className="toolbar" style={{ marginTop: 16 }}>
-          <button className="btn btn-primary" type="submit" disabled={busy || !canLoadRefs || refError !== null}>
+          <button className="btn btn-primary" type="submit" disabled={busy || !canLoadRefs || refError !== null || loadingRefs}>
             {busy ? 'Saving…' : 'Create enrollment'}
           </button>
           <Link className="btn btn-secondary" to={`/students/${studentId}`}>Cancel</Link>

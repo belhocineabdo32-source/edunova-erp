@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type EducationalSegmentValue, type Group, type GroupPayload, type LevelRef } from '../api/client'
+import { api, type Curriculum, type EducationalSegmentValue, type Group, type GroupPayload, type LevelRef, type Program, type Subject } from '../api/client'
+import { buildLevelContext, creatableOptions, programsForSubject, UNASSIGNED_SUBJECT_MARKER } from '../api/academicContext'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -10,14 +11,16 @@ import { permissionDenied } from '../auth/permissionMessages'
 // (app/schemas/group.py — extra=forbid; GroupStatus name-tokens
 // PLANNING/OPEN/ACTIVE/PAUSED/COMPLETED/ARCHIVED; min<=max capacity).
 // The form NEVER sends tenant_id — the backend resolves it server-side.
-// Create requires subject/program/level references (loaded from the
-// existing reference APIs when the user holds the view permissions).
+// D2 (Flexible Academic Depth): Create requires subject_id; program_id
+// and level_id are optional. When provided, they must reference valid
+// entities. Curriculum is UI-only navigation (not sent to backend).
 //
 // Registration UX-01: an optional Educational Segment (K/T/S/GA) is
 // explicit on the Group (RATIFIED — never derived). Choosing a Segment
 // makes the Group operational: the server generates the immutable code
 // (e.g. EN-K-L2-G01) and preserves any Code entered as legacy_source_code.
-// The final code is always server-authoritative.
+// The final code is always server-authoritative. D2 validation: segment
+// requires level_id (backend enforces EN-<SUBJECT>-<SEGMENT>-<LEVEL>-G<NN>).
 
 const GROUP_STATUSES = ['PLANNING', 'OPEN', 'ACTIVE', 'PAUSED', 'COMPLETED', 'ARCHIVED']
 const GROUP_SEGMENTS: EducationalSegmentValue[] = ['K', 'T', 'S', 'GA']
@@ -37,12 +40,6 @@ const EMPTY = {
   level_id: '',
 }
 
-interface Reference {
-  id: string
-  code: string
-  name: string
-}
-
 export default function GroupForm() {
   const { groupId } = useParams<{ groupId: string }>()
   const isEdit = groupId !== undefined
@@ -51,17 +48,24 @@ export default function GroupForm() {
 
   const requiredPermission = isEdit ? 'groups.update' : 'groups.create'
   const canAct = user?.permissions?.includes(requiredPermission) ?? false
-  const canLoadRefs =
-    (user?.permissions?.includes('subjects.view') ?? false) &&
-    (user?.permissions?.includes('programs.view') ?? false) &&
-    (user?.permissions?.includes('curriculum.view') ?? false) &&
-    (user?.permissions?.includes('levels.view') ?? false)
+  // D2: Subject is the only required academic coordinate. Program, Curriculum and
+  // Level improve navigation/selection when the real structure uses them, but a
+  // missing optional list must not block a subject-only group.
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
+  const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
+  const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
+  const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  const canLoadRefs = canViewSubjects || canViewPrograms || canViewCurricula || canViewLevels
 
   const [form, setForm] = useState({ ...EMPTY })
   const [initial, setInitial] = useState<Group | null>(null)
-  const [subjects, setSubjects] = useState<Reference[] | null>(null)
-  const [programs, setPrograms] = useState<Reference[] | null>(null)
-  const [curricula, setCurricula] = useState<Reference[] | null>(null)
+  // R-2: the reference rows in their authoritative shapes. The local
+  // {id, code, name} `Reference` interface they used to be held in could not
+  // carry `program_id`, `subject_id` or `is_active`, which is why the chain here
+  // was neither dependent nor lifecycle-aware.
+  const [subjects, setSubjects] = useState<Subject[] | null>(null)
+  const [programs, setPrograms] = useState<Program[] | null>(null)
+  const [curricula, setCurricula] = useState<Curriculum[] | null>(null)
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -71,18 +75,18 @@ export default function GroupForm() {
     if (!canLoadRefs) return
     const loadRefs = async () => {
       const [s, p, c, l] = await Promise.all([
-        api.get<Reference[]>('/api/v1/subjects'),
-        api.get<Reference[]>('/api/v1/programs'),
-        api.get<Reference[]>('/api/v1/curricula'),
-        api.get<LevelRef[]>('/api/v1/levels'),
+        canViewSubjects ? api.get<Subject[]>('/api/v1/subjects') : api.noop<Subject[]>(),
+        canViewPrograms ? api.get<Program[]>('/api/v1/programs') : api.noop<Program[]>(),
+        canViewCurricula ? api.get<Curriculum[]>('/api/v1/curricula') : api.noop<Curriculum[]>(),
+        canViewLevels ? api.get<LevelRef[]>('/api/v1/levels') : api.noop<LevelRef[]>(),
       ])
-      if (s.ok) setSubjects(s.data ?? [])
-      if (p.ok) setPrograms(p.data ?? [])
-      if (c.ok) setCurricula(c.data ?? [])
-      if (l.ok) setLevels(l.data ?? [])
+      setSubjects(s.ok ? (s.data ?? []) : [])
+      setPrograms(p.ok ? (p.data ?? []) : [])
+      setCurricula(c.ok ? (c.data ?? []) : [])
+      setLevels(l.ok ? (l.data ?? []) : [])
     }
     void loadRefs()
-  }, [canLoadRefs])
+  }, [canLoadRefs, canViewSubjects, canViewPrograms, canViewCurricula, canViewLevels])
 
   useEffect(() => {
     if (!isEdit || !groupId) return
@@ -113,6 +117,45 @@ export default function GroupForm() {
     void load()
   }, [isEdit, groupId])
 
+  // R-2.1 — the Level named from Program → Curriculum → Level. Declared before
+  // the permission guard below because hooks may not sit after an early return.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+
+  // R-2.3 — the academic chain on this screen is rendered for CREATE only (the
+  // edit form never shows it, because a Group's academic path is immutable after
+  // creation), so these are creation selectors without exception and deactivated
+  // records are excluded outright. R-2.2 — the Program list narrows to the chosen
+  // Subject through `program.subject_id`.
+  const subjectOptions = useMemo(
+    () => creatableOptions(subjects, form.subject_id),
+    [subjects, form.subject_id],
+  )
+  const programOptions = useMemo(
+    () =>
+      form.subject_id
+        ? programsForSubject(creatableOptions(programs, form.program_id), form.subject_id)
+        : [],
+    [programs, form.program_id, form.subject_id],
+  )
+  const curriculumOptions = useMemo(
+    () =>
+      form.program_id
+        ? creatableOptions(curricula, form.curriculum_id).filter(
+            (c) => c.program_id === form.program_id,
+          )
+        : [],
+    [curricula, form.curriculum_id, form.program_id],
+  )
+  const levelOptions = useMemo(
+    () =>
+      form.program_id && form.curriculum_id
+        ? creatableOptions(levels, form.level_id).filter(
+            (l) => l.curriculum_id === form.curriculum_id,
+          )
+        : [],
+    [levels, form.level_id, form.curriculum_id, form.program_id],
+  )
+
   if (!canAct) {
     return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
   }
@@ -127,8 +170,17 @@ export default function GroupForm() {
     const name = form.name.trim()
     const min = Number(form.min_capacity)
     const max = Number(form.max_capacity)
-    if (!code || !name) {
+    const segmentSelected = Boolean(form.segment)
+    if (!segmentSelected && (!code || !name)) {
       setError('Code and name are required.')
+      return
+    }
+    if (!name) {
+      setError('Name is required.')
+      return
+    }
+    if (!segmentSelected && !code) {
+      setError('Code is required when no educational segment is selected.')
       return
     }
     if (!Number.isInteger(min) || min < 1 || !Number.isInteger(max) || max < 1) {
@@ -139,18 +191,30 @@ export default function GroupForm() {
       setError('min_capacity cannot exceed max_capacity.')
       return
     }
-    if (!isEdit && (!form.subject_id || !form.program_id || !form.curriculum_id || !form.level_id)) {
-      setError('Subject, program, curriculum and level are required to create a group.')
-      return
+    if (!isEdit) {
+      if (!form.subject_id) {
+        setError('Subject is required to create a group.')
+        return
+      }
+      if (form.level_id && (!form.program_id || !form.curriculum_id)) {
+        setError('A level requires its program and curriculum.')
+        return
+      }
+      if (segmentSelected && !form.level_id) {
+        setError('An educational segment requires a level.')
+        return
+      }
     }
     setBusy(true)
     const payload: GroupPayload = {
-      code,
       name,
       branch: form.branch.trim() === '' ? null : form.branch.trim(),
       min_capacity: min,
       max_capacity: max,
       is_active: form.is_active === 'true',
+    }
+    if (code) {
+      payload.code = code
     }
     if (isEdit && initial) {
       // The certified GroupUpdate treats an explicit status as a lifecycle
@@ -164,8 +228,14 @@ export default function GroupForm() {
     }
     if (!isEdit) {
       payload.subject_id = form.subject_id
-      payload.program_id = form.program_id
-      payload.level_id = form.level_id
+      // D2: program_id/level_id are optional (flexible academic depth).
+      // Only send if provided.
+      if (form.program_id) {
+        payload.program_id = form.program_id
+      }
+      if (form.level_id) {
+        payload.level_id = form.level_id
+      }
       if (form.segment) {
         payload.segment = form.segment as EducationalSegmentValue
       }
@@ -197,11 +267,18 @@ export default function GroupForm() {
       <h1 style={{ marginTop: 8 }}>{isEdit ? 'Edit group' : 'Add group'}</h1>
       {notice ? <div className="alert alert-success">{notice}</div> : null}
       {error ? <ErrorState message={error} /> : null}
-      {!isEdit && !canLoadRefs ? (
+      {!isEdit && !canViewSubjects ? (
         <div className="alert alert-info" role="note" style={{ marginBottom: 12 }}>
-          {permissionDenied(['subjects.view', 'programs.view', 'curriculum.view', 'levels.view'])} A
-          new group needs those lists to name its subject, program, curriculum and level.
-          Editing existing groups remains available.
+          {permissionDenied('subjects.view')} A new group requires a subject, so this form cannot
+          submit without it.
+        </div>
+      ) : !isEdit && (!canViewPrograms || !canViewCurricula || !canViewLevels) ? (
+        <div className="alert alert-info" role="note" style={{ marginBottom: 12 }}>
+          {permissionDenied(
+            [!canViewPrograms && 'programs.view', !canViewCurricula && 'curriculum.view', !canViewLevels && 'levels.view']
+              .filter((p): p is string => Boolean(p)),
+          )} Program, curriculum, and level are optional (D2 flexible academic depth). A subject-only
+          group can still be created.
         </div>
       ) : null}
       <form className="card" onSubmit={submit}>
@@ -209,6 +286,12 @@ export default function GroupForm() {
           <div className="field">
             <label className="label" htmlFor="code">Code</label>
             <input id="code" className="input" style={{ width: '100%' }} maxLength={20} value={form.code} onChange={set('code')} />
+            {!isEdit ? (
+              <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                Required unless an educational segment is selected; with a segment, this is preserved
+                as the legacy source code.
+              </p>
+            ) : null}
           </div>
           <div className="field">
             <label className="label" htmlFor="name">Name</label>
@@ -238,45 +321,80 @@ export default function GroupForm() {
             <>
               <div className="field">
                 <label className="label" htmlFor="subject_id">Subject</label>
-                <select id="subject_id" className="select" style={{ width: '100%' }} value={form.subject_id} onChange={set('subject_id')}>
+                <select id="subject_id" className="select" style={{ width: '100%' }} value={form.subject_id} onChange={(e) => {
+                  // R-2.2: the Subject narrows the Program list, so the three
+                  // downstream selections are cleared with it.
+                  set('subject_id')(e)
+                  setForm((f) => ({ ...f, program_id: '', curriculum_id: '', level_id: '' }))
+                }}>
                   <option value="">Select subject</option>
-                  {(subjects ?? []).map((s) => (
+                  {subjectOptions.map((s) => (
                     <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
                   ))}
                 </select>
               </div>
               <div className="field">
                 <label className="label" htmlFor="program_id">Program</label>
-                <select id="program_id" className="select" style={{ width: '100%' }} value={form.program_id} onChange={(e) => {
-                  set('program_id')(e)
-                  setForm((f) => ({ ...f, curriculum_id: '', level_id: '' }))
-                }}>
-                  <option value="">Select program</option>
-                  {(programs ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
+                <select
+                  id="program_id"
+                  className="select"
+                  style={{ width: '100%' }}
+                  value={form.program_id}
+                  disabled={!form.subject_id || !canViewPrograms}
+                  onChange={(e) => {
+                    set('program_id')(e)
+                    setForm((f) => ({ ...f, curriculum_id: '', level_id: '' }))
+                  }}
+                >
+                  <option value="">No program</option>
+                  {programOptions.map((p) => (
+                    <option key={p.id} value={p.id}>{p.code} · {p.name}{p.subject_id ? '' : UNASSIGNED_SUBJECT_MARKER}</option>
                   ))}
                 </select>
+                <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                  Optional — choose only if this group belongs to a program.
+                </p>
               </div>
               <div className="field">
                 <label className="label" htmlFor="curriculum_id">Curriculum</label>
-                <select id="curriculum_id" className="select" style={{ width: '100%' }} value={form.curriculum_id} onChange={(e) => {
-                  set('curriculum_id')(e)
-                  setForm((f) => ({ ...f, level_id: '' }))
-                }}>
-                  <option value="">Select curriculum</option>
-                  {(curricula ?? []).filter((c) => !form.program_id || (c as { program_id?: string }).program_id === form.program_id).map((c) => (
+                <select
+                  id="curriculum_id"
+                  className="select"
+                  style={{ width: '100%' }}
+                  value={form.curriculum_id}
+                  disabled={!form.program_id || !canViewCurricula}
+                  onChange={(e) => {
+                    set('curriculum_id')(e)
+                    setForm((f) => ({ ...f, level_id: '' }))
+                  }}
+                >
+                  <option value="">No curriculum</option>
+                  {curriculumOptions.map((c) => (
                     <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
                   ))}
                 </select>
+                <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                  Optional — required only when a level is selected.
+                </p>
               </div>
               <div className="field">
                 <label className="label" htmlFor="level_id">Level</label>
-                <select id="level_id" className="select" style={{ width: '100%' }} value={form.level_id} onChange={set('level_id')}>
-                  <option value="">Select level</option>
-                  {(levels ?? []).filter((l) => !form.curriculum_id || l.curriculum_id === form.curriculum_id).map((l) => (
-                    <option key={l.id} value={l.id}>{l.code} · {l.name}</option>
+                <select
+                  id="level_id"
+                  className="select"
+                  style={{ width: '100%' }}
+                  value={form.level_id}
+                  disabled={!form.program_id || !form.curriculum_id || !canViewLevels}
+                  onChange={set('level_id')}
+                >
+                  <option value="">No level</option>
+                  {levelOptions.map((l) => (
+                    <option key={l.id} value={l.id}>{levelContext.optionLabel(l)}</option>
                   ))}
                 </select>
+                <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                  Optional — choose only if this group belongs to a level.
+                </p>
               </div>
               <div className="field">
                 <label className="label" htmlFor="segment">Educational Segment</label>
@@ -293,13 +411,18 @@ export default function GroupForm() {
         {!isEdit && form.segment ? (
           <div className="alert alert-info" role="note" style={{ marginTop: 12 }}>
             Educational Segment selected — the server will generate the immutable operational
-            group code ({form.subject_id ? 'Subject' : '<subject>'}-{form.segment}-Level-NN, e.g. EN-K-L2-G01)
+            group code ({form.subject_id ? 'Subject' : '<subject>'}-{form.segment}-{form.level_id ? 'Level' : '<level>'}-NN, e.g. EN-K-L2-G01)
             and preserve the Code you entered above as the legacy reference. Segment is explicit on the
             Group and never derived from age, grade, program, curriculum, publisher or textbook.
+            {!form.level_id ? ' Note: Segment requires a Level selection.' : ''}
           </div>
         ) : null}
         <div className="toolbar" style={{ marginTop: 16 }}>
-          <button className="btn btn-primary" type="submit" disabled={busy || (!isEdit && !canLoadRefs)}>
+          <button
+            className="btn btn-primary"
+            type="submit"
+            disabled={busy || (!isEdit && (!canViewSubjects || subjects === null))}
+          >
             {busy ? 'Saving…' : isEdit ? 'Save group' : 'Create group'}
           </button>
           <Link className="btn btn-secondary" to={isEdit ? `/groups/${groupId}` : '/groups'}>

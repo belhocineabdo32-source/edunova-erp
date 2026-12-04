@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { api, type Enrollment, type Group, type Student } from '../api/client'
+import { api, type Enrollment, type Group, type Program, type Student, type Subject } from '../api/client'
 import PageHeader from '../components/PageHeader'
 import DataTable, { type Column } from '../components/DataTable'
 import { EmptyState, StatusBadge } from '../components/ui'
@@ -10,7 +10,8 @@ import { loadFailureText } from '../components/operatorGuidance'
 import { studentDisplayName } from '../api/studentSearch'
 
 // P0 GATE 3 — human-readable enrollment rows.
-// Student → Subject/Program/Level → Group → Status. No UUID prefix as primary.
+// D2: Subject is required; Program/Level are optional academic depth.
+// Student → [Subject · Program · Level] → Group → Status. No UUID prefix as primary.
 //
 // FRONTEND V2 §9, §24 PHASE 4: the list keeps its two URL narrowings and its
 // four reads. It gains the shared table and a header that says which of the
@@ -36,10 +37,20 @@ export default function EnrollmentsList() {
   const canCreate = user?.permissions?.includes('enrollments.create') ?? false
   const canViewStudents = user?.permissions?.includes('students.view') ?? false
   const canViewGroups = user?.permissions?.includes('groups.view') ?? false
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
+  const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
+  // F5 — the per-row handoff INTO Finance. An enrollment carries the obligation
+  // (F-2) but ACT-29 leaves its contract uncreated until an operator makes one,
+  // so a row in this list is exactly the place that handoff was missing from.
+  // Navigation only: the row's own `id` goes to the form that already reads it,
+  // and this screen neither creates a contract nor asks whether one exists.
+  const canCreateContract = user?.permissions?.includes('finance.contract_create') ?? false
 
   const [enrollments, setEnrollments] = useState<Enrollment[] | null>(null)
   const [studentMap, setStudentMap] = useState<Map<string, string>>(new Map())
   const [groupMap, setGroupMap] = useState<Map<string, string>>(new Map())
+  const [subjectMap, setSubjectMap] = useState<Map<string, string>>(new Map())
+  const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -81,10 +92,22 @@ export default function EnrollmentsList() {
         if (r.ok) setGroupMap(new Map((r.data ?? []).map((g) => [g.id, codeName(g.code, g.name)])))
       })
     }
-  }, [canView, enrollments, canViewStudents, canViewGroups])
+    if (canViewSubjects) {
+      void api.get<Subject[]>('/api/v1/subjects').then((r) => {
+        if (r.ok) setSubjectMap(new Map((r.data ?? []).map((s) => [s.id, codeName(s.code, s.name)])))
+      })
+    }
+    if (canViewPrograms) {
+      void api.get<Program[]>('/api/v1/programs').then((r) => {
+        if (r.ok) setProgramMap(new Map((r.data ?? []).map((p) => [p.id, codeName(p.code, p.name)])))
+      })
+    }
+  }, [canView, enrollments, canViewStudents, canViewGroups, canViewSubjects, canViewPrograms])
 
   if (!canView) return <EmptyState title="No access" hint={permissionDenied('enrollments.view', { contact: true })} />
 
+  // D2: display academic context with optional Program/Level in the same column,
+  // never printing a raw id and honestly showing "—" for an absent coordinate.
   const columns: Column<Enrollment>[] = [
     {
       key: 'student',
@@ -92,9 +115,19 @@ export default function EnrollmentsList() {
       cell: (e) => <Link to={`/students/${e.student_id}`}>{studentMap.get(e.student_id) ?? '—'}</Link>,
     },
     {
-      key: 'level',
-      header: 'Level',
-      cell: (e) => [e.level_code, e.level_name].filter(Boolean).join(' · ') || '—',
+      key: 'academic',
+      header: 'Academic',
+      cell: (e) => {
+        const subject = e.subject_id ? subjectMap.get(e.subject_id) ?? (canViewSubjects ? '—' : '— name hidden') : '—'
+        const program = e.program_id ? programMap.get(e.program_id) ?? (canViewPrograms ? '—' : '— name hidden') : null
+        const level = [e.level_code, e.level_name].filter(Boolean).join(' · ') || null
+        return (
+          <>
+            <div>{level ?? 'No level'}</div>
+            <div className="text-xs text-muted">{[subject, program].filter(Boolean).join(' · ')}</div>
+          </>
+        )
+      },
     },
     {
       key: 'group',
@@ -110,7 +143,22 @@ export default function EnrollmentsList() {
       header: '',
       align: 'end',
       className: 'row-actions',
-      cell: (e) => <Link to={`/students/${e.student_id}`}>Student</Link>,
+      cell: (e) => (
+        <>
+          <Link to={`/students/${e.student_id}`}>Student</Link>
+          {canCreateContract ? (
+            <>
+              {' · '}
+              <Link
+                data-testid={`finance-handoff-${e.id}`}
+                to={`/finance/contracts/new?enrollment_id=${e.id}`}
+              >
+                Contract
+              </Link>
+            </>
+          ) : null}
+        </>
+      ),
     },
   ]
 

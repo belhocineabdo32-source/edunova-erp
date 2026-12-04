@@ -110,6 +110,18 @@ export const GUARDIAN_RELATIONSHIP_LABELS: Record<string, string> = {
   OTHER: 'Other',
 }
 
+// ACT-01 (Admission as the single student intake): the same rule for the
+// applicant's gender (applicant_gender.py). Two keys, which is the whole enum —
+// there is deliberately no third. `students.gender` is NOT NULL with exactly
+// MALE and FEMALE and no ratified default, so a label map that carried
+// "Unknown" or "Unspecified" would be offering a value the schema refuses and
+// inviting the fabrication OWNER DECISION 1 forbids. Where the gender is not
+// known, the screen says it is not known; it does not reach for a fourth word.
+export const GENDER_LABELS: Record<string, string> = {
+  MALE: 'Male',
+  FEMALE: 'Female',
+}
+
 // ACT-30 (Groups + Teacher Assignment V2): the ratified assignment roles
 // (teacher_assignment/value_objects.py AssignmentRole, R3) — exactly these
 // three, which is the whole enum. The labels describe the teaching role only;

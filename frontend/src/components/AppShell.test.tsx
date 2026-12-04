@@ -167,7 +167,11 @@ describe('AppShell (permission-aware navigation)', () => {
   })
 
   it('shows the quick-actions menu only for permitted create actions (UX-01)', async () => {
-    seedBackend(['students.view', 'students.create'])
+    // ACT-01 — the menu's new-student entry is Admission's, so the claim that
+    // puts something in it is `admission.create`. `students.create` alone no
+    // longer names an action here: the direct /students/new quick action was
+    // retired when Admission became the single intake.
+    seedBackend(['students.view', 'admission.create'])
     render(
       <MemoryRouter>
         <AuthProvider>
@@ -179,6 +183,31 @@ describe('AppShell (permission-aware navigation)', () => {
     )
     screen.getByTestId('do-login').click()
     await waitFor(() => expect(screen.getByRole('button', { name: /^New$/ })).toBeTruthy())
+  })
+
+  // ACT-01 — the navigation half of "Admission is the single student intake".
+  // "New Registration" is the label an operator looks for when they mean
+  // "register this new student"; it now starts an Admission request instead of
+  // opening the wizard that posted straight to /students.
+  it('starts a new registration at Admission, not at the direct student form', async () => {
+    seedBackend(['admission.view', 'admission.create', 'students.view', 'students.create'])
+    const { container } = render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginHarness>
+            <AppShell />
+          </LoginHarness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByText('New Registration')).toBeTruthy())
+    const link = screen.getByText('New Registration').closest('a')
+    expect(link?.getAttribute('href')).toBe('/admissions/new')
+    // The retired wizard route is not reachable from the shell at all.
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+    expect(hrefs).not.toContain('/intake/new')
+    expect(hrefs).not.toContain('/students/new')
   })
 
   it('shows the Reception nav when any reception-relevant permission is held (UX-03)', async () => {

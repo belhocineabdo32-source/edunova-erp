@@ -22,15 +22,24 @@ interface MockOptions {
   lessons?: unknown
   enrollmentsStatus?: number
   permissions?: string[]
+  occupancy?: unknown
+  occupancyStatus?: number
 }
 
-function seedBackend({ enrollments, lessons = [], enrollmentsStatus = 200, permissions = ['groups.view'] }: MockOptions) {
+function seedBackend({ enrollments, lessons = [], enrollmentsStatus = 200, permissions = ['groups.view'], occupancy, occupancyStatus = 200 }: MockOptions) {
   const fetchMock = vi.fn(async (url: RequestInfo) => {
     const u = String(url)
     if (u.endsWith('/auth/login')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok', refresh_token: 'rt' }) } as Response
     if (u.endsWith('/users/me')) return { ok: true, status: 200, json: async () => ({ user_id: 'u1', roles: ['SA'], permissions, tenant_id: 't1' }) } as Response
     if (u.endsWith(`/groups/${GROUP}`)) {
       return { ok: true, status: 200, json: async () => ({ id: GROUP, code: 'G-A1', name: 'Group A1', min_capacity: 1, max_capacity: 30, status: 'PLANNING', subject_id: 'sub-1', program_id: 'prg-1', level_id: 'lvl-1' }) } as Response
+    }
+    // CAP-04 — the occupancy endpoint returns { group_id, occupied_count }.
+    // Default: 0 occupied seats. Tests override via the `occupancy` option.
+    if (u.includes('/occupancy')) {
+      const ok = occupancyStatus >= 200 && occupancyStatus < 300
+      const body = ok ? (occupancy ?? { group_id: GROUP, occupied_count: 0 }) : occupancy ?? { detail: { code: 'HTTP_ERROR', message: 'boom' } }
+      return { ok, status: occupancyStatus, json: async () => body } as Response
     }
     if (u.endsWith('/subjects')) return { ok: true, status: 200, json: async () => ([{ id: 'sub-1', code: 'ENG', name: 'English' }]) } as Response
     if (u.endsWith('/programs')) return { ok: true, status: 200, json: async () => ([{ id: 'prg-1', code: 'PRG-ENG', name: 'English Program' }]) } as Response
@@ -170,5 +179,80 @@ describe('GroupDetail enrollment response handling', () => {
     // The students table shows the student name instead of the raw UUID.
     expect(screen.getByText('S1 · Ada Lovelace')).toBeTruthy()
     expect(screen.queryByText('stu-1')).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// CAP-04 — Occupancy visibility (OD-G7).
+//
+// The occupied count comes from GET /groups/{id}/occupancy, which returns the
+// number of ACTIVE enrollments whose current_group_id is this group. The
+// endpoint is read-only, tenant-scoped, and gated on groups.view.
+//
+// G-7 rule: a seat is occupied iff enrollment.status == ACTIVE AND
+// enrollment.current_group_id == group_id. No other status participates.
+// ---------------------------------------------------------------------------
+
+describe('GroupDetail — CAP-04 occupancy visibility (OD-G7)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('displays the occupied count next to capacity', async () => {
+    renderGroupDetail({
+      enrollments: [],
+      occupancy: { group_id: GROUP, occupied_count: 5 },
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    // The occupancy label and count are rendered in the Overview detail-grid.
+    expect(screen.getByText('Occupied')).toBeTruthy()
+    expect(screen.getByText('5')).toBeTruthy()
+  })
+
+  it('shows "0" when no seats are occupied', async () => {
+    renderGroupDetail({
+      enrollments: [],
+      occupancy: { group_id: GROUP, occupied_count: 0 },
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    expect(screen.getByText('Occupied')).toBeTruthy()
+    expect(screen.getByText('0')).toBeTruthy()
+  })
+
+  it('degrades to "—" when the occupancy endpoint fails', async () => {
+    renderGroupDetail({
+      enrollments: [],
+      occupancyStatus: 500,
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    // Occupancy degrades gracefully — the group detail is still rendered.
+    expect(screen.getByText('Occupied')).toBeTruthy()
+    // No error banner from the occupancy failure — it is additive.
+    expect(screen.queryByText('boom')).toBeNull()
+  })
+
+  it('shows the occupied count even when the roster is empty', async () => {
+    // The roster may be empty (enrollment list is a different read) while
+    // the occupancy endpoint returns a positive count from ACTIVE enrollments
+    // whose current_group_id matches but whose student data was not loaded
+    // in the enrollment list. This tests that occupancy is an independent
+    // read model, not derived from the roster table.
+    renderGroupDetail({
+      enrollments: [],
+      occupancy: { group_id: GROUP, occupied_count: 3 },
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    expect(screen.getByText('3')).toBeTruthy()
+  })
+
+  it('occupancy fetch is a separate read — group still renders if it fails', async () => {
+    renderGroupDetail({
+      enrollments: [{ id: 'enr-1', student_id: 'stu-1', group_id: GROUP, status: 'ACTIVE' }],
+      occupancyStatus: 500,
+    })
+    await waitFor(() => expect(screen.getByText('Group A1')).toBeTruthy())
+    // Group detail is unaffected by the occupancy failure.
+    expect(screen.getByText('G-A1')).toBeTruthy()
+    expect(screen.getByText('Occupied')).toBeTruthy()
+    // No error banner from the occupancy failure — it is additive.
+    expect(screen.queryByText('boom')).toBeNull()
   })
 })

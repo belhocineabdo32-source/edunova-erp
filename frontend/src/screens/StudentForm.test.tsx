@@ -373,6 +373,65 @@ describe('StudentForm — the guardian captured at registration (ACT-26)', () =>
   })
 })
 
+// ---------------------------------------------------------------------------
+// ACT-01 — Student management is PRESERVED; only the intake entry moved.
+//
+// Admission became the single operational way to register a new student, and the
+// mandate is explicit that this is not a deletion: *"If /students/new or Add
+// Student is required for existing administrative operations, preserve Student
+// management."* So the direct form stays where it was, still gated on
+// `students.create`, still POSTing to /students — it is simply no longer what
+// "New Registration" points at. QuickActions and AppShell route that to
+// /admissions/new now, and each says so in its own tests.
+//
+// What is deliberately NOT asserted here is any change to this form's own gender
+// select. ACT-01's no-fabrication rule was scoped to the Admission intake path,
+// and widening it into StudentForm would be the unrelated cleanup the mandate
+// forbids: its raw `MALE`/`FEMALE` options are pre-existing presentation debt,
+// reported rather than silently repaired.
+// ---------------------------------------------------------------------------
+describe('StudentForm — still the administrative path after ACT-01', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('is reached from the Students list, creates a student, and is not routed through Admission', async () => {
+    const calls = seedBackend(['students.view', 'students.create'])
+    render(
+      <MemoryRouter initialEntries={['/students']}>
+        <AuthProvider>
+          <Harness>
+            <LocationProbe />
+            <Routes>
+              <Route path="/students" element={<StudentsList />} />
+              <Route path="/students/new" element={<StudentForm />} />
+              <Route path="/students/:studentId" element={<div data-testid="detail-route">detail</div>} />
+              {/* Mounted so a hijack would be visible as an arrival rather than
+                  inferred from a form that failed to appear. */}
+              <Route path="/admissions/new" element={<div data-testid="admission-route">admission</div>} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+
+    const add = await waitFor(() => screen.getByRole('link', { name: '+ Add Student' }))
+    expect(add.getAttribute('href')).toBe('/students/new')
+    fireEvent.click(add)
+    await waitFor(() => expect(currentUrl()).toBe('/students/new'))
+    expect(screen.queryByTestId('admission-route')).toBeNull()
+
+    await fillRequired()
+    fireEvent.click(screen.getByRole('button', { name: 'Create student' }))
+    await waitFor(() => expect(screen.getByTestId('detail-route')).toBeTruthy())
+
+    // The write is still this form's own POST /students: ACT-01 added no second
+    // registration implementation and removed none.
+    const posts = calls.filter((c) => c.url === '/students' && (c.init?.method ?? 'GET') === 'POST')
+    expect(posts.length).toBe(1)
+    expect(calls.filter((c) => c.url.startsWith('/admission-requests'))).toEqual([])
+  })
+})
+
 // Accessor so tests can inspect the stubbed fetch calls after re-renders.
 function fetchMockCalls(): FetchCall[] {  // The stubbed fetch mock instance is the last stub — expose via global.
   const m = globalThis.fetch as unknown as { mock?: { calls: Array<[unknown, unknown]> } }

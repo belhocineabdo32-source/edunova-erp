@@ -3,6 +3,17 @@
 // Every entry maps to an EXISTING route and an EXISTING create permission.
 // No invented capabilities: if the permission is not held, the action is
 // not shown (backend remains authoritative).
+//
+// ACT-01 — Admission is the SINGLE operational entry point for registering a
+// new student. This menu used to offer two parallel ways to start one:
+// "New Student" → `/students/new` (a direct `POST /students` that skipped
+// placement, the management decision and confirmation) and "New Registration"
+// → `/admissions/new`. They are now one entry pointing at Admission.
+//
+// `/students/new` is NOT deleted — Student management stays available for the
+// administrative work it is for, reached from the Students list. What changed
+// is which action an operator is offered when their intent is "register a new
+// student": that one goes through Admission.
 
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -16,7 +27,6 @@ interface QuickAction {
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'New Student', to: '/students/new', permission: 'students.create', icon: '👤' },
   { label: 'New Registration', to: '/admissions/new', permission: 'admission.create', icon: '📋' },
   { label: 'New Teacher', to: '/teachers/new', permission: 'teachers.create', icon: '👩‍🏫' },
   { label: 'New Group', to: '/groups/new', permission: 'groups.create', icon: '🏫' },

@@ -115,9 +115,15 @@ export default function EnrollmentsTab({
     [picker, enrollments],
   )
 
-  // ASSIGN narrows to the groups on the enrollment's own academic path. The
-  // ratified TRANSFER (ADR-029 §7.2) deliberately does NOT narrow: moving a
-  // student to a different subject or level is the point of a terminal
+  // ASSIGN narrows to groups on the enrollment's own academic coordinates
+  // (D2). Subject is always present; program and level are optional. Absent
+  // program/level are themselves coordinates: a subject-only enrollment may
+  // only join a subject-only group, not one that carries a program/level. The
+  // server cannot filter for NULL, so the local filter below enforces the
+  // exact nullable match.
+  //
+  // The ratified TRANSFER (ADR-029 §7.2) deliberately does NOT narrow: moving
+  // a student to a different subject or level is the point of a terminal
   // transfer. Either way this is a convenience, never the rule — the backend
   // re-validates every assignment against the PERSISTED enrollment
   // (ACADEMIC-01), so a request built by hand for an incompatible group is
@@ -128,27 +134,36 @@ export default function EnrollmentsTab({
       return
     }
     const enr = pickerEnrollment
-    if (!enr?.subject_id || !enr.program_id || !enr.level_id) {
-      // Without all three coordinates there is nothing to narrow ON; showing
-      // the full list is honest, and the server still decides.
+    if (!enr?.subject_id) {
+      // Without even a subject there is nothing to narrow ON; showing the full
+      // list is honest, and the server still decides.
       setCompatibleGroups(null)
       return
     }
+    const params: Record<string, string | number> = { subject_id: enr.subject_id, limit: 100 }
+    if (enr.program_id) params.program_id = enr.program_id
+    if (enr.level_id) params.level_id = enr.level_id
     let cancelled = false
     setCompatibleBusy(true)
     void api
-      .get<Group[]>('/api/v1/groups', {
-        subject_id: enr.subject_id,
-        program_id: enr.program_id,
-        level_id: enr.level_id,
-        limit: 100,
-      })
+      .get<Group[]>('/api/v1/groups', params)
       .then((r) => {
         if (cancelled) return
         setCompatibleBusy(false)
+        const wantedProgram = enr.program_id ?? null
+        const wantedLevel = enr.level_id ?? null
         setCompatibleGroups(
           r.ok
-            ? new Map((r.data ?? []).map((x) => [x.id, [x.code, x.name].filter(Boolean).join(' · ')]))
+            ? new Map(
+                (r.data ?? [])
+                  .filter(
+                    (x) =>
+                      (x.subject_id ?? null) === enr.subject_id &&
+                      (x.program_id ?? null) === wantedProgram &&
+                      (x.level_id ?? null) === wantedLevel,
+                  )
+                  .map((x) => [x.id, [x.code, x.name].filter(Boolean).join(' · ')]),
+              )
             : null,
         )
       })

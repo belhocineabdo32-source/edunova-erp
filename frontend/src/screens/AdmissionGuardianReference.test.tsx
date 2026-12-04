@@ -140,8 +140,8 @@ function renderAt(path: string, opts: SeedOptions = {}) {
   return calls
 }
 
-/** Fill the four required references so the form is submittable. */
-async function fillForm({ firstName = 'Ann', lastName = 'Applicant' } = {}) {
+/** Fill the required references so the form is submittable. */
+async function fillForm({ firstName = 'Ann', lastName = 'Applicant', gender = 'FEMALE' } = {}) {
   await waitFor(() => expect(screen.getByLabelText('First name')).toBeTruthy())
   fireEvent.change(screen.getByLabelText('First name'), { target: { value: firstName } })
   fireEvent.change(screen.getByLabelText('Last name'), { target: { value: lastName } })
@@ -152,6 +152,21 @@ async function fillForm({ firstName = 'Ann', lastName = 'Applicant' } = {}) {
   fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
   fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
   fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+  // ACT-01 (OWNER DECISION 1) — gender is a required answer now, and the select
+  // starts empty. These tests are about the guardian reference, so they answer
+  // it and move on; a value is chosen rather than defaulted, which is the whole
+  // point of the field having a placeholder instead of a preselection.
+  fireEvent.change(screen.getByLabelText(/Gender/), { target: { value: gender } })
+}
+
+/** ACT-01 (OWNER DECISION 2) — the relationship is owed whenever a guardian is
+ * referenced, so every test below that picks one answers it before submitting.
+ * The control exists only while one is picked, hence the lookup rather than a
+ * fixed selector. */
+function selectRelationship(value = 'FATHER') {
+  // A regex, not the exact string: the label ends in the `aria-hidden` asterisk,
+  // so its text node is "Relationship to applicant " and an exact match misses.
+  fireEvent.change(screen.getByLabelText(/Relationship to applicant/), { target: { value } })
 }
 
 async function searchGuardians(term = 'Karim') {
@@ -169,6 +184,7 @@ describe('AdmissionForm — guardian reuse (ACT-27)', () => {
     await fillForm()
     await searchGuardians()
     fireEvent.click(await screen.findByRole('button', { name: 'Use this guardian' }))
+    selectRelationship()
     submit()
     await waitFor(() => expect(createPosts(calls)).toHaveLength(1))
     const body = createPosts(calls)[0].body!
@@ -243,6 +259,7 @@ describe('AdmissionForm — no synchronisation in either direction (§18.6)', ()
     // Selecting after typing must not overwrite what was typed, and the typed
     // text must not veto the selection. Nothing reconciles the two.
     expect((screen.getByLabelText('Guardian name') as HTMLInputElement).value).toBe('Someone Else')
+    selectRelationship()
     submit()
     await waitFor(() => expect(createPosts(calls)).toHaveLength(1))
     expect(createPosts(calls)[0].body).toMatchObject({
@@ -266,6 +283,7 @@ describe('AdmissionForm — the operator picks, the software does not (§18.10 i
     expect(buttons).toHaveLength(2)
     expect(screen.queryByText(/Selected guardian:/)).toBeNull()
     fireEvent.click(buttons[1])
+    selectRelationship('MOTHER')
     submit()
     await waitFor(() => expect(createPosts(calls)).toHaveLength(1))
     expect(createPosts(calls)[0].body!.guardian_id).toBe('grd-2')
@@ -288,6 +306,7 @@ describe('AdmissionForm — the operator picks, the software does not (§18.10 i
     await fillForm({ firstName: 'Ada' })
     await searchGuardians()
     fireEvent.click(await screen.findByRole('button', { name: 'Use this guardian' }))
+    selectRelationship()
     submit()
     await waitFor(() => expect(createPosts(calls)).toHaveLength(1))
     // The reference the sibling's request carries is the same row, reached by
@@ -313,6 +332,7 @@ describe('AdmissionForm — no guardian registration from here (§18.10 item 9)'
     await fillForm()
     await searchGuardians()
     fireEvent.click(await screen.findByRole('button', { name: 'Use this guardian' }))
+    selectRelationship()
     submit()
     await waitFor(() => expect(createPosts(calls)).toHaveLength(1))
     const writes = guardianCalls(calls).filter((c) => c.method !== 'GET')

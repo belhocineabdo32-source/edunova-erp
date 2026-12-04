@@ -1,15 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type AcademicYear, type ClassItem, type ClassPayload, type ReferenceItem } from '../api/client'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
+import { creatableOptions, INACTIVE_MARKER, isRetainedInactive } from '../api/academicContext'
 
 // Class create/edit form — mirrors the certified ClassCreate/ClassUpdate
 // contracts (extra=forbid): code/name/program_id/academic_year_id required
 // on create; capacity (ge 1, default 30) and display_order (ge 1,
 // default 1); is_active NOT accepted on create (backend owns it);
 // the is_active lifecycle edge is handled on the list screen.
+//
+// R-2.3 case B — this is the one screen that offers a Program selector while
+// EDITING an existing record, so it is the one screen that needs the retained
+// value: a deactivated Program is not offerable to a new class, but if the class
+// being edited already sits under one, dropping it from the list would blank
+// `program_id` on the next save. It stays selected, marked inactive.
 
 export default function ClassForm() {
   const { classId } = useParams<{ classId: string }>()
@@ -69,6 +76,15 @@ export default function ClassForm() {
     }
     void load()
   }, [isEdit, classId])
+
+  // Declared before the permission guard below, because hooks may not sit after
+  // an early return. Academic years are deliberately untouched: R-2 excludes
+  // Academic Year, and their lifecycle is a status, not `is_active`.
+  const programOptions = useMemo(() => creatableOptions(programs, programId), [programs, programId])
+  const retainedInactiveProgram = useMemo(
+    () => isRetainedInactive(programs, programId),
+    [programs, programId],
+  )
 
   if (!canAct) {
     return <EmptyState title="No access" hint={permissionDenied(requiredPermission, { contact: true })} />
@@ -155,10 +171,18 @@ export default function ClassForm() {
             <label className="label" htmlFor="program_id">Program</label>
             <select id="program_id" className="select" style={{ width: '100%' }} value={programId} onChange={(e) => setProgramId(e.target.value)}>
               <option value="">Select program</option>
-              {programs.map((p) => (
-                <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
+              {programOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.code} · {p.name}{p.is_active === false ? INACTIVE_MARKER : ''}
+                </option>
               ))}
             </select>
+            {retainedInactiveProgram ? (
+              <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                This program is deactivated. It stays selected so saving the class does not
+                change it; it is not offered to a new class.
+              </p>
+            ) : null}
           </div>
           <div className="field">
             <label className="label" htmlFor="academic_year_id">Academic year</label>

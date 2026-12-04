@@ -233,14 +233,16 @@ describe('Reception Workspace', () => {
   })
 
   it('reuses TopbarSearch and QuickActions', async () => {
-    await renderReception({ permissions: [...FULL, 'students.create'] })
+    // ACT-01 — the hot bar's "New Registration" now starts an Admission
+    // request; the gate is `admission.create`, not `students.create`.
+    await renderReception({ permissions: [...FULL, 'admission.create'] })
     await waitFor(() => expect(screen.getByText('Needs attention')).toBeTruthy())
     // D2 — Reception now owns its hot bar (New Registration / Find Student / Today's Classes / Payments / Attendance).
     // TopbarSearch + QuickActions remain in AppShell's topbar (global), not duplicated inside Reception body.
     // Two occurrences exist (hot bar card + footer note), so assert via getAll* + href where stable.
     const registrationLinks = screen.getAllByRole('link', { name: 'New Registration' })
     expect(registrationLinks.length).toBeGreaterThanOrEqual(1)
-    expect(registrationLinks.some((a) => a.getAttribute('href') === '/intake/new')).toBe(true)
+    expect(registrationLinks.some((a) => a.getAttribute('href') === '/admissions/new')).toBe(true)
     const studentLinks = screen.getAllByRole('link', { name: 'Find Student' })
     expect(studentLinks.some((a) => a.getAttribute('href') === '/students')).toBe(true)
     const attendanceLinks = screen.getAllByRole('link', { name: 'Attendance' })

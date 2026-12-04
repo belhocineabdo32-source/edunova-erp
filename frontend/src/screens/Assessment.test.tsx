@@ -107,7 +107,7 @@ function renderAt(path: string, _element: React.ReactNode, permissions: string[]
   return calls
 }
 
-const FULL = ['assessment.view', 'assessment.create', 'assessment.update', 'assessment.grade', 'assessment.result', 'programs.view', 'levels.view', 'students.view', 'groups.view']
+const FULL = ['assessment.view', 'assessment.create', 'assessment.update', 'assessment.grade', 'assessment.result', 'programs.view', 'curriculum.view', 'levels.view', 'students.view', 'groups.view']
 
 describe('AssessmentsList', () => {
   beforeEach(() => vi.restoreAllMocks())
@@ -131,6 +131,8 @@ describe('AssessmentForm (create)', () => {
   it('submits the certified AssessmentCreate payload (roster, no tenant_id) and navigates', async () => {
     const calls = renderAt('/assessments/new', <AssessmentForm />, FULL)
     await waitFor(() => expect(screen.getByText(/Student roster/)).toBeTruthy())
+    // D2: wait for program options to load before selecting.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })

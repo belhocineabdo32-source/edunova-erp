@@ -285,6 +285,13 @@ export class ApiClient {
     return this.put<Teacher>(`/api/v1/teachers/${teacherId}`, body)
   }
 
+  // Guardian BC (ACT-26/ACT-27 — GET /guardians). Both browse and search use
+  // the same GET /guardians endpoint; q presence toggles search mode. Limit
+  // defaults are applied by the backend (20 browse, 50 search when q present).
+  listGuardians(params?: { q?: string; limit?: number; offset?: number }): Promise<ApiResult<Guardian[]>> {
+    return this.get<Guardian[]>('/api/v1/guardians', params)
+  }
+
   // Enrollment lifecycle actions (all enrollments.update; bodies per the
   // certified DTOs — extra=forbid).
   activateEnrollment(id: string): Promise<ApiResult<Enrollment>> {
@@ -322,6 +329,13 @@ export class ApiClient {
   // Group lifecycle (POST /groups/{id}/status — matrix-gated name-tokens).
   transitionGroup(id: string, status: GroupStatusValue): Promise<ApiResult<Group>> {
     return this.post<Group>(`/api/v1/groups/${id}/status`, { status })
+  }
+
+  // CAP-04 — read-only occupancy fact for one group (OD-G7). The count is the
+  // number of ACTIVE enrollments whose current_group_id is this group. No new
+  // permission is introduced; `groups.view` gates the read.
+  getGroupOccupancy(groupId: string): Promise<ApiResult<GroupOccupancy>> {
+    return this.get<GroupOccupancy>(`/api/v1/groups/${groupId}/occupancy`)
   }
 
   // ACT-28 (GOV-11) — teacher assignment. All four are gated `groups.*` on the
@@ -445,12 +459,35 @@ export class ApiClient {
   // to create an enrollment on the Enrollment surface first and hand its id
   // back — that inverted ordering is what this call used to require.
   //
-  // `student_id` is sent only when the request captured none, because Admission
-  // materializes no student (E-1). The route also still accepts an
-  // `enrollment_id` to confirm a row that already exists; this client does not
-  // send one, since the documented direction is to ask.
+  // ACT-01: `student_id` is sent only when the request captured none, which is
+  // now the exceptional case. A request confirmed through the ACT-01 intake
+  // already carries the Student that confirmation materialized, so the normal
+  // enrollment is an empty body and the receptionist never searches the
+  // Students dataset. The route also still accepts an `enrollment_id` to
+  // confirm a row that already exists; this client does not send one, since the
+  // documented direction is to ask.
   requestAdmissionEnrollment(id: string, body: { student_id?: string; subject_id?: string } = {}): Promise<ApiResult<AdmissionRequest>> {
     return this.post<AdmissionRequest>(`/api/v1/admission-requests/${id}/enroll`, body)
+  }
+
+  // ACT-01 (OWNER DECISION 3) — materialize the Student for a CONFIRMED
+  // request that has none. Two callers, one route:
+  //
+  //   * a request captured through the ACT-01 intake needs no body at all, and
+  //     confirmation has usually already done this — calling it again returns
+  //     the same Student rather than creating a second one (idempotent);
+  //   * a request CONFIRMED before ACT-01 is missing intake data, which the
+  //     operator supplies here. Nothing is backfilled or guessed: the fields
+  //     the request still owes are named in `missing_intake_data`, and omitting
+  //     one is refused with a message that names it.
+  //
+  // The `students` row is written by the Student BC's own application surface
+  // behind this route (E-1), never by an admission router.
+  materializeAdmissionStudent(
+    id: string,
+    body: StudentMaterializationPayload = {},
+  ): Promise<ApiResult<AdmissionRequest>> {
+    return this.post<AdmissionRequest>(`/api/v1/admission-requests/${id}/student`, body)
   }
 
   addAdmissionNote(id: string, content: string): Promise<ApiResult<AdmissionNote>> {
@@ -888,6 +925,20 @@ export interface Student {
   updated_at?: string | null
 }
 
+// ACT-01 (OWNER DECISION 1) — the two `students.gender` labels, PG
+// name-tokens verbatim (ADR-037 §5 / R-8). Declared once and shared by the
+// Student payload and the Admission intake so the two surfaces cannot drift.
+//
+// There is deliberately **no** third member and **no** default export of a
+// "fallback" value: the column is NOT NULL, the mandate forbids making it
+// nullable, forbids a default and forbids inference, and it names the old
+// `empty -> MALE` frontend behaviour as INVALID. A screen that does not know
+// the gender must ask, not choose.
+export type GenderValue = 'MALE' | 'FEMALE'
+
+/** Presentation order only — neither label is a default. */
+export const GENDERS: GenderValue[] = ['MALE', 'FEMALE']
+
 // POST /students body (StudentCreate — extra=forbid; no status; created
 // students land ACTIVE). PUT /students/{id} accepts the same fields,
 // all optional (StudentUpdate) — the edit form sends the full field set.
@@ -897,7 +948,7 @@ export interface StudentPayload {
   last_name: string
   first_name_ar?: string | null
   last_name_ar?: string | null
-  gender: 'MALE' | 'FEMALE'
+  gender: GenderValue
   birth_date?: string | null
   email?: string | null
   phone?: string | null
@@ -925,17 +976,28 @@ export interface Group {
   updated_at?: string | null
 }
 
+// CAP-04 — the read-only occupancy fact for one group (OD-G7). Exactly two
+// fields: the group and its occupied-seat count. No available-seats, no
+// capacity comparison, no percentage.
+export interface GroupOccupancy {
+  group_id: string
+  occupied_count: number
+}
+
 export type GroupStatusValue = 'PLANNING' | 'OPEN' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'ARCHIVED'
 
 export type EducationalSegmentValue = 'K' | 'T' | 'S' | 'GA'
 
-// POST /groups body (GroupCreate — extra=forbid; subject/program/level
-// required; status default PLANNING; min<=max validated; segment K/T/S/GA
-// optional — when present the server generates the immutable operational
-// code and preserves `code` as legacy_source_code). PUT /groups/{id}
-// (GroupUpdate) accepts the same fields all-optional.
+// POST /groups body (GroupCreate — extra=forbid; subject required;
+// program/level optional (D2 optional academic depth); status default
+// PLANNING; min<=max validated; segment K/T/S/GA optional — when present
+// the server generates the immutable operational code and preserves
+// `code` as legacy_source_code). PUT /groups/{id} (GroupUpdate) accepts
+// the same fields all-optional.
 export interface GroupPayload {
-  code: string
+  // D2/segment: when an Educational Segment is supplied the server generates the
+  // operational code, so a manual code is optional and becomes legacy_source_code.
+  code?: string
   name: string
   branch?: string | null
   segment?: EducationalSegmentValue | null
@@ -943,19 +1005,22 @@ export interface GroupPayload {
   max_capacity?: number
   status?: GroupStatusValue
   is_active?: boolean
+  // Required by POST /groups, but optional in the shared payload because
+  // PUT /groups/{id} accepts partial updates.
   subject_id?: string
-  program_id?: string
-  level_id?: string
+  program_id?: string | null
+  level_id?: string | null
 }
 
 export interface Enrollment {
   id: string
   student_id: string
-  subject_id?: string
-  program_id?: string
-  level_id?: string
-  level_code?: string
-  level_name?: string
+  subject_id?: string | null
+  // D2: program/level are optional academic depth, not placeholders.
+  program_id?: string | null
+  level_id?: string | null
+  level_code?: string | null
+  level_name?: string | null
   enrollment_number?: string | null
   group_id?: string | null
   current_group_id?: string | null
@@ -964,15 +1029,16 @@ export interface Enrollment {
 }
 
 // POST /enrollments body (EnrollmentCreate — extra=forbid;
-// student/subject/program/level ids + level_code/level_name required;
+// student/subject ids required; program/level optional (D2 optional
+// academic depth); level_code/level_name required when level_id present;
 // group_id optional; initial_status PENDING|WAITING_PLACEMENT|WAITING_PAYMENT).
 export interface EnrollmentPayload {
   student_id: string
   subject_id: string
-  program_id: string
-  level_id: string
-  level_code: string
-  level_name: string
+  program_id?: string | null
+  level_id?: string | null
+  level_code?: string
+  level_name?: string
   group_id?: string | null
   initial_status?: 'PENDING' | 'WAITING_PLACEMENT' | 'WAITING_PAYMENT'
 }
@@ -981,6 +1047,13 @@ export interface ReferenceItem {
   id: string
   code: string
   name: string
+  // R-2.3: the reference endpoints this shape is read from (/programs,
+  // /curricula, /subjects, /levels) all return the lifecycle flag; the shape
+  // simply did not declare it, so creation selectors could not tell an active
+  // record from a deactivated one. Optional because the shape is shared with
+  // endpoints that carry no lifecycle at all — ``undefined`` means "unknown,
+  // therefore offerable", never "inactive".
+  is_active?: boolean
 }
 
 // ADR-045 T1 — Template Management + Preview types.
@@ -1196,6 +1269,12 @@ export interface Program {
   // it (BOOLEAN NOT NULL). The flag declares *whether*, never *how* — there is
   // no policy, score, band, grade or fee field, and none may be added.
   requires_placement_test: boolean
+  // R-2.2 (migration t3c4d5e6f7a8): the authoritative Subject → Program
+  // reference. ``null`` means "not recorded" — a first-class value, never a
+  // reason to hide the Program from a catalog or a selector, and never
+  // reconstructed from ``name`` by a hardcoded frontend map (which is exactly
+  // the PA-01 defect this replaces).
+  subject_id: string | null
   created_at: string
   updated_at: string
 }
@@ -1209,6 +1288,9 @@ export interface ProgramPayload {
   // Optional on the wire: omitting it means false on create and "leave
   // untouched" on update (the backend forwards only the keys that were sent).
   requires_placement_test?: boolean
+  // Same contract: omitted leaves the reference untouched, explicit ``null``
+  // retracts it.
+  subject_id?: string | null
 }
 
 // ADR-044 Phase 1 — Academic configuration chain:
@@ -1239,6 +1321,12 @@ export interface LevelRef {
   code: string
   name: string
   curriculum_id: string
+  // R-2.3: ``LevelResponse`` has always carried this (BOOLEAN NOT NULL) — the
+  // type was simply narrower than the contract, which is why every Level
+  // selector offered deactivated Levels for new operations. Declared optional
+  // so the many fixtures that predate it stay valid; ``undefined`` is read as
+  // "lifecycle unknown, therefore offerable" and never as inactive.
+  is_active?: boolean
 }
 
 export interface Scope {
@@ -1619,8 +1707,11 @@ export interface AssessmentNote {
 export interface Assessment {
   id: string
   school_id?: string
-  program_id: string
-  level_id: string
+  // D2-C: subject_id is the Subject-only academic anchor; program_id/level_id
+  // are optional for Subject-only assessments.
+  subject_id?: string | null
+  program_id?: string | null
+  level_id?: string | null
   status: AssessmentStatusValue
   group_id?: string | null
   scheduled_date?: string | null
@@ -1630,10 +1721,13 @@ export interface Assessment {
   notes: AssessmentNote[]
 }
 
-// POST /assessments body (extra=forbid; student_ids min 1).
+// POST /assessments body (extra=forbid; student_ids min 1; D2-C optional
+// academic depth — at least one of subject_id or program_id required;
+// level_id requires program_id).
 export interface AssessmentCreatePayload {
-  program_id: string
-  level_id: string
+  subject_id?: string | null
+  program_id?: string | null
+  level_id?: string | null
   student_ids: string[]
   group_id?: string | null
   scheduled_date?: string | null
@@ -1801,7 +1895,21 @@ export interface AdmissionRequest {
   // one, the other, both or neither. Nullable for good, because making it
   // required would move guardian ownership into Admission (ADR-033 R-4).
   guardian_id?: string | null
+  // ACT-01 (OWNER DECISION 2): the relationship of the referenced guardian to
+  // the applicant. Belongs to `guardian_id` — the structured reference that
+  // becomes a `student_guardians` row — and not to the free-text pair above,
+  // which takes part in no link. Null while a request references a guardian
+  // whose relationship intake never captured; `missing_intake_data` says so.
+  guardian_relationship?: GuardianRelationshipValue | null
+  // ACT-01 (OWNER DECISION 1): the applicant's gender, as captured. NOT
+  // defaulted anywhere in this client: null means "not captured", never MALE.
+  gender?: GenderValue | null
   student_id?: string | null
+  // ACT-01 (OWNER DECISION 3): what this request still owes before it can
+  // materialize a Student, named field by field. Server-computed and
+  // read-only. An empty array means nothing is owed; a non-empty one is the
+  // exact list the operator must supply, and is never resolved by a default.
+  missing_intake_data?: string[]
   // ACT-05 (ADR-033 §19.5): forward traceability — the enrollment this request
   // ended at. NULL until the request reaches ENROLLED, and read-only: ACT-22
   // populates it from the enrollment the Enrollment BC created on request.
@@ -1834,7 +1942,35 @@ export interface AdmissionCreatePayload {
   // existing guardian; never inferred from `guardian_phone`, and never a
   // guardian object (§18.6 — Admission links, it does not own).
   guardian_id?: string | null
+  // ACT-01 (OWNER DECISION 2): the relationship of the guardian named by
+  // `guardian_id` to the applicant. Required *by the form* whenever a guardian
+  // is referenced, because it becomes `student_guardians.relationship` (NOT
+  // NULL) when the Student is materialized. Never inferred — not from the
+  // guardian's name, not from the free-text pair, and never defaulted to
+  // OTHER. Sending it without `guardian_id` is refused by the server.
+  guardian_relationship?: GuardianRelationshipValue | null
+  // ACT-01 (OWNER DECISION 1): the applicant's gender. The Admission form
+  // requires an explicit choice — `students.gender` is NOT NULL and the
+  // mandate forbids a default, so there is no `|| 'MALE'` anywhere on the
+  // path from this field to the Student row.
+  gender?: GenderValue | null
   student_id?: string | null
+}
+
+// ACT-01 — POST /admission-requests/{id}/student body (extra=forbid).
+//
+// **An empty body is the normal request**: a request captured through the
+// ACT-01 intake already holds its gender and relationship, so the caller
+// asserts nothing and a retry is a no-op that returns the same Student.
+//
+// The two fields are OWNER DECISION 3's operator-supply path and nothing else
+// — for a request CONFIRMED before ACT-01, whose intake never captured them.
+// A value sent here is recorded on the admission request as well as used, so
+// the Student's gender always traces back to the Admission row it came from.
+// A value that contradicts one already captured is refused, never substituted.
+export interface StudentMaterializationPayload {
+  gender?: GenderValue | null
+  guardian_relationship?: GuardianRelationshipValue | null
 }
 
 // ACT-06 (BR-108): one row of the add-only note history. There is no update
@@ -2117,4 +2253,3 @@ export interface StudentGuardianLinkPayload {
   guardian_id: string
   relationship: GuardianRelationshipValue
 }
-

@@ -175,3 +175,130 @@ describe('Student Accounts (Finance UX)', () => {
     await waitFor(() => expect(screen.getByText('No access')).toBeTruthy())
   })
 })
+// --- FIX 1: name resolution must not depend on a paginated prefix -----------
+//
+// The list routes accept `limit`/`offset` and default to 20 rows. A screen that
+// asks for one page therefore drops the newest enrolments once the tenant holds
+// more than 20, and each affected account silently renders "—" instead of a
+// name. These tests pin the paginated read, not any particular tenant size.
+
+const pagedEnrollment = (id: string, studentId: string) => ({
+  id,
+  student_id: studentId,
+  subject_id: 'sx',
+  program_id: 'pg',
+  level_id: 'lv',
+  level_code: 'L3',
+  level_name: 'Level 3',
+  group_id: 'gp',
+})
+
+function seedPagedFetch(opts: {
+  accounts: unknown[]
+  enrollments: unknown[]
+  students: unknown[]
+}) {
+  const calls: { url: string; init?: RequestInit }[] = []
+  const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
+    const u = String(url)
+    calls.push({ url: u, init })
+    if (u.endsWith('/auth/login')) return { ok: true, status: 200, json: async () => ({ access_token: 't', refresh_token: 'r' }) } as Response
+    if (u.endsWith('/users/me')) return { ok: true, status: 200, json: async () => ({ user_id: 'u', roles: ['SA'], permissions: FULL, tenant_id: 't' }) } as Response
+    if (u === '/finance/student-accounts') return { ok: true, status: 200, json: async () => opts.accounts } as Response
+    if (u.includes('/enrollments')) {
+      const qs = new URLSearchParams(u.split('?')[1] ?? '')
+      const limit = Number(qs.get('limit') ?? '20')
+      const offset = Number(qs.get('offset') ?? '0')
+      const page = opts.enrollments.slice(offset, offset + limit)
+      return { ok: true, status: 200, json: async () => page } as Response
+    }
+    if (u.includes('/students')) return { ok: true, status: 200, json: async () => opts.students } as Response
+    if (u.includes('/subjects')) return { ok: true, status: 200, json: async () => ([{ id: 'sx', name: 'English' }]) } as Response
+    if (u.includes('/programs')) return { ok: true, status: 200, json: async () => ([{ id: 'pg', name: 'Family & Friends' }]) } as Response
+    if (u.includes('/levels')) return { ok: true, status: 200, json: async () => ([{ id: 'lv', code: 'L3', name: 'Level 3', curriculum_id: 'c1' }]) } as Response
+    if (u.includes('/groups')) return { ok: true, status: 200, json: async () => ([{ id: 'gp', code: 'ENG-L3-A', name: 'Group A' }]) } as Response
+    return { ok: true, status: 200, json: async () => ({}) } as Response
+  })
+  vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+  return calls
+}
+
+function renderPaged(calls: { url: string }[]) {
+  void calls
+  render(
+    <MemoryRouter><AuthProvider><Harness><StudentAccounts /></Harness></AuthProvider></MemoryRouter>,
+  )
+  screen.getByTestId('do-login').click()
+}
+
+describe('Student Accounts — name resolution beyond the default page (FIX 1)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('resolves the name when the enrolment sits beyond the old 20-row default', async () => {
+    // 27 enrolments, exactly like the audited tenant: the target is #26.
+    const filler = Array.from({ length: 25 }, (_, i) => pagedEnrollment(`enr-filler-${i}`, `stu-filler-${i}`))
+    const enrollments = [...filler, pagedEnrollment('enr-deep', 'stu-deep'), pagedEnrollment('enr-tail', 'stu-tail')]
+    const calls = seedPagedFetch({
+      accounts: [account('con-deep', 'enr-deep', '20000', '0', '20000', 'inv-deep', '20000')],
+      enrollments,
+      students: [{ id: 'stu-deep', first_name: 'Deep', last_name: 'Student', student_code: 'STU-DEEP' }],
+    })
+    renderPaged(calls)
+
+    await waitFor(() => expect(screen.getByText('Deep Student')).toBeTruthy())
+    // The read asked for a full page instead of accepting the server default.
+    expect(calls.some((c) => c.url.includes('/enrollments') && c.url.includes('limit=100'))).toBe(true)
+  })
+
+  it('keeps walking pages until a short page ends the list', async () => {
+    // 101 enrolments: page 1 is exactly PAGE_SIZE, the target is last.
+    const enrollments = Array.from({ length: 100 }, (_, i) => pagedEnrollment(`enr-f-${i}`, `stu-f-${i}`))
+    enrollments.push(pagedEnrollment('enr-last', 'stu-last'))
+    const calls = seedPagedFetch({
+      accounts: [account('con-last', 'enr-last', '20000', '0', '20000', 'inv-last', '20000')],
+      enrollments,
+      students: [{ id: 'stu-last', first_name: 'Last', last_name: 'Page', student_code: 'STU-LAST' }],
+    })
+    renderPaged(calls)
+
+    await waitFor(() => expect(screen.getByText('Last Page')).toBeTruthy())
+    const enrollmentCalls = calls.filter((c) => c.url.includes('/enrollments'))
+    expect(enrollmentCalls.length).toBeGreaterThanOrEqual(2)
+    expect(enrollmentCalls.some((c) => c.url.includes('offset=100'))).toBe(true)
+  })
+
+  it('renders a placeholder instead of crashing when the enrolment is missing', async () => {
+    const calls = seedPagedFetch({
+      accounts: [account('con-orphan', 'enr-missing', '20000', '0', '20000', 'inv-orphan', '20000')],
+      enrollments: [pagedEnrollment('enr-other', 'stu-other')],
+      students: [{ id: 'stu-other', first_name: 'Other', last_name: 'Student', student_code: 'STU-O' }],
+    })
+    renderPaged(calls)
+
+    await waitFor(() => expect(screen.getAllByText('20,000 DA').length).toBeGreaterThan(0))
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+  })
+
+  it('keeps name search working over the paginated set', async () => {
+    const filler = Array.from({ length: 25 }, (_, i) => pagedEnrollment(`enr-filler-${i}`, `stu-filler-${i}`))
+    const enrollments = [...filler, pagedEnrollment('enr-deep', 'stu-deep')]
+    const calls = seedPagedFetch({
+      accounts: [
+        account('con-deep', 'enr-deep', '20000', '0', '20000', 'inv-deep', '20000'),
+        account('con-other', 'enr-filler-0', '10000', '0', '10000', 'inv-other', '10000'),
+      ],
+      enrollments,
+      students: [
+        { id: 'stu-deep', first_name: 'Deep', last_name: 'Student', student_code: 'STU-DEEP' },
+        { id: 'stu-filler-0', first_name: 'Filler', last_name: 'Zero', student_code: 'STU-F0' },
+      ],
+    })
+    renderPaged(calls)
+
+    await waitFor(() => expect(screen.getByText('Deep Student')).toBeTruthy())
+    expect(screen.getByText('Filler Zero')).toBeTruthy()
+    fireEvent.change(screen.getByPlaceholderText(/Search/i), { target: { value: 'deep' } })
+    await waitFor(() => expect(screen.queryByText('Filler Zero')).toBeNull())
+    expect(screen.getByText('Deep Student')).toBeTruthy()
+  })
+})

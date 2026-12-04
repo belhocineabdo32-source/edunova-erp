@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type LearningSession, type ReferenceItem, type SessionPayload } from '../api/client'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
@@ -12,13 +12,33 @@ import { permissionDenied } from '../auth/permissionMessages'
 
 export default function SessionForm() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const { user } = useAuth()
 
   const canCreate = user?.permissions?.includes('attendance.create') ?? false
   const canLoadGroups = user?.permissions?.includes('groups.view') ?? false
 
+  // PILOT-HARDENING-F3 — the group a session is being created FROM.
+  //
+  // A session belongs to exactly one group, so an operator who reaches this
+  // form from a group already knows the answer; making them find it again in a
+  // selector is the re-selection F3 removes. The carried id is an INITIAL
+  // VALUE and nothing more:
+  //
+  //   * the selector stays the same selector, still changeable — the operator
+  //     is never locked into a group they arrived with;
+  //   * an explicit change always wins, because the carried id is only ever
+  //     read into state once, at mount;
+  //   * arriving with NO group (the global header action) preselects nothing,
+  //     so a globally-created session is never handed a group it did not ask
+  //     for.
+  //
+  // No lesson is involved and no session is inferred: `group_id` is a field
+  // this form already required, so carrying it is context, not a new relation.
+  const contextGroupId = params.get('group_id') ?? ''
+
   const [groups, setGroups] = useState<ReferenceItem[] | null>(null)
-  const [groupId, setGroupId] = useState('')
+  const [groupId, setGroupId] = useState(contextGroupId)
   const [startsAt, setStartsAt] = useState('')
   const [duration, setDuration] = useState('90')
   const [room, setRoom] = useState('')
@@ -32,10 +52,23 @@ export default function SessionForm() {
     if (!canLoadGroups) return
     const load = async () => {
       const g = await api.get<ReferenceItem[]>('/api/v1/groups')
-      if (g.ok) setGroups(g.data ?? [])
+      if (g.ok) {
+        const list = g.data ?? []
+        setGroups(list)
+        // A carried group this operator is NOT offered would otherwise sit in
+        // state invisible in the selector and still be submitted — a group
+        // chosen by nobody. Drop it back to the honest "Select group".
+        // Guarded on the value still being the carried one, so an operator who
+        // has already picked a different group is never overridden.
+        setGroupId((current) =>
+          current === contextGroupId && !list.some((item) => item.id === contextGroupId)
+            ? ''
+            : current,
+        )
+      }
     }
     void load()
-  }, [canLoadGroups])
+  }, [canLoadGroups, contextGroupId])
 
   if (!canCreate) {
     return <EmptyState title="No access" hint={permissionDenied('attendance.create', { contact: true })} />
@@ -69,7 +102,24 @@ export default function SessionForm() {
       setError(r.error?.message ?? 'Failed to create session')
       return
     }
-    navigate('/attendance/workspace', { replace: true })
+    // PILOT-HARDENING-F3 — open the register for the session just created.
+    //
+    // The POST response is the authority on what exists: `LearningSessionResponse`
+    // extends the create contract, so it carries BOTH the new `id` and the
+    // `group_id` that holds it. Both are read from there rather than from form
+    // state, because what the server recorded is what the workspace must show.
+    //
+    // `session_id` is explicit, so the workspace selects this session outright.
+    // Nothing is searched for and nothing is guessed: the alternative was
+    // arriving at an empty workspace and making the operator find, in a
+    // selector, the very session they had just created. The session API
+    // contract is untouched — this is navigation, not a second lookup.
+    const created = r.data
+    const query = new URLSearchParams({
+      group_id: created.group_id,
+      session_id: created.id,
+    })
+    navigate(`/attendance/workspace?${query.toString()}`, { replace: true })
   }
 
   return (

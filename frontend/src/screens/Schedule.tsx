@@ -9,7 +9,7 @@ import {
   type Subject,
   type Teacher,
 } from '../api/client'
-import { isoDay, lessonDay, minuteOfDay, timeRangeLabel } from '../api/lessonTime'
+import { isoDay, lessonDay, localTime, minuteOfDay, timeRangeLabel } from '../api/lessonTime'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -332,7 +332,7 @@ export default function Schedule() {
           {canAttendance ? (
             <Link
               className="btn btn-secondary btn-sm"
-              to={`/attendance/workspace?group_id=${lesson.group_id}`}
+              to={`/attendance/workspace?group_id=${lesson.group_id}&date=${lessonDay(lesson)}&time=${localTime(lesson.start_time)}`}
             >
               Attendance
             </Link>

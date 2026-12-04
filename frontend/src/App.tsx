@@ -77,7 +77,6 @@ import IdentityRoles from './screens/IdentityRoles'
 import IdentityPermissions from './screens/IdentityPermissions'
 import ReceptionToday from './screens/ReceptionToday'
 import EnrollmentsList from './screens/EnrollmentsList'
-import RegistrationWizard from './screens/RegistrationWizard'
 import StudentAccounts from './screens/StudentAccounts'
 import Schedule from './screens/Schedule'
 
@@ -106,8 +105,10 @@ export default function App() {
         <Route path="/enrollments" element={<EnrollmentsList />} />
         <Route path="/schedule" element={<Schedule />} />
         <Route path="/finance/accounts" element={<StudentAccounts />} />
-        {/* Registration Wizard (UX) — real workflow, not a placeholder */}
-                <Route path="/intake/new" element={<RegistrationWizard />} />
+        {/* ACT-01 — Admission is the sole operational intake entry point.
+            RegistrationWizard is no longer reachable as an independent
+            new-student flow; direct navigation here resolves to Admission. */}
+        <Route path="/intake/new" element={<Navigate to="/admissions/new" replace />} />
         <Route path="/students" element={<StudentsList />} />
         <Route path="/students/new" element={<StudentForm />} />
         <Route path="/students/:studentId" element={<StudentDetail />} />

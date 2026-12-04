@@ -270,6 +270,12 @@ describe('ENROLL STUDENT — the confirmed-admission handoff (ACT-29)', () => {
     expect(screen.queryByLabelText('First name')).toBeNull()
     expect(screen.queryByLabelText('Last name')).toBeNull()
     expect(screen.queryByLabelText('Birth date')).toBeNull()
+    // ACT-01 — this is now the EXCEPTIONAL path, so it costs a deliberate click
+    // first: a request with no student normally produces its own, and the
+    // global search is for an applicant who was already a student. What the
+    // test proves is unchanged — the existing record is reused, and nothing is
+    // registered a second time.
+    fireEvent.click(screen.getByRole('button', { name: 'Link an existing student instead' }))
     fireEvent.change(screen.getByLabelText('Find the student (name, code, phone or email)'), { target: { value: 'Ali' } })
     fireEvent.click(screen.getByRole('button', { name: 'Search students' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Use this student' })).toBeTruthy())
@@ -336,7 +342,11 @@ describe('ENROLL STUDENT — the confirmed-admission handoff (ACT-29)', () => {
     expect(screen.getByText('PRG-B1 · General English')).toBeTruthy()
     // The curriculum is derived from the level, not asked for a second time.
     expect(screen.getByText('CUR-A · Standard')).toBeTruthy()
-    expect(screen.getAllByText('L1 · Beginner 1').length).toBeGreaterThan(0)
+    // R-2.1 — one form for a Level on this screen, and it names the Program the
+    // Level belongs to. Here it agrees with the Program shown above it; in the
+    // compatible-groups table below it is the only thing that would reveal a
+    // group sitting under a different Program.
+    expect(screen.getAllByText('General English · Beginner 1 (L1)').length).toBeGreaterThan(0)
     // Read, not re-chosen: the server refuses a divergent path, so no control offers one.
     expect(screen.queryByLabelText('Subject / language')).toBeNull()
     expect(screen.queryByLabelText('Program')).toBeNull()
@@ -364,8 +374,8 @@ describe('ENROLL STUDENT — the confirmed-admission handoff (ACT-29)', () => {
     await openCard()
     await waitFor(() => expect(screen.getByText(/management override/)).toBeTruthy())
     // The recommendation keeps its own value after an override exists.
-    expect(screen.getAllByText('L1 · Beginner 1').length).toBeGreaterThan(0)
-    expect(screen.getByText('L2 · Beginner 2')).toBeTruthy()
+    expect(screen.getAllByText('General English · Beginner 1 (L1)').length).toBeGreaterThan(0)
+    expect(screen.getByText('General English · Beginner 2 (L2)')).toBeTruthy()
     expect(screen.getByText('Interviewed with the coordinator')).toBeTruthy()
     // The deciding actor is an internal id: attributed as management, never printed.
     expect(pageText()).not.toContain('usr-44')
@@ -561,6 +571,75 @@ describe('ENROLL STUDENT — the confirmed-admission handoff (ACT-29)', () => {
       .toBe(`/enrollments?enrollment_id=${ENROLLMENT}`)
     expect(pageText()).toMatch(/there is no second enrollment from the same admission/)
     expect(writes(calls)).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// PILOT-HARDENING-F1 — the group-less outcome, with the way forward named.
+//
+// This card already said "No group yet"; what it did not do was say where the
+// group gets assigned. It pointed at "the group screens", which is not where
+// Assign group lives. The guidance here comes from the same helper
+// EnrollmentForm uses, so one business condition is explained one way.
+// ---------------------------------------------------------------------------
+describe('ENROLL STUDENT — next step after a group-less creation (PILOT-HARDENING-F1)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  const NEXT_STEP = 'Assign group / continue enrollment'
+
+  it('F1-4 — the group-less outcome provides the authorized navigation', async () => {
+    renderEnroll()
+    await enroll()
+    // The plain statement that there is no group survives — it is the thing that
+    // must never be lost, or a group-less enrollment reads as a grouped one.
+    await waitFor(() => expect(screen.getByText(/No group yet/)).toBeTruthy())
+    const link = screen.getByRole('link', { name: NEXT_STEP })
+    expect(link.getAttribute('href')).toBe(`/students/${STUDENT}?tab=enrollments`)
+    // And the misleading destination is gone.
+    expect(pageText()).not.toMatch(/assign one from the group screens/)
+  })
+
+  it('F1-5 — a chosen group keeps the existing outcome, with no next-step guidance', async () => {
+    const calls = renderEnroll()
+    await openCard()
+    fireEvent.click(screen.getByRole('button', { name: 'Use this group' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create Enrollment' }))
+    await waitFor(() => expect(screen.getByText('Enrollment created')).toBeTruthy())
+    // Unchanged: its own sentence, its own single explicit command.
+    expect(screen.getByText(/Assigned to/)).toBeTruthy()
+    expect(posted(calls, `/enrollments/${ENROLLMENT}/assign-group`).length).toBe(1)
+    // Nothing to guide, so nothing is offered.
+    expect(screen.queryByText(/No group yet/)).toBeNull()
+    expect(screen.queryByRole('link', { name: NEXT_STEP })).toBeNull()
+  })
+
+  it('F1-6 — without enrollments.update the outcome promises no assignment', async () => {
+    renderEnroll({ permissions: FULL.filter((p) => p !== 'enrollments.update') })
+    await enroll()
+    await waitFor(() => expect(screen.getByText(/No group yet/)).toBeTruthy())
+    // No control that looks like it would work, and the gap is named instead.
+    expect(screen.queryByRole('link', { name: NEXT_STEP })).toBeNull()
+    expect(pageText()).toMatch(/You don't have permission to update enrollments/)
+  })
+
+  it('F1-7 — with enrollments.update the same outcome is actionable', async () => {
+    // FULL carries enrollments.update, so this is the contrast with the case above.
+    renderEnroll()
+    await enroll()
+    await waitFor(() => expect(screen.getByRole('link', { name: NEXT_STEP })).toBeTruthy())
+    expect(pageText()).not.toMatch(/You don't have permission to update enrollments/)
+  })
+
+  it('F1-8/9 — the guidance assigns no group and activates no enrollment', async () => {
+    const calls = renderEnroll()
+    await enroll()
+    await waitFor(() => expect(screen.getByText(/No group yet/)).toBeTruthy())
+    // The handoff is the only write: guidance is navigation, not an action.
+    expect(writes(calls).map((c) => c.url)).toEqual([`/admission-requests/${ADMISSION}/enroll`])
+    expect(calls.some((c) => c.url.includes('assign-group'))).toBe(false)
+    expect(calls.some((c) => c.url.includes('transfer-group'))).toBe(false)
+    expect(calls.some((c) => c.url.includes('activate'))).toBe(false)
+    expect(calls.filter((c) => c.url.startsWith('/groups') && c.method !== 'GET')).toEqual([])
   })
 })
 

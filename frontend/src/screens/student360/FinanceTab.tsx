@@ -37,6 +37,13 @@ import type { Student360TabProps } from './tabs'
 export default function FinanceTab({ enrollments }: Student360TabProps) {
   const { user } = useAuth()
   const canViewContract = user?.permissions?.includes('finance.contract_view') ?? false
+  // F5 — this panel used to assert that confirming a registration creates a
+  // contract. ACT-29 says the opposite: enrollment creates no contract, no
+  // invoice and no payment, and an operator makes the contract explicitly. The
+  // claim below is the one that gate already exists for, and the destination is
+  // the form that already reads `?enrollment_id=`. No read is added to decide
+  // it: the rows this panel already holds say which enrollments are uncovered.
+  const canCreateContract = user?.permissions?.includes('finance.contract_create') ?? false
 
   const [accounts, setAccounts] = useState<StudentAccount[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -90,6 +97,13 @@ export default function FinanceTab({ enrollments }: Student360TabProps) {
     if (!enr) return '— enrollment unavailable'
     return [enr.level_code, enr.level_name].filter(Boolean).join(' · ') || '— level not set'
   }
+
+  // F5 — the enrollments on this student that no contract row covers. Derived
+  // from the aggregate already in hand, so deciding it costs no request and
+  // asserts nothing the server did not say. An enrollment absent from the
+  // aggregate has no contract; that is a fact about the rows, not a guess.
+  const covered = new Set(rows.map((acct) => acct.enrollment_id))
+  const uncovered = enrollments.filter((en) => !covered.has(en.id))
 
   // FRONTEND V2 §8/§24 PHASE 4 — the same seven columns, on the shared table.
   // Every cell reads a field the aggregate returned or formats it; none of them
@@ -167,9 +181,44 @@ export default function FinanceTab({ enrollments }: Student360TabProps) {
           columns={columns}
           caption="One account per contract, in enrollment order"
           emptyTitle="No contract for this student"
-          emptyHint="A contract is created for an enrollment when the registration is confirmed."
+          emptyHint={
+            // F5 — was "A contract is created for an enrollment when the
+            // registration is confirmed", which stated an automation ACT-29
+            // forbids. This says what actually happens and nothing more: no
+            // figure, no date-derived claim, no rule the product does not have.
+            'Confirming a registration does not create a contract. A contract is'
+            + ' created explicitly for an enrollment, and its first invoice is'
+            + ' issued with it.'
+          }
         />
       </div>
+      {uncovered.length > 0 ? (
+        <div className="card" style={{ marginTop: 12 }}>
+          <p className="text-sm text-muted" style={{ marginTop: 0 }}>
+            {uncovered.length === 1
+              ? 'This enrollment has no contract yet.'
+              : 'These enrollments have no contract yet.'}
+          </p>
+          {canCreateContract ? (
+            <div className="cell-actions">
+              {uncovered.map((en) => (
+                <Link
+                  key={en.id}
+                  className="btn btn-secondary btn-sm"
+                  data-testid={`finance-handoff-${en.id}`}
+                  to={`/finance/contracts/new?enrollment_id=${en.id}`}
+                >
+                  Create contract — {levelFor(en.id)}
+                </Link>
+              ))}
+            </div>
+          ) : (
+            // The existing convention for an action this operator cannot take:
+            // REPAIR-03's sentence, and never a link that would be refused.
+            <p className="text-sm text-muted">{permissionDenied('finance.contract_create')}</p>
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

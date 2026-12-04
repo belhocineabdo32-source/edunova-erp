@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, type AdmissionCreatePayload, type Guardian, type LevelRef, type ReferenceItem, type Student, type Subject } from '../api/client'
+import { api, GENDERS, GUARDIAN_RELATIONSHIPS, type AdmissionCreatePayload, type Curriculum, type GenderValue, type Guardian, type GuardianRelationshipValue, type LevelRef, type Program, type Student, type Subject } from '../api/client'
+import { buildLevelContext, creatableOptions, programsForSubject } from '../api/academicContext'
 import { EmptyState, ErrorState } from '../components/ui'
 import PageHeader from '../components/PageHeader'
 import GuardianPicker from '../components/GuardianPicker'
@@ -38,6 +39,32 @@ import { failureText } from '../components/operatorGuidance'
 // there is deliberately no derive step, no "fill from Latin" button, and no
 // effect that watches `firstName`/`lastName`. An applicant with no Arabic name
 // submits a request with two nulls, which the backend accepts.
+//
+// ACT-01 — Admission is the SINGLE operational entry point for registering a
+// new student, so this form is now the only place a new student's identity is
+// first typed. Two fields exist because of that, and both are REQUIRED here
+// rather than optional-with-a-fallback:
+//
+//   * **gender** (OWNER DECISION 1). `students.gender` is NOT NULL with exactly
+//     MALE/FEMALE. The mandate forbids making it nullable, forbids a default
+//     and forbids inference, and names the old RegistrationWizard behaviour —
+//     `gender === '' ? 'MALE' : gender` — as INVALID. So the select starts
+//     EMPTY, the submit guard refuses an empty value, and there is no `||`
+//     anywhere between this state and the payload. A form that does not know
+//     the applicant's gender cannot be submitted; it must ask.
+//
+//   * **guardian relationship** (OWNER DECISION 2). It becomes
+//     `student_guardians.relationship` (NOT NULL) when the Student is
+//     materialized, and ADR-037 §18.5 makes it an attribute of the (student,
+//     guardian) pair. So it is required exactly when a guardian is REFERENCED
+//     through the picker, and refused when none is — it describes the
+//     reference, not the free-text pair, which takes part in no link. The
+//     control therefore appears only once a guardian is selected, and clearing
+//     the selection clears it. Three labels, no fourth, and no default OTHER.
+//
+// Both values are captured at intake precisely so nothing downstream has to
+// invent them: confirmation materializes the Student through the Student BC's
+// own surface, and it can only do that when these two are already on record.
 
 export default function AdmissionForm() {
   const navigate = useNavigate()
@@ -61,18 +88,34 @@ export default function AdmissionForm() {
   const [lastNameAr, setLastNameAr] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  // ACT-01 (OWNER DECISION 1): the operator's explicit choice. `''` is "not yet
+  // chosen" and is REFUSED by the submit guard below — it is never translated
+  // into a label. Typed as the union plus the empty string so that TypeScript
+  // itself rejects any attempt to send `''` as a gender.
+  const [gender, setGender] = useState<GenderValue | ''>('')
   const [guardianName, setGuardianName] = useState('')
   const [guardianPhone, setGuardianPhone] = useState('')
   // ACT-27: the operator's selection. Held as the whole row only so the picker
   // can echo who was chosen — the payload carries the id alone.
   const [guardian, setGuardian] = useState<Guardian | null>(null)
+  // ACT-01 (OWNER DECISION 2): the relationship of THAT guardian to the
+  // applicant. Cleared whenever the selection changes, so a relationship can
+  // never survive onto a different guardian — or onto no guardian at all,
+  // which the server refuses outright.
+  const [relationship, setRelationship] = useState<GuardianRelationshipValue | ''>('')
   const [subjectId, setSubjectId] = useState('')
   const [programId, setProgramId] = useState('')
   const [curriculumId, setCurriculumId] = useState('')
   const [levelId, setLevelId] = useState('')
-  const [subjects, setSubjects] = useState<ReferenceItem[]>([])
-  const [programs, setPrograms] = useState<ReferenceItem[]>([])
-  const [curricula, setCurricula] = useState<ReferenceItem[]>([])
+  // R-2.1/R-2.2/R-2.3: the reference rows are held in their authoritative
+  // shapes, not narrowed to {id, code, name}. Curriculum carries `program_id`
+  // (which the old `ReferenceItem` cast had to smuggle in), Program carries
+  // `subject_id`, and all four carry `is_active` — the three facts the
+  // selectors below need in order to be unambiguous and to stop offering
+  // deactivated records for a new admission.
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const [programs, setPrograms] = useState<Program[]>([])
+  const [curricula, setCurricula] = useState<Curriculum[]>([])
   const [levels, setLevels] = useState<LevelRef[]>([])
   const [currentYear, setCurrentYear] = useState<{ name: string; start_date?: string | null; end_date?: string | null } | null>(null)
   const [student, setStudent] = useState<Student | null>(null)
@@ -84,8 +127,8 @@ export default function AdmissionForm() {
     const load = async () => {
       const [s, p, c, l] = await Promise.all([
         api.get<Subject[]>('/api/v1/subjects'),
-        api.get<ReferenceItem[]>('/api/v1/programs'),
-        api.get<ReferenceItem[]>('/api/v1/curricula'),
+        api.get<Program[]>('/api/v1/programs'),
+        api.get<Curriculum[]>('/api/v1/curricula'),
         api.get<LevelRef[]>('/api/v1/levels'),
       ])
       if (s.ok && Array.isArray(s.data)) setSubjects(s.data ?? [])
@@ -95,6 +138,45 @@ export default function AdmissionForm() {
     }
     void load()
   }, [canLoadRefs])
+
+  // R-2.1: a Level's own code/name is not unique across the school — the live
+  // catalog has six Levels coded `L1` and five named `Level 1`, each under a
+  // different Program. Naming them from the authoritative Program → Curriculum
+  // → Level chain (never from a hand-written string) is what makes the option
+  // answerable by an operator.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+
+  // R-2.3: this screen creates an admission and nothing else — every selector
+  // on it is a creation selector, so a deactivated record must not be
+  // offerable. `creatableOptions` keeps the currently-held value even when it
+  // is inactive, which here only matters if a record is deactivated between
+  // the operator's choice and their submit; nothing is hidden from history.
+  const subjectOptions = useMemo(() => creatableOptions(subjects, subjectId), [subjects, subjectId])
+  // R-2: once a Subject is chosen the Program selector holds *only* Programs
+  // whose `subject_id` is that Subject. A Program with no recorded Subject is
+  // excluded here — this screen refuses to submit without a Subject, so an
+  // unassigned Program could never form a valid Subject→Program pair.
+  const programOptions = useMemo(
+    () => programsForSubject(creatableOptions(programs, programId), subjectId, 'exclude'),
+    [programs, programId, subjectId],
+  )
+  const curriculumOptions = useMemo(
+    () => creatableOptions(curricula, curriculumId).filter((c) => !programId || c.program_id === programId),
+    [curricula, curriculumId, programId],
+  )
+  // The Level list is narrowed by Curriculum when one is chosen, and by the
+  // chosen Program when it is not — without that second narrowing the operator
+  // is offered every Level in the school, which is precisely where the
+  // colliding labels bite.
+  const levelOptions = useMemo(
+    () =>
+      creatableOptions(levels, levelId).filter((l) => {
+        if (curriculumId) return l.curriculum_id === curriculumId
+        if (programId) return levelContext.programOf(l)?.id === programId
+        return true
+      }),
+    [levels, levelId, curriculumId, programId, levelContext],
+  )
 
   // Read-only academic-year context (Registration UX-01): the identifier
   // year is the calendar year of creation, NOT the academic year — this is
@@ -126,6 +208,14 @@ export default function AdmissionForm() {
         setLastNameAr(s.data.last_name_ar ?? '')
         setEmail(s.data.email ?? '')
         setPhone(s.data.phone ?? '')
+        // ACT-01: the student's OWN recorded gender, carried across like the
+        // Arabic pair above. This is a copy from one record, not a derivation:
+        // nothing is computed from a name, and a student whose gender somehow
+        // reads as neither label leaves the select empty for the operator to
+        // answer rather than being rounded to one.
+        setGender(
+          s.data.gender === 'MALE' || s.data.gender === 'FEMALE' ? s.data.gender : '',
+        )
         setGuardianName(s.data.guardian_name ?? '')
         setGuardianPhone(s.data.guardian_phone ?? '')
       }
@@ -148,6 +238,20 @@ export default function AdmissionForm() {
       setError('Subject, program and level are required.')
       return
     }
+    // ACT-01 (OWNER DECISION 1): refused, not defaulted. This is the guard that
+    // replaces `gender === '' ? 'MALE' : gender`.
+    if (gender === '') {
+      setError('Gender is required — select male or female. It is never assumed.')
+      return
+    }
+    // ACT-01 (OWNER DECISION 2): required exactly when a guardian is
+    // referenced, because that is when a (student, guardian) pair will exist.
+    if (guardian && relationship === '') {
+      setError(
+        'Select how this guardian is related to the applicant — father, mother or other.',
+      )
+      return
+    }
     const empty = (v: string) => (v.trim() === '' ? null : v.trim())
     const payload: AdmissionCreatePayload = {
       first_name: firstName.trim(),
@@ -162,11 +266,18 @@ export default function AdmissionForm() {
       level_id: levelId,
       email: empty(email),
       phone: empty(phone),
+      // ACT-01: the selected label, and only because the guard above proved one
+      // was selected. No fallback expression exists on this line by design.
+      gender,
       guardian_name: empty(guardianName),
       guardian_phone: empty(guardianPhone),
       // The id and nothing else. Absent selection sends null, not a guess
       // derived from the free-text fields above (§18.6).
       guardian_id: guardian?.id ?? null,
+      // ACT-01: sent only alongside a referenced guardian — the server refuses
+      // a relationship with no pair to describe, and the control that sets it
+      // does not exist unless a guardian is selected.
+      guardian_relationship: guardian && relationship !== '' ? relationship : null,
       student_id: studentId === '' ? null : studentId,
     }
     setBusy(true)
@@ -241,6 +352,40 @@ export default function AdmissionForm() {
             <label className="label" htmlFor="last_name_ar">اللقب بالعربية</label>
             <input id="last_name_ar" className="input" style={{ width: '100%' }} dir="rtl" lang="ar" maxLength={100} value={lastNameAr} onChange={(e) => setLastNameAr(e.target.value)} />
           </div>
+          {/* ACT-01 (OWNER DECISION 1) — required, and empty until answered.
+              The placeholder option carries no value, so submitting without a
+              choice hits the guard in `submit` instead of quietly sending a
+              label. There is no "unknown" option: `students.gender` is NOT NULL
+              with two labels, and the mandate forbids both a default and an
+              inference, so the only honest way to not know is to ask.
+
+              `aria-required` and not the native `required`: this form validates
+              in one voice, its own. A native constraint would stop the submit
+              before `submit` runs, and the browser's generic bubble would
+              replace the sentence that has to be said — that nothing is assumed
+              on the operator's behalf. Nothing is weakened by that: the guard
+              returns before any request is built, and a test asserts no POST. */}
+          <div className="field">
+            <label className="label" htmlFor="gender">
+              Gender <span aria-hidden="true">*</span>
+            </label>
+            <select
+              id="gender"
+              className="select"
+              style={{ width: '100%' }}
+              aria-required="true"
+              value={gender}
+              onChange={(e) => setGender(e.target.value as GenderValue | '')}
+            >
+              <option value="">Select gender</option>
+              {GENDERS.map((g) => (
+                <option key={g} value={g}>{g === 'MALE' ? 'Male' : 'Female'}</option>
+              ))}
+            </select>
+            <p className="text-sm text-muted" style={{ marginTop: 4 }}>
+              Required to register the student. Never assumed on your behalf.
+            </p>
+          </div>
           <h2 className="form-group-title">Contact</h2>
           <div className="field">
             <label className="label" htmlFor="email">Email</label>
@@ -269,17 +414,62 @@ export default function AdmissionForm() {
           <div className="grid-span-all">
             <GuardianPicker
               selected={guardian}
-              onSelect={setGuardian}
+              onSelect={(g) => {
+                setGuardian(g)
+                // ACT-01: the relationship belongs to the pair, so changing or
+                // clearing the guardian invalidates it. Never carried over.
+                setRelationship('')
+              }}
               disabled={busy}
               allowRegister={false}
             />
           </div>
+          {/* ACT-01 (OWNER DECISION 2) — present only while a guardian is
+              REFERENCED, because `student_guardians.relationship` describes the
+              (student, guardian) pair (§18.5) and there is no pair otherwise.
+              Three labels, no fourth, and no preselected OTHER: the submit
+              guard refuses an unanswered select rather than choosing for the
+              operator. The free-text guardian pair above never enables this
+              control — §18.6 keeps the two representations apart.
+
+              `aria-required` without the native `required`, for the same reason
+              the gender select above gives: this form refuses in its own words,
+              from `submit`, and a native constraint would pre-empt the sentence
+              with a generic bubble. */}
+          {guardian ? (
+            <div className="field grid-span-all">
+              <label className="label" htmlFor="guardian_relationship">
+                Relationship to applicant <span aria-hidden="true">*</span>
+              </label>
+              <select
+                id="guardian_relationship"
+                className="select"
+                style={{ width: '100%' }}
+                aria-required="true"
+                value={relationship}
+                onChange={(e) =>
+                  setRelationship(e.target.value as GuardianRelationshipValue | '')
+                }
+              >
+                <option value="">Select relationship</option>
+                {GUARDIAN_RELATIONSHIPS.map((r) => (
+                  <option key={r} value={r}>
+                    {r.charAt(0) + r.slice(1).toLowerCase()}
+                  </option>
+                ))}
+              </select>
+              <p className="text-sm text-muted" style={{ marginTop: 4 }}>
+                How <strong>{guardian.full_name}</strong> is related to the applicant.
+                Recorded on the guardian link when the student is registered.
+              </p>
+            </div>
+          ) : null}
           <h2 className="form-group-title">Academic path</h2>
           <div className="field">
             <label className="label" htmlFor="subject_id">Subject</label>
             <select id="subject_id" className="select" style={{ width: '100%' }} value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
               <option value="">Select subject</option>
-              {subjects.map((s) => (
+              {subjectOptions.map((s) => (
                 <option key={s.id} value={s.id}>{s.code} · {s.name}</option>
               ))}
             </select>
@@ -292,7 +482,7 @@ export default function AdmissionForm() {
               setLevelId('')
             }}>
               <option value="">Select program</option>
-              {programs.map((p) => (
+              {programOptions.map((p) => (
                 <option key={p.id} value={p.id}>{p.code} · {p.name}</option>
               ))}
             </select>
@@ -304,7 +494,7 @@ export default function AdmissionForm() {
               setLevelId('')
             }}>
               <option value="">Select curriculum</option>
-              {curricula.filter((c) => !programId || (c as { program_id?: string }).program_id === programId).map((c) => (
+              {curriculumOptions.map((c) => (
                 <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
               ))}
             </select>
@@ -313,8 +503,8 @@ export default function AdmissionForm() {
             <label className="label" htmlFor="level_id">Level</label>
             <select id="level_id" className="select" style={{ width: '100%' }} value={levelId} onChange={(e) => setLevelId(e.target.value)}>
               <option value="">Select level</option>
-              {levels.filter((l) => !curriculumId || l.curriculum_id === curriculumId).map((l) => (
-                <option key={l.id} value={l.id}>{l.code} · {l.name}</option>
+              {levelOptions.map((l) => (
+                <option key={l.id} value={l.id}>{levelContext.optionLabel(l)}</option>
               ))}
             </select>
           </div>

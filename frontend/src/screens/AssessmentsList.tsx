@@ -1,11 +1,25 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type Assessment, type Group, type LevelRef, type Program } from '../api/client'
+import { api, type Assessment, type Group, type LevelRef, type Program, type Subject } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
+import { permissionRequiredNote } from '../auth/permissionMessages'
 
-// P0 GATE 3 — human-readable program/level columns via bounded name maps (no UUID primary).
+// P0 GATE 3 — human-readable subject/program/level columns via bounded name maps (no UUID primary).
+// D2-C: subject and program/level are optional anchors; an absent anchor reads as
+// an honest absence, never as a placeholder or raw id.
 const codeName = (code?: string | null, name?: string | null) => [code, name].filter(Boolean).join(' · ')
+
+const academicLabel = (
+  map: Map<string, string>,
+  id: string | null | undefined,
+  canView: boolean,
+  permission: string,
+  absentLabel: string,
+): string => {
+  if (!id) return absentLabel
+  return map.get(id) ?? (canView ? '—' : `— ${permissionRequiredNote(permission)}`)
+}
 
 export default function AssessmentsList() {
   const { user } = useAuth()
@@ -16,10 +30,12 @@ export default function AssessmentsList() {
   const groupId = params.get('group_id') ?? ''
   const canCreate = user?.permissions?.includes('assessment.create') ?? false
   const canViewGroups = user?.permissions?.includes('groups.view') ?? false
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
   const canViewLevels = user?.permissions?.includes('levels.view') ?? false
   const [items, setItems] = useState<Assessment[] | null>(null)
   const [groupLabel, setGroupLabel] = useState<string | null>(null)
+  const [subjectMap, setSubjectMap] = useState<Map<string, string>>(new Map())
   const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
   const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
   const [error, setError] = useState<string | null>(null)
@@ -50,6 +66,12 @@ export default function AssessmentsList() {
     })
   }, [groupId, canViewGroups])
 
+  useEffect(() => {
+    if (!canViewSubjects) return
+    void api.get<Subject[]>('/api/v1/subjects').then((r) => {
+      if (r.ok) setSubjectMap(new Map((r.data ?? []).map((s) => [s.id, codeName(s.code, s.name)])))
+    })
+  }, [canViewSubjects])
   useEffect(() => {
     if (!canViewPrograms) return
     void api.get<Program[]>('/api/v1/programs').then((r) => {
@@ -90,16 +112,18 @@ export default function AssessmentsList() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>Program</th><th>Level</th><th>Status</th><th>Scheduled</th><th>Results</th><th></th></tr>
+              <tr><th>Subject</th><th>Program</th><th>Level</th><th>Status</th><th>Scheduled</th><th>Results</th><th></th></tr>
             </thead>
             <tbody>
               {items.map((a) => {
                 // ACT-30 — an unresolved reference reads as an em dash. The
                 // previous truncated-UUID fallback was still a UUID on screen.
-                const programLabel = programMap.get(a.program_id) ?? '—'
-                const levelLabel = levelMap.get(a.level_id) ?? '—'
+                const subjectLabel = academicLabel(subjectMap, a.subject_id, canViewSubjects, 'subjects.view', 'Not set')
+                const programLabel = academicLabel(programMap, a.program_id, canViewPrograms, 'programs.view', 'Not set')
+                const levelLabel = academicLabel(levelMap, a.level_id, canViewLevels, 'levels.view', 'Not set')
                 return (
                 <tr key={a.id}>
+                  <td>{subjectLabel}</td>
                   <td>{programLabel}</td>
                   <td>{levelLabel}</td>
                   <td><StatusBadge status={a.status} /></td>

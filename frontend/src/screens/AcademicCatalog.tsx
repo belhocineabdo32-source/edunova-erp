@@ -1,27 +1,36 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import { UNASSIGNED_SUBJECT_KEY, groupProgramsBySubject } from '../api/academicContext'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
+import { useAuth } from '../auth/AuthContext'
 
 // ---------------------------------------------------------------------------
 // MAS Academic Catalog / Books — PACKAGE-FIRST UX (frontend, no new contracts).
 //
-// Drilldown:  Subject (English / Français) -> Program cards -> Level navigation
+// Drilldown:  Subject -> Program cards -> Level navigation
 //             -> Package detail: Class Book / Workbook / Grammar Book (+ units).
 //
-// Grammar Friends is a GRAMMAR_BOOK resource composed INTO the Family & Friends
-// packages — it is NOT a program/curriculum and never shows as one here.
 // UUIDs, book_source_books / book_products / program/curriculum ids are never
 // shown to staff. Internal enum names are mapped to human labels.
+//
+// R-2.2 — the Subject a Program belongs to is read from `program.subject_id`
+// (the authoritative reference added by migration t3c4d5e6f7a8). It used to come
+// from a hardcoded `SUBJECT_OF_PROGRAM` name→token map used as a filter, with two
+// consequences this repair removes:
+//
+//   * the subject landing was the literal pair `['EN', 'FR']`, so the catalog
+//     could not show a third Subject even after one was configured; and
+//   * `activePrograms` required a map hit, so every active Program the map did
+//     not happen to name was dropped from the catalog without a trace —
+//     `PRG-PL1` among them.
+//
+// Programs whose Subject is not recorded are now shown under an explicit
+// "No subject recorded" group rather than silently dropped. That includes
+// `Grammar Friends`, which the header of this file previously described as "not a
+// program" while the database records it as one; R-2 states the discrepancy and
+// changes neither the data nor the product rule.
 // ---------------------------------------------------------------------------
-
-const SUBJECT_OF_PROGRAM: Record<string, 'EN' | 'FR'> = {
-  'Family and Friends': 'EN',
-  Beehive: 'EN',
-  'Les Loustics': 'FR',
-  Imagine: 'FR',
-  Edito: 'FR',
-  'Édito': 'FR',
-}
 
 const PROGRAM_PUBLISHER: Record<string, string> = {
   'Family and Friends': 'OUP',
@@ -61,7 +70,8 @@ function bookKind(name: string): string {
   return 'Book'
 }
 
-interface ProgramRow { id: string; code: string; name: string; is_active: boolean }
+interface SubjectRow { id: string; code: string; name: string; is_active: boolean; display_order: number }
+interface ProgramRow { id: string; code: string; name: string; is_active: boolean; subject_id: string | null }
 interface CurriculumRow { id: string; program_id: string; code: string; name: string; is_active: boolean }
 interface LevelRow { id: string; code: string; name: string; curriculum_id: string; is_active: boolean }
 interface SourceBookRow { id: string; title: string }
@@ -74,7 +84,10 @@ interface PackageRow {
 
 type View =
   | { kind: 'landing' }
-  | { kind: 'subject'; token: 'EN' | 'FR' }
+  // R-2.2: a Subject id, or UNASSIGNED_SUBJECT_KEY for the Programs whose
+  // Subject is not recorded. It used to be the literal token union 'EN' | 'FR',
+  // which is why a third Subject could never be reached from this screen.
+  | { kind: 'subject'; subjectKey: string }
   | { kind: 'program'; programId: string }
   | { kind: 'level'; programId: string; levelId: string }
 
@@ -82,6 +95,32 @@ type View =
 // together, so the level and package views share the package-detail renderer.
 
 export default function AcademicCatalog() {
+  // D1 UX V2 keeps academic configuration OUT of the primary nav and inside this
+  // catalog, which makes the catalog the only sanctioned entry point to the
+  // Subject / Program / Book admin screens. Those screens are fully implemented
+  // and permission-gated, but nothing else in the shell links to them — so
+  // without these links an operator can only reach them by typing the URL, and
+  // the "configure a subject and a program first" empty state below points at
+  // work the operator has no way to start. Each link is gated on the same read
+  // permission its destination already enforces, so nothing is offered that the
+  // destination would refuse.
+  const { user } = useAuth()
+  const canManageCurricula = user?.permissions?.includes('curriculum.view') ?? false
+  const canEditLevel = user?.permissions?.includes('levels.update') ?? false
+  const canManageScopes = user?.permissions?.includes('scopes.view') ?? false
+  const canManageBooks =
+    (user?.permissions?.includes('books.view') ?? false) ||
+    (user?.permissions?.includes('books.manage') ?? false)
+  const adminLinks = useMemo(() => {
+    const has = (code: string) => user?.permissions?.includes(code) ?? false
+    const links: Array<{ to: string; label: string }> = []
+    if (has('subjects.view')) links.push({ to: '/subjects', label: 'Manage Subjects' })
+    if (has('programs.view')) links.push({ to: '/programs', label: 'Manage Programs' })
+    if (has('books.view') || has('books.manage')) links.push({ to: '/books', label: 'Manage Books' })
+    return links
+  }, [user])
+
+  const [subjects, setSubjects] = useState<SubjectRow[] | null>(null)
   const [programs, setPrograms] = useState<ProgramRow[] | null>(null)
   const [curricula, setCurricula] = useState<CurriculumRow[] | null>(null)
   const [levels, setLevels] = useState<LevelRow[] | null>(null)
@@ -94,7 +133,8 @@ export default function AcademicCatalog() {
   useEffect(() => {
     const load = async () => {
       setError(null)
-      const [p, cu, lv, pk, pr, sb] = await Promise.all([
+      const [sj, p, cu, lv, pk, pr, sb] = await Promise.all([
+        api.get<SubjectRow[]>('/api/v1/subjects'),
         api.get<ProgramRow[]>('/api/v1/programs'),
         api.get<CurriculumRow[]>('/api/v1/curricula'),
         api.get<LevelRow[]>('/api/v1/levels'),
@@ -102,8 +142,9 @@ export default function AcademicCatalog() {
         api.get<ProductRow[]>('/api/v1/book-products'),
         api.get<SourceBookRow[]>('/api/v1/book-source-books?include_inactive=true'),
       ])
-      const firstErr = [p, cu, lv, pk, pr, sb].find((r) => !r.ok)
+      const firstErr = [sj, p, cu, lv, pk, pr, sb].find((r) => !r.ok)
       if (firstErr) { setError(firstErr.error?.message ?? 'Failed to load catalog'); return }
+      setSubjects(Array.isArray(sj.data) ? sj.data : [])
       setPrograms(Array.isArray(p.data) ? p.data : [])
       setCurricula(Array.isArray(cu.data) ? cu.data : [])
       setLevels(Array.isArray(lv.data) ? lv.data : [])
@@ -116,10 +157,34 @@ export default function AcademicCatalog() {
 
   const productByEntity = useMemo(() => new Map((products ?? []).map((x) => [x.entity_id, x] as const)), [products])
 
+  // R-2.2/R-2.3 — the catalog is a browsing surface, so `is_active` is the only
+  // condition: a deactivated Program is configuration that is no longer offered
+  // and does not belong in the browse tree, but a Program whose Subject is
+  // unrecorded is perfectly real and is no longer dropped on that account. The
+  // second clause of the old filter (`&& SUBJECT_OF_PROGRAM[p.name]`) is exactly
+  // what made `PRG-PL1` invisible.
   const activePrograms = useMemo(
-    () => (programs ?? []).filter((p) => p.is_active && SUBJECT_OF_PROGRAM[p.name]),
+    () => (programs ?? []).filter((p) => p.is_active),
     [programs],
   )
+
+  // R-2.2 — one group per active Subject, driven by `program.subject_id`, plus a
+  // trailing group for Programs with no Subject recorded. Empty Subjects are
+  // dropped here: an active Subject with no Program is a real configuration
+  // state, but a card that leads to an empty list is not worth a click.
+  const subjectGroups = useMemo(
+    () =>
+      groupProgramsBySubject(
+        activePrograms,
+        (subjects ?? []).filter((sj) => sj.is_active),
+      ).filter((group) => group.programs.length > 0),
+    [activePrograms, subjects],
+  )
+
+  const subjectKeyOf = (program: ProgramRow): string => program.subject_id ?? UNASSIGNED_SUBJECT_KEY
+
+  const subjectLabelOf = (key: string): string =>
+    subjectGroups.find((group) => group.key === key)?.label ?? 'Subjects'
 
   const programLevels = (programId: string): LevelRow[] => {
     const curIds = new Set((curricula ?? []).filter((c) => c.program_id === programId).map((c) => c.id))
@@ -151,7 +216,7 @@ export default function AcademicCatalog() {
     return { pkg: packageForLevel(programId, partner), showAs: level.code }
   }
 
-  const loading = !programs || !curricula || !levels || !packages || !products || !sourceBooks
+  const loading = !subjects || !programs || !curricula || !levels || !packages || !products || !sourceBooks
   if (loading && !error) return <LoadingState label="Loading academic catalog…" />
   if (error) return <ErrorState message={error} />
 
@@ -163,30 +228,44 @@ export default function AcademicCatalog() {
     return (
       <div>
         <h1>Academic Catalog</h1>
-        <p className="text-muted">Two canonical MAS subjects. Choose a subject, then a program, a level, and its book package.</p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16, marginTop: 16 }}>
-          {(['EN', 'FR'] as const).map((token) => (
-            <button key={token} className="card" style={{ textAlign: 'left', cursor: 'pointer', padding: 20 }}
-              onClick={() => setView({ kind: 'subject', token })}>
-              <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{token === 'EN' ? 'English' : 'Français'}</div>
-              <div className="text-muted">
-                {activePrograms.filter((p) => SUBJECT_OF_PROGRAM[p.name] === token).map((p) => p.name).join(' · ')}
-              </div>
-            </button>
-          ))}
-        </div>
+        <p className="text-muted">Choose a subject, then a program, a level, and its book package.</p>
+        {adminLinks.length > 0 ? (
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            {adminLinks.map((link) => (
+              <Link key={link.to} className="btn btn-secondary" to={link.to}>{link.label}</Link>
+            ))}
+          </div>
+        ) : null}
+        {subjectGroups.length === 0 ? (
+          <EmptyState
+            title="No programs to browse"
+            hint="No active program is configured yet. Configure a subject and a program first."
+          />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16, marginTop: 16 }}>
+            {subjectGroups.map((group) => (
+              <button key={group.key} className="card" style={{ textAlign: 'left', cursor: 'pointer', padding: 20 }}
+                onClick={() => setView({ kind: 'subject', subjectKey: group.key })}>
+                <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>{group.label}</div>
+                <div className="text-muted">
+                  {group.programs.map((p) => p.name).join(' · ')}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
 
   // ---- Subject -> program cards -------------------------------------------
   if (view.kind === 'subject') {
-    const token = view.token
-    const list = activePrograms.filter((p) => SUBJECT_OF_PROGRAM[p.name] === token)
+    const subjectKey = view.subjectKey
+    const list = subjectGroups.find((group) => group.key === subjectKey)?.programs ?? []
     return (
       <div>
         <button className="btn btn-secondary" onClick={() => setView({ kind: 'landing' })}>← Subjects</button>
-        <h1 style={{ marginTop: 8 }}>{token === 'EN' ? 'English' : 'Français'}</h1>
+        <h1 style={{ marginTop: 8 }}>{subjectLabelOf(subjectKey)}</h1>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16, marginTop: 16 }}>
           {list.map((prog) => {
             const lvls = programLevels(prog.id)
@@ -215,13 +294,20 @@ export default function AcademicCatalog() {
     return (
       <div>
         <button className="btn btn-secondary"
-          onClick={() => setView({ kind: 'subject', token: SUBJECT_OF_PROGRAM[prog.name] })}>
-          ← {SUBJECT_OF_PROGRAM[prog.name] === 'EN' ? 'English' : 'Français'}
+          onClick={() => setView({ kind: 'subject', subjectKey: subjectKeyOf(prog) })}>
+          ← {subjectLabelOf(subjectKeyOf(prog))}
         </button>
         <h1 style={{ marginTop: 8 }}>{prog.name}</h1>
         <div className="text-muted" style={{ marginBottom: 12 }}>
           {publishName(prog.name)} — choose a level to see its book package.
         </div>
+        {canManageCurricula ? (
+          <div className="toolbar" style={{ marginBottom: 12 }}>
+            <Link className="btn btn-secondary" to={`/programs/${prog.id}/curricula`}>
+              Manage Curricula
+            </Link>
+          </div>
+        ) : null}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
           {lvls.map((lvl) => {
             const { pkg } = packageForLevelWithPartner(prog.id, lvl)
@@ -262,6 +348,22 @@ export default function AcademicCatalog() {
         </h1>
         {unitRange ? (
           <p className="text-muted" style={{ marginBottom: 12 }}>MAS scope: {unitRange}</p>
+        ) : null}
+        {(canEditLevel || canManageScopes || canManageBooks) ? (
+          <div className="toolbar" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+            {canEditLevel ? (
+              <Link className="btn btn-secondary" to={`/levels/${lvl.id}/edit`}>Manage Level</Link>
+            ) : null}
+            {canManageScopes ? (
+              <Link className="btn btn-secondary" to={`/levels/${lvl.id}/scopes`}>Manage Scopes</Link>
+            ) : null}
+            {canManageBooks ? (
+              <Link className="btn btn-secondary" to={`/levels/${lvl.id}/books`}>Manage Book Products</Link>
+            ) : null}
+            {canManageBooks ? (
+              <Link className="btn btn-secondary" to={`/levels/${lvl.id}/book-packages`}>Manage Book Packages</Link>
+            ) : null}
+          </div>
         ) : null}
         {!pkg ? (
           <EmptyState title="No book package for this level" hint="This level has no composed book package yet." />

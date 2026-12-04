@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, type AdmissionContactAttempt, type AdmissionManagementDecision, type AdmissionManagementDecisionValue, type AdmissionNote, type AdmissionRequest, type AdmissionStatusHistoryEntry, type AdmissionStatusValue, type ApiResult, type Enrollment, type Guardian, type LevelRef, type Program } from '../api/client'
-import { DetailItem, ErrorState, LoadingState, STATUS_LABELS, StatusBadge } from '../components/ui'
+import { api, type AdmissionContactAttempt, type AdmissionManagementDecision, type AdmissionManagementDecisionValue, type AdmissionNote, type AdmissionRequest, type AdmissionStatusHistoryEntry, type AdmissionStatusValue, type ApiResult, type Curriculum, type Enrollment, type Guardian, type LevelRef, type Program } from '../api/client'
+import { DetailItem, ErrorState, GENDER_LABELS, GUARDIAN_RELATIONSHIP_LABELS, LoadingState, STATUS_LABELS, StatusBadge } from '../components/ui'
 import {
   admissionEnrollmentGuidance,
   failureText,
@@ -11,7 +11,8 @@ import DataTable, { type Column } from '../components/DataTable'
 import PageHeader from '../components/PageHeader'
 import PlacementPanel from '../components/PlacementPanel'
 import { useAuth } from '../auth/AuthContext'
-import { permissionRequiredNote } from '../auth/permissionMessages'
+import { permissionDenied, permissionRequiredNote } from '../auth/permissionMessages'
+import { buildLevelContext } from '../api/academicContext'
 import {
   CONFIRM_SOURCE_STATES,
   DECLINE_SOURCE_STATES,
@@ -188,6 +189,16 @@ export default function AdmissionDetail() {
   const canDecide = user?.permissions?.includes('admission.decide') ?? false
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
   const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  // R-2.1: curricula are read only to connect a level to its program for the
+  // label. Nothing on this screen chooses or shows a curriculum, and without the
+  // code the level label simply loses that segment.
+  //
+  // The code is `curriculum.view` (singular): that is the only one
+  // `seed_identity_roles.py` grants and the only one `/api/v1/curricula`
+  // enforces. `curricula.view` is a shipped phrase with no shipped grant —
+  // PA-01 recorded it as a permission-scope naming defect in AdmissionEnroll,
+  // and gating on it here would mean this label never resolves for anybody.
+  const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
   // ACT-27 (ADR-037 §18.6/§18.9): resolving the guardian reference to a name is
   // a Students read, so it rides on students.view. No `guardians.*` code
   // exists, and none is introduced here.
@@ -198,11 +209,17 @@ export default function AdmissionDetail() {
   const canViewEnrollments = user?.permissions?.includes('enrollments.view') ?? false
   const [admission, setAdmission] = useState<AdmissionRequest | null>(null)
   const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
-  const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
   // ACT-24: the placement pickers need the levels themselves, not only their
   // labels — a recommended level is chosen from this list by a human, because
   // §20.6 forbids deriving one.
   const [levels, setLevels] = useState<LevelRef[]>([])
+  // R-2.1: the level rows alone cannot label a level ("L1 · Level 1" names five
+  // of them), so the program rows and the curricula that connect the two are
+  // read as well and the label is composed from the chain. The `levelMap` of
+  // pre-rendered `code · name` strings this screen used to keep is gone: a label
+  // that needs three tables cannot be built one table at a time.
+  const [programs, setPrograms] = useState<Program[]>([])
+  const [curricula, setCurricula] = useState<Curriculum[]>([])
   // ACT-27: the referenced guardian, resolved for display only. The request
   // itself carries an id and nothing else (§18.6), so the name is fetched from
   // the owner rather than stored on the admission record.
@@ -336,18 +353,34 @@ export default function AdmissionDetail() {
   useEffect(() => {
     if (!canViewPrograms) return
     void api.get<Program[]>('/api/v1/programs').then((r) => {
-      if (r.ok && Array.isArray(r.data)) setProgramMap(new Map(r.data.map((pr) => [pr.id, codeName(pr.code, pr.name)])))
+      if (r.ok && Array.isArray(r.data)) {
+        setPrograms(r.data)
+        setProgramMap(new Map(r.data.map((pr) => [pr.id, codeName(pr.code, pr.name)])))
+      }
     })
   }, [canViewPrograms])
   useEffect(() => {
+    if (!canViewCurricula) return
+    void api.get<Curriculum[]>('/api/v1/curricula').then((r) => {
+      if (r.ok && Array.isArray(r.data)) setCurricula(r.data)
+    })
+  }, [canViewCurricula])
+  useEffect(() => {
     if (!canViewLevels) return
     void api.get<LevelRef[]>('/api/v1/levels').then((r) => {
-      if (r.ok && Array.isArray(r.data)) {
-        setLevels(r.data)
-        setLevelMap(new Map(r.data.map((l) => [l.id, codeName(l.code, l.name)])))
-      }
+      if (r.ok && Array.isArray(r.data)) setLevels(r.data)
     })
   }, [canViewLevels])
+
+  // R-2.1 — the one level label on this screen. Degrades a segment at a time: no
+  // `curriculum.view` leaves the level's own name, no `levels.view` leaves the
+  // honest placeholder, and neither ever prints a uuid.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+  const levelLabel = (id?: string | null) => {
+    const level = id ? levels.find((l) => l.id === id) : undefined
+    if (level) return levelContext.optionLabel(level)
+    return canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`
+  }
 
   // ACT-27 — resolve the reference to a name (P-06: never show a uuid as a
   // label). One read of the owner's endpoint, and only when there is something
@@ -593,6 +626,24 @@ export default function AdmissionDetail() {
   // this very card a few lines up.
   const enrollGuidance = admissionEnrollmentGuidance(status, { canDecide, canNote })
 
+  // ACT-01 (OWNER DECISION 3) — what this request still owes before it can
+  // produce a student, in the operator's words. The list is the server's own
+  // derivation, read here and never recomputed: a screen that worked it out
+  // locally would be free to work it out in the direction that invents a value.
+  // The tokens `gender` and `guardian_relationship` are the API's and are not
+  // printed.
+  const missingIntake = admission.missing_intake_data ?? []
+  const missingIntakeWords = [
+    missingIntake.includes('gender') ? 'the applicant’s gender' : '',
+    missingIntake.includes('guardian_relationship') ? 'the guardian’s relationship to the applicant' : '',
+  ].filter(Boolean).join(' and ')
+  // Whether confirming this request would create a student. Mirrors the
+  // backend's own `_materializes_student` gate — a confirmation with no gender
+  // captured materializes nothing and leaves the request CONFIRMED — so the
+  // operator is told BEFORE pressing Confirm rather than surprised after it.
+  const confirmWillNotCreateStudent =
+    !admission.student_id && missingIntake.includes('gender')
+
   return (
     <div>
       {/* ACT-13 — Latin primary, Arabic secondary, following StudentAccounts:
@@ -646,7 +697,7 @@ export default function AdmissionDetail() {
         <div className="detail-grid">
           <DetailItem label="Status" value={<StatusBadge status={admission.status} />} />
           <DetailItem label="Program" value={programMap.get(admission.program_id) ?? (canViewPrograms ? '—' : `— ${permissionRequiredNote('programs.view')}`)} />
-          <DetailItem label="Level" value={levelMap.get(admission.level_id) ?? (canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`)} />
+          <DetailItem label="Level" value={levelLabel(admission.level_id)} />
           <DetailItem label="Email" value={admission.email} />
           <DetailItem label="Phone" value={admission.phone} />
           <DetailItem label="Guardian" value={admission.guardian_name} />
@@ -665,6 +716,31 @@ export default function AdmissionDetail() {
                     ? 'Linked'
                     : `Linked — ${permissionRequiredNote('students.view')}`
                 : 'None linked'
+            }
+          />
+          {/* ACT-01 — the two intake answers Admission now owns, shown as the
+              facts they are. Both are words, never tokens, and neither has a
+              placeholder standing in for an answer: where one is absent the
+              card says it is absent and why that matters, because a bare dash
+              is how an operator comes to believe the system filled it in. */}
+          <DetailItem
+            label="Gender"
+            value={
+              admission.gender
+                ? GENDER_LABELS[admission.gender] ?? admission.gender
+                : admission.student_id
+                  ? <span className="text-muted">Not captured on this request — the student record holds it</span>
+                  : <span className="text-muted">Not captured — required to create the student</span>
+            }
+          />
+          <DetailItem
+            label="Guardian relationship"
+            value={
+              !admission.guardian_id
+                ? <span className="text-muted">No guardian is linked</span>
+                : admission.guardian_relationship
+                  ? GUARDIAN_RELATIONSHIP_LABELS[admission.guardian_relationship] ?? admission.guardian_relationship
+                  : <span className="text-muted">Not captured — required to link the guardian</span>
             }
           />
           <DetailItem label="Created" value={admission.created_at ? new Date(admission.created_at).toLocaleString() : '—'} />
@@ -721,6 +797,46 @@ export default function AdmissionDetail() {
           />
         </div>
       </div>
+      {/* -------------------------------------------------------------------
+          ACT-01 (OWNER DECISION 3) — the request that owes its intake data,
+          named on the page where the request lives.
+
+          Requests CONFIRMED before ACT-01 required a gender and a guardian
+          relationship are still CONFIRMED: nothing was backfilled, nothing was
+          inferred and no default was written into them. What this card does is
+          the second half of that ruling — *"the UI/API must clearly identify
+          which required information is missing"* — and it says it in the
+          operator's words, with the reason attached, because an operator told
+          only that something is missing is an operator about to invent it.
+
+          It points at ONE place to supply the data: the enrollment card, which
+          posts to this admission and produces the student from it. There is no
+          second form here and no bulk action anywhere — a route that completed
+          many requests at once would be the backfill this decision forbids. */}
+      {missingIntakeWords ? (
+        <div className="card" style={{ marginTop: 16 }} data-testid="missing-intake-notice">
+          <h3>Student intake incomplete</h3>
+          <p className="text-muted" role="note">
+            {admission.status === 'CONFIRMED'
+              ? `This admission was confirmed before ${missingIntakeWords} was required, so it is still needed. It has not been filled in on your behalf and nothing on this record has been changed: it is confirmed exactly as it was.`
+              : `This request still needs ${missingIntakeWords}. Confirming it will record the decision but will not create a student until that is supplied — nothing is assumed in the meantime.`}
+          </p>
+          {admission.status === 'CONFIRMED' && !admission.student_id ? (
+            <div className="toolbar">
+              {canEnroll ? (
+                <Link className="btn btn-primary" to={`/admissions/${admissionId}/enroll`}>
+                  Supply it and create the student
+                </Link>
+              ) : null}
+              <span className="text-muted text-sm">
+                {canEnroll
+                  ? 'Opens the enrollment card, which asks for exactly what is missing and creates one student from this admission — never a second registration form, and never a search through every student on file.'
+                  : `${permissionDenied('admission.enroll')} The enrollment card is where this is supplied.`}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {/* ACT-18/19 — the reception desk's own card: the calls, and the date the
           next one is due. Everything in it is `admission.create`, and every
           control is state-gated, so the operator is never shown a form whose POST
@@ -908,6 +1024,20 @@ export default function AdmissionDetail() {
               ) : null}
             </div>
           ) : null}
+          {/* ACT-01 — said BEFORE the click, because confirming is the step the
+              desk expects to produce the student and this one will not. The
+              backend skips materialization rather than refusing (OWNER DECISION
+              3: the request reaches CONFIRMED and the operator completes it
+              later), so silence here would read as a bug afterwards. The
+              button stays enabled: confirming is still a legal and useful act,
+              it simply does not create a student yet. */}
+          {mayConfirm && confirmWillNotCreateStudent ? (
+            <p className="text-muted" role="note" data-testid="confirm-creates-no-student">
+              Confirming records the decision but will not create a student yet —{' '}
+              {missingIntakeWords} has not been captured, and nothing is assumed in its place.
+              The student is created from the enrollment card once the request is confirmed.
+            </p>
+          ) : null}
           {/* One optional reason, shared by the two decisions that take one.
               §19.5 attaches it to the transition being made, so it is not an
               edit of anything already recorded — and it is not sent at all when
@@ -954,8 +1084,9 @@ export default function AdmissionDetail() {
                 Create Enrollment
               </Link>
               <span className="text-muted text-sm">
-                Opens the enrollment card: the student, guardian, academic path, placement and
-                the compatible groups are already there, so nothing is typed twice.
+                {missingIntakeWords
+                  ? `Opens the enrollment card, which asks for ${missingIntakeWords} and creates the student from this admission before enrolling it. The guardian, academic path, placement and the compatible groups are already there, so nothing else is typed twice.`
+                  : 'Opens the enrollment card: the student, guardian, academic path, placement and the compatible groups are already there, so nothing is typed twice.'}
               </span>
             </div>
           ) : null}
@@ -988,7 +1119,13 @@ export default function AdmissionDetail() {
           decision record does: recording a placement result executes nothing, so
           it must not read as a step in the pipeline above it. */}
       {admissionId ? (
-        <PlacementPanel admissionId={admissionId} levels={levels} canViewLevels={canViewLevels} />
+        <PlacementPanel
+          admissionId={admissionId}
+          levels={levels}
+          canViewLevels={canViewLevels}
+          curricula={curricula}
+          programs={programs}
+        />
       ) : null}
       {canDecide ? (
         <div className="card" style={{ marginTop: 16 }}>

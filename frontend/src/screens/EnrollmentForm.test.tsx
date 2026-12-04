@@ -17,7 +17,7 @@ interface FetchCall {
   init?: RequestInit
 }
 
-function seedBackend(permissions: string[], groups?: unknown[]) {
+function seedBackend(permissions: string[], groups?: unknown[], created?: Record<string, unknown>) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -92,9 +92,11 @@ function seedBackend(permissions: string[], groups?: unknown[]) {
       return { ok: true, status: 200, json: async () => ([]) } as Response
     }
     if (u.endsWith('/enrollments')) {
+      // The default is the grouped enrollment the existing tests were written
+      // against; `created` lets a test model the group-less outcome F1 guides.
       return {
         ok: true, status: 201,
-        json: async () => ({ id: 'enr-1', student_id: STUDENT, subject_id: SUBJECT, program_id: PROGRAM, level_id: LEVEL, level_code: 'L1', level_name: 'Level 1', group_id: GROUP, status: 'PENDING' }),
+        json: async () => (created ?? { id: 'enr-1', student_id: STUDENT, subject_id: SUBJECT, program_id: PROGRAM, level_id: LEVEL, level_code: 'L1', level_name: 'Level 1', group_id: GROUP, status: 'PENDING' }),
       } as Response
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response
@@ -113,8 +115,12 @@ function Harness({ children }: { children: React.ReactNode }) {
   )
 }
 
-function renderAt(path: string, permissions: string[]) {
-  const calls = seedBackend(permissions)
+function renderAt(
+  path: string,
+  permissions: string[],
+  opts: { groups?: unknown[]; created?: Record<string, unknown> } = {},
+) {
+  const calls = seedBackend(permissions, opts.groups, opts.created)
   render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
@@ -137,7 +143,7 @@ function fetchMockCalls(): FetchCall[] {
   return m.mock.calls.map(([url, init]) => ({ url: String(url), init: init as RequestInit | undefined }))
 }
 
-const REF_PERMS = ['enrollments.create', 'enrollments.view', 'subjects.view', 'programs.view', 'levels.view', 'groups.view']
+const REF_PERMS = ['enrollments.create', 'enrollments.view', 'subjects.view', 'programs.view', 'curriculum.view', 'levels.view', 'groups.view']
 
 describe('EnrollmentForm', () => {
   beforeEach(() => vi.restoreAllMocks())
@@ -146,9 +152,16 @@ describe('EnrollmentForm', () => {
     renderAt(`/students/${STUDENT}/enroll`, REF_PERMS)
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    // D2: programOptions are empty until a Subject is selected.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+    // D2: visibleGroups requires exact nullable coordinate match — groups appear
+    // only after ALL selected coordinates match.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Group (optional)'), { target: { value: GROUP } })
     fireEvent.click(screen.getByRole('button', { name: 'Create enrollment' }))
     await waitFor(() => expect(screen.getByTestId('student-detail-route')).toBeTruthy())
@@ -172,7 +185,7 @@ describe('EnrollmentForm', () => {
     const calls = renderAt(`/students/${STUDENT}/enroll`, REF_PERMS)
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Create enrollment' }))
-    await waitFor(() => expect(screen.getByText(/Subject, program, curriculum and level are required/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Subject is required to enroll a student/)).toBeTruthy())
     expect(calls.filter((c) => c.url === '/enrollments').length).toBe(0)
   })
 
@@ -186,11 +199,13 @@ describe('EnrollmentForm', () => {
     renderAt(`/students/${STUDENT}/enroll`, REF_PERMS)
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
-    // Group A1 (matching context) is offered; Group Other (foreign context) is not.
-    expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy())
     expect(screen.queryByRole('option', { name: 'G-OTHER · Group Other' })).toBeNull()
   })
 
@@ -199,9 +214,13 @@ describe('EnrollmentForm', () => {
     renderAt(`/students/${STUDENT}/enroll`, REF_PERMS)
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Group (optional)'), { target: { value: GROUP } })
     expect((screen.getByLabelText('Group (optional)') as HTMLSelectElement).value).toBe(GROUP)
 
@@ -213,8 +232,11 @@ describe('EnrollmentForm', () => {
 
     // Changing the subject clears the group too.
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Group (optional)'), { target: { value: GROUP } })
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: '' } })
     expect((screen.getByLabelText('Group (optional)') as HTMLSelectElement).value).toBe('')
@@ -242,11 +264,14 @@ describe('EnrollmentForm', () => {
     fireEvent.click(screen.getByTestId('do-login'))
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
     await waitFor(() =>
-      expect(screen.getByText(/No groups match the selected subject, program and level/)).toBeTruthy(),
+      expect(screen.getByText(/No groups match this exact subject/)).toBeTruthy(),
     )
   })
   // ACT-29 — P-11: the three initial states are offered in the operator's words.
@@ -273,8 +298,11 @@ describe('EnrollmentForm', () => {
     const calls = renderAt(`/students/${STUDENT}/enroll`, REF_PERMS)
     await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
     await waitFor(() => expect(screen.getByRole('option', { name: 'G-A1 · Group A1' })).toBeTruthy())
     const filtered = calls.filter((c) => c.url.startsWith('/groups?') && c.url.includes(`subject_id=${SUBJECT}`))
@@ -375,5 +403,111 @@ describe('StudentDetail enrollment affordances', () => {
     fireEvent.click(screen.getByTestId('do-login'))
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeTruthy())
     expect(screen.queryByRole('link', { name: '+ Enroll' })).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// PILOT-HARDENING-F1 — the step after a creation that finished with no group.
+//
+// The condition is the server's, not the form's: every case below drives the
+// `created` record the POST returns, because what was stored is what the
+// operator has to work with. Guidance only — these tests also assert that
+// nothing is written a second time.
+// ---------------------------------------------------------------------------
+describe('EnrollmentForm — next step after a group-less creation (PILOT-HARDENING-F1)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  const NO_GROUP = {
+    id: 'enr-2', student_id: STUDENT, subject_id: SUBJECT, program_id: PROGRAM,
+    level_id: LEVEL, level_code: 'L1', level_name: 'Level 1',
+    group_id: null, status: 'PENDING',
+  }
+  const ASSIGN_PERMS = [...REF_PERMS, 'enrollments.update']
+  const NEXT_STEP = 'Assign group / continue enrollment'
+
+  /** The academic chain, deliberately stopping short of the group. */
+  async function fillAcademicChain() {
+    await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CUR · Default' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
+    await waitFor(() => expect(screen.getByRole('option', { name: 'B1 · Level 1 (L1)' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+  }
+
+  async function createWithoutGroup(permissions: string[]) {
+    const calls = renderAt(`/students/${STUDENT}/enroll`, permissions, { created: NO_GROUP })
+    await fillAcademicChain()
+    // The group is left on its "No group yet" option — nothing is chosen.
+    expect((screen.getByLabelText('Group (optional)') as HTMLSelectElement).value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Create enrollment' }))
+    await waitFor(() => expect(screen.getByText(/No group yet/)).toBeTruthy())
+    return calls
+  }
+
+  it('F1-1 — names the next step instead of navigating into an empty workspace', async () => {
+    await createWithoutGroup(ASSIGN_PERMS)
+    expect(screen.getByRole('heading', { name: 'Enrollment created — no group yet' })).toBeTruthy()
+    // The rule stated is the domain's own, not an invented one.
+    expect(screen.getByText(/a group must be assigned before this enrollment can be activated/)).toBeTruthy()
+    // It stays put: navigating away is what made the operator rediscover this.
+    expect(screen.queryByTestId('student-detail-route')).toBeNull()
+    // And the finished form is gone, so the same enrollment cannot be sent twice.
+    expect(screen.queryByRole('button', { name: 'Create enrollment' })).toBeNull()
+  })
+
+  it('F1-2 — the next step is the existing Student 360 enrollments context', async () => {
+    await createWithoutGroup(ASSIGN_PERMS)
+    const link = screen.getByRole('link', { name: NEXT_STEP })
+    expect(link.getAttribute('href')).toBe(`/students/${STUDENT}?tab=enrollments`)
+    // The existing route and its existing tab query — not a new screen.
+    expect(link.getAttribute('href')).toMatch(/^\/students\/[^/]+\?tab=enrollments$/)
+  })
+
+  it('F1-3 — with a group assigned, the existing success behavior is untouched', async () => {
+    // The default created record carries `group_id`, so this is the grouped path.
+    renderAt(`/students/${STUDENT}/enroll`, ASSIGN_PERMS)
+    await fillAcademicChain()
+    fireEvent.change(screen.getByLabelText('Group (optional)'), { target: { value: GROUP } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create enrollment' }))
+    await waitFor(() => expect(screen.getByTestId('student-detail-route')).toBeTruthy())
+    // No guidance, and no next step, because there is nothing missing.
+    expect(screen.queryByText(/No group yet/)).toBeNull()
+    expect(screen.queryByRole('link', { name: NEXT_STEP })).toBeNull()
+  })
+
+  it('F1-6 — without enrollments.update it promises nothing and names the gap', async () => {
+    // REF_PERMS can create and view but NOT update — the principal for whom the
+    // destination tab has no Assign group control at all.
+    await createWithoutGroup(REF_PERMS)
+    expect(screen.queryByRole('link', { name: NEXT_STEP })).toBeNull()
+    expect(screen.getByText(/You don't have permission to update enrollments/)).toBeTruthy()
+    // Still honest about where the enrollment stands.
+    expect(screen.getByText(/No group yet/)).toBeTruthy()
+  })
+
+  it('F1-7 — with enrollments.update the navigation is actionable', async () => {
+    await createWithoutGroup(ASSIGN_PERMS)
+    expect(screen.getByRole('link', { name: NEXT_STEP })).toBeTruthy()
+    expect(screen.getByText(/Assign a group on the student/)).toBeTruthy()
+    expect(screen.queryByText(/You don't have permission to update enrollments/)).toBeNull()
+  })
+
+  it('F1-8/9 — guidance writes nothing: no group assigned, no activation', async () => {
+    const calls = await createWithoutGroup(ASSIGN_PERMS)
+    // Auth is the harness logging in, not this flow — the same exclusion the
+    // admission suite's own `writes()` helper makes.
+    const posts = calls
+      .filter((c) => c.init?.method === 'POST' && !c.url.includes('/auth/'))
+      .map((c) => c.url)
+    // The creation is the ONLY write the whole flow performs.
+    expect(posts).toEqual(['/enrollments'])
+    expect(calls.some((c) => c.url.includes('assign-group'))).toBe(false)
+    expect(calls.some((c) => c.url.includes('transfer-group'))).toBe(false)
+    expect(calls.some((c) => c.url.includes('activate'))).toBe(false)
+    // No group was invented for it either.
+    expect(calls.filter((c) => c.url.startsWith('/groups') && c.init?.method === 'POST')).toEqual([])
   })
 })

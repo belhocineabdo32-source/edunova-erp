@@ -19,6 +19,15 @@ export default function RegistrationConfirm() {
   const canView =
     (user?.permissions?.includes('students.view') ?? false) &&
     (user?.permissions?.includes('enrollments.view') ?? false)
+  // F5 — the handoff INTO Finance, on the screen where a registration ends.
+  // ACT-29 is authoritative: confirming a registration creates no contract, no
+  // invoice and no payment, so the enrollment this screen reports is complete
+  // and still financially unstarted. This is the existing gate on the existing
+  // destination — `/finance/contracts/new?enrollment_id=` — which `ContractForm`
+  // already reads, loads and duplicate-checks. Nothing is created here: the link
+  // navigates, and an operator without the claim sees no link at all rather than
+  // a refusal, because there is no action on this screen being refused.
+  const canCreateContract = user?.permissions?.includes('finance.contract_create') ?? false
 
   const [student, setStudent] = useState<Student | null>(null)
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
@@ -81,6 +90,17 @@ export default function RegistrationConfirm() {
     <div>
       <Link to={`/students/${studentId}`}>← Student</Link>
       <h1 style={{ marginTop: 8 }}>Registration confirmation</h1>
+      {canCreateContract ? (
+        <div className="toolbar" style={{ marginTop: 8 }}>
+          <Link
+            className="btn btn-primary"
+            data-testid="finance-handoff"
+            to={`/finance/contracts/new?enrollment_id=${enrollmentId}`}
+          >
+            Create contract
+          </Link>
+        </div>
+      ) : null}
       <div className="card">
         <div className="detail-grid">
           <div className="field">

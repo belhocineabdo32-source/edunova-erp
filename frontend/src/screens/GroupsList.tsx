@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type Curriculum, type Group, type LevelRef, type Program, type Subject } from '../api/client'
+import { INACTIVE_MARKER, buildLevelContext, programsForSubject } from '../api/academicContext'
 import PageHeader from '../components/PageHeader'
 import DataTable, { type Column } from '../components/DataTable'
 import { FilterBar, FilterField } from '../components/FilterBar'
@@ -11,6 +12,19 @@ import { useAuth } from '../auth/AuthContext'
 const PAGE_SIZE = 20
 
 const codeName = (code?: string | null, name?: string | null) => [code, name].filter(Boolean).join(' · ')
+
+/**
+ * R-2.3 case A — a SEARCH filter, not a creation selector.
+ *
+ * These three controls narrow an existing catalogue, and live groups sit under
+ * deactivated academic records (`eng` and `PRG-B1` are both deactivated and both
+ * still carry groups). Dropping them here would make those groups unfindable, so
+ * a deactivated record stays offered and is marked instead of removed. This is a
+ * deliberate divergence from PA-01 §8.3's blanket phrasing, which does not
+ * distinguish searching from creating.
+ */
+const filterLabel = (label: string, isActive?: boolean) =>
+  isActive === false ? `${label}${INACTIVE_MARKER}` : label
 
 // ACT-30 — an unresolved reference reads as an em dash, never as a raw id.
 const refLabel = (map: Map<string, string>, id?: string | null) =>
@@ -124,10 +138,24 @@ export default function GroupsList() {
   const programByCurriculum = useMemo(
     () => new Map(curricula.map((c) => [c.id, c.program_id])), [curricula],
   )
+  // D2 flexible academic depth: Subject is the stable anchor. Program and Level
+  // are optional refinements, so choosing a Subject narrows the Program choices
+  // without requiring one, and Level is only offered after a Program is chosen.
+  const programChoices = useMemo(
+    () => programsForSubject(programs, subjectId),
+    [programs, subjectId],
+  )
   const levelChoices = useMemo(() => {
-    if (!programId) return levels
+    if (!programId) return []
     return levels.filter((l) => programByCurriculum.get(l.curriculum_id) === programId)
   }, [levels, programId, programByCurriculum])
+
+  // R-2.1 — the Level filter offered "L1 · Level 1" up to six times over, one per
+  // Program, with nothing to tell them apart until a Program was also chosen.
+  // The label is composed from the same Level → Curriculum → Program chain the
+  // filter above already resolves, and carries the inactive marker for the
+  // historical rows this screen must keep offering.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
 
   const visible = useMemo(() => {
     const rows = groups ?? []
@@ -197,11 +225,16 @@ export default function GroupsList() {
                 id={id}
                 aria-label="Filter by subject"
                 value={subjectId}
-                onChange={(e) => { setSubjectId(e.target.value); setPage(0) }}
+                onChange={(e) => {
+                  setSubjectId(e.target.value)
+                  setProgramId('')
+                  setLevelId('')
+                  setPage(0)
+                }}
               >
                 <option value="">All subjects</option>
                 {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>{codeName(s.code, s.name)}</option>
+                  <option key={s.id} value={s.id}>{filterLabel(codeName(s.code, s.name), s.is_active)}</option>
                 ))}
               </select>
             )}
@@ -214,11 +247,12 @@ export default function GroupsList() {
                 id={id}
                 aria-label="Filter by program"
                 value={programId}
+                disabled={canViewSubjects && !subjectId}
                 onChange={(e) => { setProgramId(e.target.value); setLevelId(''); setPage(0) }}
               >
                 <option value="">All programs</option>
-                {programs.map((p) => (
-                  <option key={p.id} value={p.id}>{codeName(p.code, p.name)}</option>
+                {programChoices.map((p) => (
+                  <option key={p.id} value={p.id}>{filterLabel(codeName(p.code, p.name), p.is_active)}</option>
                 ))}
               </select>
             )}
@@ -231,11 +265,12 @@ export default function GroupsList() {
                 id={id}
                 aria-label="Filter by level"
                 value={levelId}
+                disabled={!programId}
                 onChange={(e) => { setLevelId(e.target.value); setPage(0) }}
               >
                 <option value="">All levels</option>
                 {levelChoices.map((l) => (
-                  <option key={l.id} value={l.id}>{codeName(l.code, l.name)}</option>
+                  <option key={l.id} value={l.id}>{levelContext.optionLabel(l)}</option>
                 ))}
               </select>
             )}

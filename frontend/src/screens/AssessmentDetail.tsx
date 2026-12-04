@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, type Assessment, type AssessmentResultPayload, type LevelRef, type Program, type Student } from '../api/client'
+import { api, type Assessment, type AssessmentResultPayload, type Group, type LevelRef, type Program, type Student, type Subject } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionRequiredNote } from '../auth/permissionMessages'
@@ -19,12 +19,16 @@ export default function AssessmentDetail() {
   const canUpdate = user?.permissions?.includes('assessment.update') ?? false
   const canGrade = user?.permissions?.includes('assessment.grade') ?? false
   const canPublish = user?.permissions?.includes('assessment.result') ?? false
+  const canViewSubjects = user?.permissions?.includes('subjects.view') ?? false
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
   const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  const canViewGroups = user?.permissions?.includes('groups.view') ?? false
   const [assessment, setAssessment] = useState<Assessment | null>(null)
   const [students, setStudents] = useState<Student[]>([])
+  const [subjectMap, setSubjectMap] = useState<Map<string, string>>(new Map())
   const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
   const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
+  const [groupMap, setGroupMap] = useState<Map<string, string>>(new Map())
   const [gradeStudent, setGradeStudent] = useState('')
   const [score, setScore] = useState('')
   const [grade, setGrade] = useState('')
@@ -55,6 +59,13 @@ export default function AssessmentDetail() {
   const codeName = (code?: string | null, name?: string | null) => [code, name].filter(Boolean).join(' · ')
 
   useEffect(() => {
+    if (!canViewSubjects) return
+    void api.get<Subject[]>('/api/v1/subjects').then((r) => {
+      if (r.ok && Array.isArray(r.data)) setSubjectMap(new Map(r.data.map((s) => [s.id, codeName(s.code, s.name)])))
+    })
+  }, [canViewSubjects])
+
+  useEffect(() => {
     if (!canViewPrograms) return
     void api.get<Program[]>('/api/v1/programs').then((r) => {
       if (r.ok && Array.isArray(r.data)) setProgramMap(new Map(r.data.map((p) => [p.id, codeName(p.code, p.name)])))
@@ -66,6 +77,15 @@ export default function AssessmentDetail() {
       if (r.ok && Array.isArray(r.data)) setLevelMap(new Map(r.data.map((l) => [l.id, codeName(l.code, l.name)])))
     })
   }, [canViewLevels])
+
+  // P-06: the group id must never appear as a raw UUID label. Resolve it through
+  // groups.view when permitted; otherwise the permission note explains the gap.
+  useEffect(() => {
+    if (!canViewGroups) return
+    void api.get<Group[]>('/api/v1/groups', { limit: 100 }).then((r) => {
+      if (r.ok && Array.isArray(r.data)) setGroupMap(new Map(r.data.map((g) => [g.id, codeName(g.code, g.name)])))
+    })
+  }, [canViewGroups])
 
   useEffect(() => {
     if (!canGrade) return
@@ -124,9 +144,17 @@ export default function AssessmentDetail() {
       <div className="card">
         <div className="detail-grid">
           <DetailItem label="Status" value={<StatusBadge status={assessment.status} />} />
-          <DetailItem label="Program" value={programMap.get(assessment.program_id) ?? (canViewPrograms ? '—' : `— ${permissionRequiredNote('programs.view')}`)} />
-          <DetailItem label="Level" value={levelMap.get(assessment.level_id) ?? (canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`)} />
-          <DetailItem label="Group" value={assessment.group_id ?? '—'} />
+          <DetailItem label="Subject" value={!assessment.subject_id ? 'Not set' : subjectMap.get(assessment.subject_id) ?? (canViewSubjects ? '—' : `— ${permissionRequiredNote('subjects.view')}`)} />
+          <DetailItem label="Program" value={!assessment.program_id ? 'Not set' : programMap.get(assessment.program_id) ?? (canViewPrograms ? '—' : `— ${permissionRequiredNote('programs.view')}`)} />
+          <DetailItem label="Level" value={!assessment.level_id ? 'Not set' : levelMap.get(assessment.level_id) ?? (canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`)} />
+          <DetailItem
+            label="Group"
+            value={
+              !assessment.group_id
+                ? 'Not set'
+                : groupMap.get(assessment.group_id) ?? (canViewGroups ? '—' : `— ${permissionRequiredNote('groups.view')}`)
+            }
+          />
           <DetailItem label="Scheduled" value={assessment.scheduled_date ?? '—'} />
         </div>
         {canUpdate && assessment.status === 'SCHEDULED' ? (

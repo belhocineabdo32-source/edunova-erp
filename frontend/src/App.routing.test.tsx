@@ -13,6 +13,12 @@ vi.mock('./screens/Dashboard', () => ({
 vi.mock('./screens/AttendanceWorkspace', () => ({
   default: () => <div data-testid="workspace-stub">attendance workspace</div>,
 }))
+vi.mock('./screens/AdmissionForm', () => ({
+  default: () => <div data-testid="admission-form-stub">admission form</div>,
+}))
+vi.mock('./screens/RegistrationWizard', () => ({
+  default: () => <div data-testid="registration-wizard-stub">registration wizard</div>,
+}))
 
 function seedBackend(permissions: string[]) {
   vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo) => {
@@ -67,5 +73,33 @@ describe('App routing — legacy /attendance retirement (ACT-01)', () => {
     await waitFor(() => expect(screen.getByTestId('workspace-stub')).toBeTruthy())
     // The legacy screen is gone from the bundle entirely.
     expect(screen.queryByText('Classic attendance')).toBeNull()
+  })
+})
+
+// ACT-01 FINAL BLOCKER — /intake/new must resolve to Admission, not to an
+// independent RegistrationWizard intake flow, even when entered directly.
+describe('App routing — /intake/new retirement (ACT-01)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('redirects /intake/new to /admissions/new without rendering RegistrationWizard', async () => {
+    seedBackend(['admission.create'])
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <Harness>
+            <Link data-testid="go-intake-new" to="/intake/new">intake new</Link>
+            <App />
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    screen.getByTestId('do-login').click()
+    await waitFor(() => expect(screen.getByTestId('dashboard-stub')).toBeTruthy())
+
+    screen.getByTestId('go-intake-new').click()
+    await waitFor(() => expect(screen.getByTestId('admission-form-stub')).toBeTruthy())
+    expect(screen.queryByTestId('registration-wizard-stub')).toBeNull()
   })
 })

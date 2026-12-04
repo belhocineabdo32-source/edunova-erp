@@ -156,7 +156,7 @@ describe('GroupForm (create mode)', () => {
     fireEvent.change(screen.getByLabelText('Min capacity'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('Max capacity'), { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create group' }))
-    await waitFor(() => expect(screen.getByText(/Subject, program, curriculum and level are required/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Subject is required to create a group/)).toBeTruthy())
     expect(calls.filter((c) => c.url === '/groups').length).toBe(0)
   })
 
@@ -241,5 +241,34 @@ describe('GroupsList CRUD affordances', () => {
     await waitFor(() => expect(screen.getByText('G-A1')).toBeTruthy())
     expect(screen.queryByRole('link', { name: '+ Add Group' })).toBeNull()
     expect(screen.queryAllByRole('link', { name: 'Edit' }).length).toBe(0)
+  })
+})
+
+// D1 / acceptance Scenario E — a Program with no recorded Subject must be
+// *explicitly represented* as unassigned, never silently presented as belonging
+// to whichever Subject the operator happens to have chosen. It stays selectable,
+// because the Programs D1 held pending an owner ruling include an active one
+// (PRG-PL1) with a live group and enrollments whose work must remain recordable.
+describe('GroupForm — unassigned Program representation (D1 / Scenario E)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('labels a Program with no recorded Subject as unassigned', async () => {
+    renderAt('/groups/new', [
+      'groups.create', 'groups.view', 'subjects.view', 'programs.view',
+      'curriculum.view', 'levels.view',
+    ])
+    await waitFor(() => expect(screen.getByLabelText('Code')).toBeTruthy())
+
+    // D2: programOptions are empty until a Subject is selected.
+    await waitFor(() => expect(screen.getByRole('option', { name: 'MATH · Math' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+
+    // The fixture Program carries no subject_id — exactly the state of the three
+    // Programs D1 held (`eng`, `PRG-B1`, `PRG-PL1`).
+    await waitFor(() =>
+      expect(
+        screen.getByRole('option', { name: 'PRG-B1 · B1 (no subject recorded)' }),
+      ).toBeTruthy(),
+    )
   })
 })

@@ -62,17 +62,40 @@ describe('QuickActions (permission-gated creation menu)', () => {
     renderQuickActions(['students.create', 'admission.create'])
     await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: /^New$/ }))
-    expect(screen.getByRole('menuitem', { name: /New Student/ })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: /New Registration/ })).toBeTruthy()
     // groups.create not granted -> the action must not be listed
     expect(screen.queryByRole('menuitem', { name: /New Group/ })).toBeNull()
   })
 
-  it('navigates to the existing route for an action', async () => {
-    renderQuickActions(['students.create'])
+  // ACT-01 — Admission is the SINGLE operational entry point for registering a
+  // new student, so this menu offers ONE way to start one. It used to offer two:
+  // "New Student" -> /students/new, which posted straight to `/students` and
+  // skipped placement, the management decision and confirmation entirely.
+  it('offers exactly one way to start a new student, and it is Admission', async () => {
+    renderQuickActions(['students.create', 'admission.create'])
     await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: /^New$/ }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /New Student/ }))
-    await waitFor(() => expect(screen.getByText('NEW STUDENT PAGE')).toBeTruthy())
+    expect(screen.queryByRole('menuitem', { name: /New Student/ })).toBeNull()
+    const entries = screen.getAllByRole('menuitem')
+    expect(entries.filter((e) => e.getAttribute('href') === '/students/new')).toHaveLength(0)
+    expect(entries.filter((e) => e.getAttribute('href') === '/admissions/new')).toHaveLength(1)
+  })
+
+  // The corollary: holding `students.create` alone no longer puts a
+  // "register a student" action in this menu, because the action it named is
+  // gone. Student management itself is untouched — it is reached from the
+  // Students list, which is not this menu.
+  it('shows no creation entry for students.create on its own', async () => {
+    renderQuickActions(['students.create'])
+    await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: /^New$/ })).toBeNull()
+  })
+
+  it('navigates to the existing route for an action', async () => {
+    renderQuickActions(['admission.create'])
+    await waitFor(() => expect(screen.getByTestId('authed')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /^New$/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /New Registration/ }))
+    await waitFor(() => expect(screen.getByText('NEW ADMISSION PAGE')).toBeTruthy())
   })
 })

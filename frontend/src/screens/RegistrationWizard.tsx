@@ -2,15 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   api,
+  type Curriculum,
   type Enrollment,
   type FinanceContract,
   type FinanceContractPayload,
   type FinancePaymentPayload,
   type LevelRef,
+  type Program,
   type ReferenceItem,
   type Student,
   type StudentPayload,
+  type Subject,
 } from '../api/client'
+import { buildLevelContext, creatableOptions, programsForSubject } from '../api/academicContext'
 import { EmptyState, ErrorState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
@@ -24,6 +28,33 @@ import { permissionDenied } from '../auth/permissionMessages'
 // UUIDs are never shown; every selector and summary uses human labels.
 // Grammar Friends is NOT a program here — it is a Grammar Book inside the
 // Family & Friends package and never appears as a standalone selector.
+//
+// ACT-01 — THIS IS NO LONGER THE NEW-REGISTRATION PATH.
+//
+// Admission is the single operational entry point for registering a new
+// student: Admission → Preliminary Registration → Placement → Placement Result
+// → Recommended Level → Management Decision → Confirmation → Student →
+// Enrollment → Group. This screen's first step creates a Student directly, so
+// a registration started here skips placement, skips the management decision
+// and skips confirmation — the three things that decide whether the student
+// should be registered at all, and at which level.
+//
+// Two changes follow, and no more (the Academic, Group and Finance steps are
+// untouched — ACT-01's scope limit names Group pricing, Group schedule and
+// Finance AR as areas not to modify):
+//
+//   1. The navigation no longer leads here. "New Registration" in the sidebar
+//      and the quick-actions menu both point at `/admissions/new`. The route
+//      survives for the administrative continuation it now is, and says so.
+//
+//   2. **The gender fabrication is gone.** This file used to send
+//      `gender: s.gender === '' ? 'MALE' : s.gender` — an operator who left the
+//      select on "—" silently registered a male student. ACT-01 (OWNER
+//      DECISION 1) names that behaviour INVALID in terms: `students.gender` is
+//      NOT NULL, and the mandate forbids a default, forbids inference and
+//      forbids fabrication. The select is now required and an unanswered one is
+//      refused, here as well as on the Admission form — a fabrication is not
+//      more acceptable on a demoted path than on the main one.
 // ---------------------------------------------------------------------------
 
 const STEPS = ['Student', 'Academic', 'Group', 'Finance', 'Confirmation'] as const
@@ -86,9 +117,13 @@ export default function RegistrationWizard() {
     student: null, enrollment: null, contract: null,
     groupAssigned: false, paymentRecorded: false,
   })
-  const [subjects, setSubjects] = useState<ReferenceItem[]>([])
-  const [programs, setPrograms] = useState<ReferenceItem[]>([])
-  const [curricula, setCurricula] = useState<ReferenceItem[]>([])
+  // R-2: authoritative shapes. `Program.subject_id` is what finally lets the
+  // Program step narrow to the chosen Subject — the filter at the Program
+  // selector below used to end in `|| true`, i.e. it was written for a field that
+  // did not exist and was neutralised so it would compile.
+  const [subjects, setSubjects] = useState<Subject[]>([])
+  const [programs, setPrograms] = useState<Program[]>([])
+  const [curricula, setCurricula] = useState<Curriculum[]>([])
   const [levels, setLevels] = useState<LevelRef[]>([])
   const [groups, setGroups] = useState<GroupRef[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -111,9 +146,9 @@ export default function RegistrationWizard() {
   useEffect(() => {
     const load = async () => {
       const [s_, p, c, l, g] = await Promise.all([
-        api.get<ReferenceItem[]>('/api/v1/subjects'),
-        api.get<ReferenceItem[]>('/api/v1/programs'),
-        api.get<ReferenceItem[]>('/api/v1/curricula'),
+        api.get<Subject[]>('/api/v1/subjects'),
+        api.get<Program[]>('/api/v1/programs'),
+        api.get<Curriculum[]>('/api/v1/curricula'),
         api.get<LevelRef[]>('/api/v1/levels'),
         api.get<GroupRef[]>('/api/v1/groups'),
       ])
@@ -132,6 +167,27 @@ export default function RegistrationWizard() {
     (!s.levelId || g.level_id === s.levelId),
   ), [groups, s.subjectId, s.programId, s.levelId])
 
+  // R-2.1/R-2.2/R-2.3 — this wizard registers a NEW student, so every academic
+  // selector in it creates something: deactivated records are not offerable, the
+  // Program list narrows to the chosen Subject through `program.subject_id`, and
+  // the Level is named from the Program → Curriculum → Level chain. The
+  // narrowing is strict: a Program with no recorded Subject is excluded once a
+  // Subject is chosen, because the wizard refuses to submit without one.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+  const subjectOptions = useMemo(() => creatableOptions(subjects, s.subjectId), [subjects, s.subjectId])
+  const programOptions = useMemo(
+    () => programsForSubject(creatableOptions(programs, s.programId), s.subjectId, 'exclude'),
+    [programs, s.programId, s.subjectId],
+  )
+  const curriculumOptions = useMemo(
+    () => creatableOptions(curricula, s.curriculumId).filter((c) => c.program_id === s.programId),
+    [curricula, s.curriculumId, s.programId],
+  )
+  const levelOptions = useMemo(
+    () => creatableOptions(levels, s.levelId).filter((l) => l.curriculum_id === s.curriculumId),
+    [levels, s.levelId, s.curriculumId],
+  )
+
   const clean = (v: string) => (v.trim() === '' ? null : v.trim())
 
   // ---- Step 1: create student (with bounded duplicate review) -------------
@@ -140,6 +196,12 @@ export default function RegistrationWizard() {
     setFailure(null)
     if (!s.firstName.trim() || !s.lastName.trim()) {
       setError('Please enter the student\'s first name and last name.')
+      return false
+    }
+    // ACT-01 (OWNER DECISION 1) — refused, never defaulted. The line this
+    // replaces read `gender: s.gender === '' ? 'MALE' : s.gender`.
+    if (s.gender === '') {
+      setError('Please select the student\'s gender. It is required and is never assumed.')
       return false
     }
     // Duplicate review — bounded client-side scan of existing students, by
@@ -173,7 +235,9 @@ export default function RegistrationWizard() {
       last_name: s.lastName.trim(),
       first_name_ar: clean(s.firstNameAr),
       last_name_ar: clean(s.lastNameAr),
-      gender: s.gender === '' ? 'MALE' : s.gender,
+      // ACT-01: the label the operator chose, and only because the guard above
+      // proved they chose one. No fallback expression on this line by design.
+      gender: s.gender,
       birth_date: clean(s.birthDate),
       phone: clean(s.phone),
       email: clean(s.email),
@@ -323,8 +387,26 @@ export default function RegistrationWizard() {
 
   return (
     <div>
-      <Link to="/intake/new">← Registration</Link>
+      <Link to="/admissions">← Admissions</Link>
       <h1 style={{ marginTop: 8 }}>New Registration — تسجيل تلميذ</h1>
+
+      {/* ACT-01 — the demotion, stated to the operator rather than only in a
+          comment. A new student starts at Admission: that is where placement,
+          the management decision and confirmation happen, and confirmation is
+          what materializes the Student. This screen still works for the
+          administrative case of a student who is already known, but it is no
+          longer the way to register someone new, and nothing links to it as
+          such. */}
+      <div className="alert alert-warning" role="note" data-testid="wizard-admission-first" style={{ marginTop: 12 }}>
+        <strong>Registering a new student? Start at Admission.</strong>
+        <p style={{ margin: '6px 0' }}>
+          Admission is the single entry point for a new student — it captures the
+          applicant, the guardian and the gender, then runs placement and the
+          management decision. Confirming the admission registers the student for
+          you, and enrollment continues from there.
+        </p>
+        <Link className="btn btn-primary" to="/admissions/new">Start an admission</Link>
+      </div>
 
       {/* Stepper */}
       <div className="toolbar" style={{ flexWrap: 'wrap', gap: 4, margin: '12px 0' }}>
@@ -379,10 +461,10 @@ export default function RegistrationWizard() {
             {field('اللقب بالعربية', <input className="input" dir="rtl" lang="ar" value={s.lastNameAr} onChange={setInput('lastNameAr')} />)}
             {field('Date of Birth', <input className="input" type="date" value={s.birthDate} onChange={setInput('birthDate')} />)}
             {field('Gender', (
-              <select className="select" value={s.gender} onChange={setInput('gender')}>
-                <option value="">—</option><option value="MALE">Male</option><option value="FEMALE">Female</option>
+              <select className="select" required aria-required="true" value={s.gender} onChange={setInput('gender')}>
+                <option value="">Select gender</option><option value="MALE">Male</option><option value="FEMALE">Female</option>
               </select>
-            ))}
+            ), true)}
             {field('Phone', <input className="input" value={s.phone} onChange={setInput('phone')} />)}
             {field('Email', <input className="input" type="email" value={s.email} onChange={setInput('email')} />)}
             {field('Address', <input className="input" value={s.address} onChange={setInput('address')} />)}
@@ -420,28 +502,25 @@ export default function RegistrationWizard() {
             {field('Language / Subject', (
               <select className="select" value={s.subjectId} onChange={(e) => setS((p) => ({ ...p, subjectId: e.target.value, programId: '', curriculumId: '', levelId: '', groupId: '' }))}>
                 <option value="">Select…</option>
-                {(subjects ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                {subjectOptions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             ))}
             {field('Program', (
               <select className="select" value={s.programId} onChange={(e) => setS((p) => ({ ...p, programId: e.target.value, curriculumId: '', levelId: '', groupId: '' }))}>
                 <option value="">Select…</option>
-                {(programs ?? []).filter((x) => !s.subjectId || (x as { subject_id?: string }).subject_id === s.subjectId || true)
-                  .map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                {programOptions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             ))}
             {field('Curriculum', (
               <select className="select" value={s.curriculumId} onChange={(e) => setS((p) => ({ ...p, curriculumId: e.target.value, levelId: '', groupId: '' }))}>
                 <option value="">Select…</option>
-                {(curricula ?? []).filter((c) => (c as { program_id?: string }).program_id === s.programId)
-                  .map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                {curriculumOptions.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select>
             ))}
             {field('Level', (
               <select className="select" value={s.levelId} onChange={(e) => setS((p) => ({ ...p, levelId: e.target.value, groupId: '' }))}>
                 <option value="">Select…</option>
-                {(levels ?? []).filter((l) => l.curriculum_id === s.curriculumId)
-                  .map((x) => <option key={x.id} value={x.id}>{x.code} — {x.name}</option>)}
+                {levelOptions.map((x) => <option key={x.id} value={x.id}>{levelContext.optionLabel(x)}</option>)}
               </select>
             ))}
           </div>

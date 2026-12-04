@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   api,
   type LevelRef,
@@ -9,6 +9,12 @@ import {
 import { DetailItem, StatusBadge } from './ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionRequiredNote } from '../auth/permissionMessages'
+import {
+  buildLevelContext,
+  creatableOptions,
+  type CurriculumLike,
+  type ProgramLike,
+} from '../api/academicContext'
 
 // ACT-24 (ADR-033 §20.6, Amendment A2) — the placement surface: a recording
 // surface and a result display, on the admission request the test belongs to.
@@ -31,14 +37,26 @@ import { permissionRequiredNote } from '../auth/permissionMessages'
 //
 // Permissions (§20.9, zero new codes): `admission.create` schedules and records,
 // `admission.view` reads, `admission.decide` overrides.
+//
+// R-2.1/R-2.3 — the two level pickers here choose from every level in the school,
+// where "L1 · Level 1" names five different levels, so each option carries the
+// program it belongs to. `curricula` and `programs` are optional props: the panel
+// keeps working without them (the label degrades to the level's own name) and the
+// caller passes what its own permissions let it read. Recording a result or an
+// override is a NEW record, so a deactivated level is not offered — while the
+// result and override cards keep resolving one that was already recorded.
 export default function PlacementPanel({
   admissionId,
   levels,
   canViewLevels,
+  curricula = [],
+  programs = [],
 }: {
   admissionId: string
   levels: LevelRef[]
   canViewLevels: boolean
+  curricula?: CurriculumLike[]
+  programs?: ProgramLike[]
 }) {
   const { user } = useAuth()
   const canView = user?.permissions?.includes('admission.view') ?? false
@@ -58,11 +76,13 @@ export default function PlacementPanel({
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // P-06 (ACT-02): a level is shown by code · name where `levels.view` allows
-  // it, never as a raw UUID standing in as a label.
+  // P-06 (ACT-02): a level is shown by its own name plus the program it belongs
+  // to where `levels.view` allows it, never as a raw UUID standing in as a label.
+  const levelContext = useMemo(() => buildLevelContext(curricula, programs), [curricula, programs])
+  const offerableLevels = useMemo(() => creatableOptions(levels), [levels])
   const levelLabel = (id: string) => {
     const level = levels.find((l) => l.id === id)
-    const named = [level?.code, level?.name].filter(Boolean).join(' · ')
+    const named = level ? levelContext.optionLabel(level) : ''
     if (named) return named
     return canViewLevels ? '—' : `— ${permissionRequiredNote('levels.view')}`
   }
@@ -260,8 +280,8 @@ export default function PlacementPanel({
             onChange={(e) => setRecommendedLevelId(e.target.value)}
           >
             <option value="">Choose a level…</option>
-            {levels.map((l) => (
-              <option key={l.id} value={l.id}>{levelLabel(l.id)}</option>
+            {offerableLevels.map((l) => (
+              <option key={l.id} value={l.id}>{levelContext.label(l)}</option>
             ))}
           </select>
           {/* Free text, never parsed: §20.6 — "not a score, not a grade, not a
@@ -325,8 +345,8 @@ export default function PlacementPanel({
             onChange={(e) => setOverrideLevelId(e.target.value)}
           >
             <option value="">Choose a level…</option>
-            {levels.map((l) => (
-              <option key={l.id} value={l.id}>{levelLabel(l.id)}</option>
+            {offerableLevels.map((l) => (
+              <option key={l.id} value={l.id}>{levelContext.label(l)}</option>
             ))}
           </select>
           <label className="label" style={{ marginTop: 8 }} htmlFor="placement-override-reason">

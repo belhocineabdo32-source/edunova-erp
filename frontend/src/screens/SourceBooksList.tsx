@@ -1,19 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type BookPackageVersion, type LevelRef, type Program, type SourceBook } from '../api/client'
+import { api, type BookPackageVersion, type LevelRef, type Program, type SourceBook, type Subject } from '../api/client'
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { permissionDenied } from '../auth/permissionMessages'
+import {
+  groupProgramsBySubject,
+  UNASSIGNED_SUBJECT_KEY,
+  UNASSIGNED_SUBJECT_LABEL,
+} from '../api/academicContext'
 
 // GATE 3 P0 — Package-first Books. Primary: Packages (Package -> Level -> Books).
-// Grammar Friends is NOT a Program — it is a GRAMMAR_BOOK resource whose books
-// are composed INTO the Family & Friends packages (Class Book . Workbook .
-// Grammar Book), so it is intentionally absent from the subject map.
 // Source Books flat list is secondary (inside Packages view / admin).
-const SUBJECT_OF_PROGRAM: Record<string, 'EN' | 'FR'> = {
-  'Family and Friends': 'EN', Beehive: 'EN',
-  'Les Loustics': 'FR', Imagine: 'FR', Edito: 'FR', 'Édito': 'FR',
-}
+//
+// R-2.2 — the subject filter and the subject badge read `program.subject_id`
+// (migration t3c4d5e6f7a8). They used to read a hardcoded `SUBJECT_OF_PROGRAM`
+// name→token map and a hardcoded `'ALL' | 'EN' | 'FR'` filter state, which meant
+// the toolbar could offer only those two subjects and any package under a Program
+// the map did not name showed a '—' badge and was unreachable by either filter.
+// The filter is now the Subject's own id and its button label the Subject's own
+// name; `''` still means "all".
+const ALL_SUBJECTS = ''
 
 export default function SourceBooksList() {
   const { user } = useAuth()
@@ -25,7 +32,9 @@ export default function SourceBooksList() {
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
   const [packages, setPackages] = useState<BookPackageVersion[] | null>(null)
   const [curricula, setCurricula] = useState<{ id: string; program_id: string }[] | null>(null)
-  const [filter, setFilter] = useState<'ALL' | 'EN' | 'FR'>('ALL')
+  const [subjects, setSubjects] = useState<Subject[] | null>(null)
+  // R-2.2: a Subject id, or ALL_SUBJECTS for no filter.
+  const [filter, setFilter] = useState<string>(ALL_SUBJECTS)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -33,18 +42,22 @@ export default function SourceBooksList() {
     if (!canView) return
     const load = async () => {
       setError(null)
-      const [sb, p, l, pkgs, cur] = await Promise.all([
+      const [sb, p, l, pkgs, cur, sj] = await Promise.all([
         api.get<SourceBook[]>('/api/v1/book-source-books?include_inactive=true'),
         api.get<Program[]>('/api/v1/programs'),
         api.get<LevelRef[]>('/api/v1/levels'),
         api.get<BookPackageVersion[]>('/api/v1/book-packages'),
         api.get<{ id: string; program_id: string }[]>('/api/v1/curricula'),
+        api.get<Subject[]>('/api/v1/subjects'),
       ])
       if (sb.ok) setBooks(Array.isArray(sb.data) ? sb.data : []); else setError(sb.error?.message ?? 'Failed to load books')
       if (p.ok) setPrograms(Array.isArray(p.data) ? p.data : [])
       if (l.ok) setLevels(Array.isArray(l.data) ? l.data : [])
       if (pkgs.ok) setPackages(Array.isArray(pkgs.data) ? pkgs.data : [])
       if (cur.ok) setCurricula(Array.isArray(cur.data) ? cur.data : [])
+      // Subjects only name the filter buttons, so a caller without `subjects.view`
+      // degrades to the unfiltered list instead of hanging on LoadingState.
+      setSubjects(sj.ok && Array.isArray(sj.data) ? sj.data : [])
     }
     void load()
   }, [canView])
@@ -59,29 +72,67 @@ export default function SourceBooksList() {
     setBooks((prev) => (prev ?? []).map((x) => (x.id === r.data?.id ? r.data : x)))
   }
 
-  const programById = useMemo(() => new Map((programs ?? []).map((p) => [p.id, p.name] as const)), [programs])
+  const programById = useMemo(() => new Map((programs ?? []).map((p) => [p.id, p] as const)), [programs])
   const levelById = useMemo(() => new Map((levels ?? []).map((l) => [l.id, l] as const)), [levels])
   const curById = useMemo(() => new Map((curricula ?? []).map((c) => [c.id, c] as const)), [curricula])
+  const subjectById = useMemo(() => new Map((subjects ?? []).map((s) => [s.id, s] as const)), [subjects])
+
+  /** The Programs that actually carry a loaded package, via Level → Curriculum. */
+  const packagedPrograms = useMemo(() => {
+    const ids = new Set<string>()
+    for (const pkg of packages ?? []) {
+      const lvl = levelById.get(pkg.level_id)
+      const cur = lvl ? curById.get(lvl.curriculum_id) : undefined
+      if (cur) ids.add(cur.program_id)
+    }
+    return (programs ?? []).filter((p) => ids.has(p.id))
+  }, [packages, programs, levelById, curById])
+
+  // R-2.2 — one filter button per Subject that can actually produce a non-empty
+  // list, plus the explicit "No subject recorded" group when some packaged
+  // Program carries no Subject. Deactivated Programs are NOT excluded: this is a
+  // browse surface (R-2.3 case A), and dropping them would make their packages
+  // unreachable by any filter.
+  const subjectGroups = useMemo(
+    () =>
+      groupProgramsBySubject(
+        packagedPrograms,
+        (subjects ?? []).filter((s) => s.is_active),
+      ).filter((group) => group.programs.length > 0),
+    [packagedPrograms, subjects],
+  )
 
   const filteredPackages = useMemo(() => {
     if (!packages || !programs || !levels || !curricula) return null
-    if (filter === 'ALL') return packages
-    const progIds = new Set((programs ?? []).filter((pr) => SUBJECT_OF_PROGRAM[pr.name] === filter).map((pr) => pr.id))
+    if (filter === ALL_SUBJECTS) return packages
+    const progIds = new Set(
+      (programs ?? [])
+        .filter((pr) => (pr.subject_id ?? UNASSIGNED_SUBJECT_KEY) === filter)
+        .map((pr) => pr.id),
+    )
     const curIds = new Set((curricula ?? []).filter((c) => progIds.has(c.program_id)).map((c) => c.id))
     const lvlIds = new Set((levels ?? []).filter((lv) => curIds.has(lv.curriculum_id)).map((lv) => lv.id))
     return packages.filter((pkg) => lvlIds.has(pkg.level_id))
   }, [packages, programs, levels, curricula, filter])
 
-  const programOfPackage = (pkg: BookPackageVersion): string | null => {
+  const programOfPackage = (pkg: BookPackageVersion): Program | null => {
     const lvl = levelById.get(pkg.level_id)
     if (!lvl) return null
     const cur = curById.get(lvl.curriculum_id)
     if (!cur) return null
     return programById.get(cur.program_id) ?? null
   }
-  const subjectOfPackage = (pkg: BookPackageVersion): 'EN' | 'FR' | null => {
-    const name = programOfPackage(pkg)
-    return name ? (SUBJECT_OF_PROGRAM[name] as 'EN' | 'FR' | undefined) ?? null : null
+  /**
+   * The Subject badge. Reads `program.subject_id` and shows that Subject's own
+   * name; a Program with no recorded Subject says so instead of showing a bare
+   * dash, which is what previously made an unmapped Program indistinguishable
+   * from an unresolvable one.
+   */
+  const subjectLabelOfPackage = (pkg: BookPackageVersion): string => {
+    const program = programOfPackage(pkg)
+    if (!program) return '—'
+    if (!program.subject_id) return UNASSIGNED_SUBJECT_LABEL
+    return subjectById.get(program.subject_id)?.name ?? UNASSIGNED_SUBJECT_LABEL
   }
 
   if (!canView) return <EmptyState title="No access" hint={permissionDenied('books.view', { contact: true })} />
@@ -95,9 +146,16 @@ export default function SourceBooksList() {
         {view === 'packages' ? (
           <>
             <span className="sep">|</span>
-            <button className={`btn ${filter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFilter('ALL')}>All</button>
-            <button className={`btn ${filter === 'EN' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFilter('EN')}>English</button>
-            <button className={`btn ${filter === 'FR' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFilter('FR')}>Francais</button>
+            <button className={`btn ${filter === ALL_SUBJECTS ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFilter(ALL_SUBJECTS)}>All</button>
+            {subjectGroups.map((group) => (
+              <button
+                key={group.key}
+                className={`btn ${filter === group.key ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setFilter(group.key)}
+              >
+                {group.label}
+              </button>
+            ))}
             <Link to="/academics/catalog" className="linklike">Academic Catalog</Link>
           </>
         ) : canManage ? <Link className="btn btn-primary" to="/books/new">+ Add Source Book</Link> : null}
@@ -118,9 +176,8 @@ export default function SourceBooksList() {
                   {filteredPackages.map((pkg) => {
                     const lvl = levelById.get(pkg.level_id)
                     const lvlLabel = lvl ? `${lvl.code} - ${lvl.name}` : '—'
-                    const progName = programOfPackage(pkg) ?? '—'
-                    const subj = subjectOfPackage(pkg)
-                    const subjLabel = subj === 'EN' ? 'English' : subj === 'FR' ? 'Francais' : '—'
+                    const progName = programOfPackage(pkg)?.name ?? '—'
+                    const subjLabel = subjectLabelOfPackage(pkg)
                     return (
                       <tr key={pkg.entity_id}>
                         <td>{pkg.name} <span className="text-muted">{pkg.code}</span> <span className="badge badge-neutral">{subjLabel}</span></td>

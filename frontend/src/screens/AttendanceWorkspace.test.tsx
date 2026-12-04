@@ -446,3 +446,144 @@ describe('ReceptionToday → Attendance navigation (UX-04 minimal link)', () => 
     expect(attendanceLink?.getAttribute('href')).toBe('/attendance/workspace')
   })
 })
+
+describe('F4 — Schedule → Attendance context handoff (PILOT-HARDENING-F4)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('F4-1 — exact match: date + time preselects the single matching session', async () => {
+    // The handoff carries group_id + date + time. Exactly one session in the
+    // group matches both day and time → workspace preselects it automatically.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}&date=2026-08-18&time=10:00`)
+    // The roster settles with the preselected session loaded — no manual
+    // selection required.
+    await waitFor(() => expect(document.querySelector('.register-total')).toBeTruthy())
+    expect(screen.getByText('15 students')).toBeTruthy()
+    // The session dropdown shows the preselected session's label.
+    const session = screen.getByLabelText('Learning session') as HTMLSelectElement
+    expect(session.value).toBe(SESSION)
+  })
+
+  it('F4-2 — zero match: date + time match no session → no preselection', async () => {
+    // The handoff carries a date/time that does not match any session in the
+    // group → workspace does NOT preselect. The operator must choose manually.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}&date=2026-08-18&time=11:00`)
+    await waitFor(() => expect(screen.getByRole('option', { name: /En-en2\/2/ })).toBeTruthy())
+    const session = screen.getByLabelText('Learning session') as HTMLSelectElement
+    // No value is preselected — the dropdown shows the empty option.
+    expect(session.value).toBe('')
+    // The roster area is empty (no session chosen yet).
+    expect(document.querySelector('.register-total')).toBeNull()
+  })
+
+  it('F4-3 — multiple match: date + time match multiple sessions → no preselection', async () => {
+    // Two sessions in the same group share the same day and time → workspace
+    // does NOT guess. The operator must choose which session to record.
+    const sessions = [
+      { id: SESSION, group_id: GROUP, starts_at: '2026-08-18T10:00:00', duration_minutes: 90, room: 'R2' },
+      { id: 's-duplicate', group_id: GROUP, starts_at: '2026-08-18T10:00:00', duration_minutes: 60, room: 'R3' },
+    ]
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}&date=2026-08-18&time=10:00`, { sessions })
+    await waitFor(() => expect(screen.getAllByRole('option', { name: /Tue 18 Aug 2026/ }).length).toBeGreaterThanOrEqual(2))
+    const session = screen.getByLabelText('Learning session') as HTMLSelectElement
+    // No value is preselected — ambiguity means no guess.
+    expect(session.value).toBe('')
+  })
+
+  it('F4-4 — missing context: no date/time in URL → no preselection (existing behavior)', async () => {
+    // The handoff carries only group_id (no date/time) → workspace behaves as
+    // before: no preselection, operator chooses the session manually.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}`)
+    await waitFor(() => expect(screen.getByRole('option', { name: /En-en2\/2/ })).toBeTruthy())
+    const session = screen.getByLabelText('Learning session') as HTMLSelectElement
+    expect(session.value).toBe('')
+  })
+
+  it('F4-5 — manual override: user changing session clears the preselect hint', async () => {
+    // After the workspace preselects a session, the operator manually changes
+    // the session dropdown → the preselect hint is cleared and the new session
+    // is loaded normally.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}&date=2026-08-18&time=10:00`)
+    await waitFor(() => expect(document.querySelector('.register-total')).toBeTruthy())
+    const session = screen.getByLabelText('Learning session') as HTMLSelectElement
+    expect(session.value).toBe(SESSION)
+    // Operator manually changes the session.
+    fireEvent.change(session, { target: { value: '' } })
+    // The roster area clears — no session is selected.
+    await waitFor(() => expect(document.querySelector('.register-total')).toBeNull())
+    expect(session.value).toBe('')
+  })
+})
+
+describe('F3 — Group → Session creation context (PILOT-HARDENING-F3)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  const CREATE_PERMS = [...RECORD_PERMS, 'attendance.create']
+
+  it('F3-6 — a session just created is selected outright from its explicit session_id', async () => {
+    // This is where SessionForm lands: group_id + session_id, both read from
+    // the POST response. The register for the NEW session is already open —
+    // the operator does not go looking for the session they just made.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}&session_id=${SESSION}`)
+    await waitFor(() => expect(document.querySelector('.register-total')).toBeTruthy())
+    expect((screen.getByLabelText('Learning session') as HTMLSelectElement).value).toBe(SESSION)
+    expect(screen.getByText('15 students')).toBeTruthy()
+    // And the register commits against that same session.
+    fireEvent.click(screen.getByRole('button', { name: 'Save register' }))
+    await waitFor(() => expect(screen.getByText(/Register saved — 15 students recorded/)).toBeTruthy())
+    expect(bulkSaves().length).toBe(1)
+    expect(bulkSaves()[0].url).toContain(`/sessions/${SESSION}/attendance`)
+  })
+
+  it('F3-7 — an explicit session_id outranks F4 date/time matching', async () => {
+    // Two sessions in the SAME group at different times. The date/time hint
+    // points at the 10:00 one; the explicit session_id names the 14:00 one.
+    // The explicit id wins — a hint is a fallback for when nobody knows the
+    // session, never an override of a caller that does.
+    const sessions = [
+      { id: SESSION, group_id: GROUP, starts_at: '2026-08-18T10:00:00', duration_minutes: 90, room: 'R2' },
+      { id: 's-late', group_id: GROUP, starts_at: '2026-08-18T14:00:00', duration_minutes: 90, room: 'R5' },
+    ]
+    renderWorkspace(
+      `/attendance/workspace?group_id=${GROUP}&session_id=s-late&date=2026-08-18&time=10:00`,
+      { sessions },
+    )
+    await waitFor(() => expect(document.querySelector('.register-total')).toBeTruthy())
+    expect((screen.getByLabelText('Learning session') as HTMLSelectElement).value).toBe('s-late')
+    // Decisive: the session the register is OPEN ON is the explicitly named
+    // 14:00/R5 one, not the 10:00/R2 one the stale hint pointed at. Both remain
+    // offered in the selector — outranking a hint is not hiding a session.
+    const header = document.querySelector('.schedule-week-range')
+    expect(header?.textContent).toContain('14:00')
+    expect(header?.textContent).toContain('R5')
+    expect(header?.textContent).not.toContain('10:00')
+    // The register is committed to the named session, not the hinted one.
+    fireEvent.click(screen.getByRole('button', { name: 'Save register' }))
+    await waitFor(() => expect(screen.getByText(/Register saved — 15 students recorded/)).toBeTruthy())
+    expect(bulkSaves()[0].url).toContain('/sessions/s-late/attendance')
+  })
+
+  it('F3-8 — New session carries the group already on screen', async () => {
+    // The loop closes: a group chosen here travels to the form, so the form
+    // does not ask for it again.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}`, { permissions: CREATE_PERMS })
+    await waitFor(() => expect(screen.getByRole('link', { name: 'New session' })).toBeTruthy())
+    expect(screen.getByRole('link', { name: 'New session' }).getAttribute('href'))
+      .toBe(`/attendance/sessions/new?group_id=${GROUP}`)
+  })
+
+  it('F3-8b — with no group on screen, New session stays global', async () => {
+    // No group means no context to carry: inventing one would attach a session
+    // to a group nobody chose.
+    renderWorkspace('/attendance/workspace', { permissions: CREATE_PERMS })
+    await waitFor(() => expect(screen.getByRole('link', { name: 'New session' })).toBeTruthy())
+    expect(screen.getByRole('link', { name: 'New session' }).getAttribute('href'))
+      .toBe('/attendance/sessions/new')
+  })
+
+  it('F3-8c — New session is not offered without attendance.create', async () => {
+    // Permission gating unchanged: RECORD_PERMS carries record + view, not create.
+    renderWorkspace(`/attendance/workspace?group_id=${GROUP}`)
+    await waitFor(() => expect(screen.getByRole('option', { name: /En-en2\/2/ })).toBeTruthy())
+    expect(screen.queryByRole('link', { name: 'New session' })).toBeNull()
+  })
+})

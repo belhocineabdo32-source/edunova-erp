@@ -20,6 +20,13 @@ const LEVEL2 = 'lvl-2'
 const CURRICULUM = 'cur-1'
 const ENROLLMENT = 'enr-1'
 const SUBJECT = 'subj-1'
+// ACT-01 — the guardian record an intake-complete request references, and the
+// student a confirmation materializes. Two ids that are not `STUDENT`, because
+// `STUDENT` is the pre-existing student the rest of this file's rows point at:
+// a test that could not tell them apart could not prove the confirmation made a
+// NEW student rather than reusing one that was already there.
+const GUARDIAN = 'gua-1'
+const MATERIALIZED_STUDENT = 'stu-9'
 
 // ACT-21 (ADR-033 §19.5) — the append-only management-decision record. The
 // mock keeps its own array so the append-only property is observable from the
@@ -132,6 +139,36 @@ let admissionArabic: { first_name_ar: string | null; last_name_ar: string | null
   last_name_ar: null,
 }
 
+// ACT-01 — the intake the request itself owns: the applicant's gender, and the
+// relationship of the referenced guardian to the applicant. Both start unset,
+// because the default row below points at an already-existing student and such a
+// request owes neither (a gender is owed only until a Student exists).
+let admissionGender: 'MALE' | 'FEMALE' | null = null
+let admissionGuardianId: string | null = null
+let admissionGuardianRelationship: 'FATHER' | 'MOTHER' | 'OTHER' | null = null
+let admissionStudentId: string | null = STUDENT
+
+/**
+ * What the request still owes, derived here exactly as the server derives it in
+ * `application/admission/handlers._missing_intake_data` — and NOT stored on the
+ * row. Deriving is the point: a mock that carried a hand-written
+ * `missing_intake_data` could hand the screen a row claiming nothing is missing
+ * while carrying neither student nor gender, and every ACT-01 assertion below
+ * would then be a test of the fixture rather than of the screen.
+ *
+ * The two rules are the server's: gender is owed only until a Student exists,
+ * and a relationship is owed whenever a guardian is referenced and none was
+ * captured.
+ */
+function missingIntakeData(): string[] {
+  const missing: string[] = []
+  if (admissionStudentId === null && admissionGender === null) missing.push('gender')
+  if (admissionGuardianId !== null && admissionGuardianRelationship === null) {
+    missing.push('guardian_relationship')
+  }
+  return missing
+}
+
 // ACT-24 (ADR-033 §20.6) — placement. Three arrays, because all three tables are
 // append-shaped and the screen's job is to show that: recording never replaces a
 // test, and an override never replaces the recommendation it stands beside. The
@@ -175,7 +212,15 @@ function admissionRow(overrides: Record<string, unknown> = {}) {
     id: ADMISSION, school_id: 'sch-1', first_name: 'Ann', last_name: 'Applicant',
     program_id: PROGRAM, level_id: LEVEL, status: admissionStatus,
     email: 'ann@example.com', phone: null, guardian_name: null, guardian_phone: null,
-    student_id: STUDENT, enrollment_id: admissionEnrollmentId,
+    // ACT-01 — the request's own intake answers and what it still owes. Read
+    // from the module state above so a transition (confirm materializing a
+    // student) changes the row the way the server's would.
+    student_id: admissionStudentId,
+    gender: admissionGender,
+    guardian_id: admissionGuardianId,
+    guardian_relationship: admissionGuardianRelationship,
+    missing_intake_data: missingIntakeData(),
+    enrollment_id: admissionEnrollmentId,
     next_follow_up_date: admissionNextFollowUp,
     first_name_ar: admissionArabic.first_name_ar,
     last_name_ar: admissionArabic.last_name_ar,
@@ -204,6 +249,12 @@ function seedBackend(permissions: string[]) {
   }]
   noteRows = []
   admissionArabic = { first_name_ar: null, last_name_ar: null }
+  // ACT-01 — back to the default row: an existing student referenced, no intake
+  // answers of its own, therefore nothing owed and no notice on the screen.
+  admissionGender = null
+  admissionGuardianId = null
+  admissionGuardianRelationship = null
+  admissionStudentId = STUDENT
   confirmRefusal = null
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -406,7 +457,25 @@ function seedBackend(permissions: string[]) {
           json: async () => ({ code: confirmRefusal!.code, message: confirmRefusal!.message }),
         } as Response
       }
+      // ACT-01 — confirmation materializes a student exactly when the request
+      // has none and has a gender, which is `api/v1/admission._materializes_student`
+      // transcribed. Absent gender is a SKIP and not a failure: the request still
+      // reaches CONFIRMED with no student behind it, which is the whole reason the
+      // screen warns before the click.
+      const materializes = admissionStudentId === null && admissionGender !== null
+      // …and on that path alone it also demands `students.create`, because asking
+      // the Student BC to write is exercising the Student BC's authority
+      // (`_require_student_creation`). The 403 body is the wire shape the client's
+      // `humanizeAuthorizationError` rewrites, so the screen is tested against the
+      // sentence an operator actually reads.
+      if (materializes && !permissions.includes('students.create')) {
+        return {
+          ok: false, status: 403,
+          json: async () => ({ code: 'FORBIDDEN', message: 'Permission required: students.create' }),
+        } as Response
+      }
       transition('CONFIRMED', reasonOf(init))
+      if (materializes) admissionStudentId = MATERIALIZED_STUDENT
       return { ok: true, status: 200, json: async () => admissionRow() } as Response
     }
     // ACT-22 — the enrollment request. The mock stands in for the Enrollment BC
@@ -436,6 +505,15 @@ function seedBackend(permissions: string[]) {
     if (u.endsWith(`/students/${STUDENT}`)) {
       return { ok: true, status: 200, json: async () => ({ id: STUDENT, student_code: 'STU-1', first_name: 'Ann', last_name: 'Applicant', gender: 'FEMALE', status: 'ACTIVE' }) } as Response
     }
+    // ACT-01 — the guardian record behind a request's reference. Reached only
+    // when a test seeds `guardian_id`; the screen resolves it for display (ACT-27)
+    // and now shows its relationship to the applicant beside it.
+    if (u.endsWith(`/guardians/${GUARDIAN}`)) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ id: GUARDIAN, full_name: 'Sam Applicant', phone: '+1 555 0100' }),
+      } as Response
+    }
     // ACT-13: the enrollments screen the forward link lands on resolves student
     // names for its rows, so the list read has to answer with a list.
     if (u.includes('/students?')) {
@@ -459,7 +537,13 @@ function seedBackend(permissions: string[]) {
       return { ok: true, status: 200, json: async () => ([{ id: CURRICULUM, code: 'CUR', name: 'Default', program_id: PROGRAM }]) } as Response
     }
     if (u.endsWith('/programs')) {
-      return { ok: true, status: 200, json: async () => ([{ id: PROGRAM, code: 'PRG-B1', name: 'B1' }]) } as Response
+      return { ok: true, status: 200, json: async () => ([
+        { id: PROGRAM, code: 'PRG-B1', name: 'B1', subject_id: SUBJECT },
+        { id: 'prg-fr', code: 'PRG-FR', name: 'English', subject_id: 'subj-2' },
+        // No Subject is recorded for this one. R-2 requires it to stay out of
+        // the Program selector once a Subject is chosen.
+        { id: 'prg-none', code: 'PRG-NONE', name: 'Unassigned', subject_id: null },
+      ]) } as Response
     }
     if (u.endsWith('/levels')) {
       return { ok: true, status: 200, json: async () => ([
@@ -506,7 +590,11 @@ function renderAt(path: string, _element: React.ReactNode, permissions: string[]
   return calls
 }
 
-const FULL = ['admission.view', 'admission.create', 'admission.cancel', 'admission.enroll', 'admission.decide', 'students.view', 'enrollments.view', 'subjects.view', 'programs.view', 'levels.view']
+// R-2.1 — `curriculum.view` joins the fully-permitted principal because a Level
+// cannot be named without it: the Program of a Level is reached only through its
+// Curriculum. It is the code `seed_identity_roles.py` grants and the code
+// `/api/v1/curricula` enforces. Adding it adds one GET /curricula and no write.
+const FULL = ['admission.view', 'admission.create', 'admission.cancel', 'admission.enroll', 'admission.decide', 'students.view', 'enrollments.view', 'subjects.view', 'programs.view', 'curriculum.view', 'levels.view']
 
 describe('AdmissionsList', () => {
   beforeEach(() => vi.restoreAllMocks())
@@ -540,6 +628,21 @@ describe('AdmissionsList', () => {
 
 describe('AdmissionForm (create)', () => {
   beforeEach(() => vi.restoreAllMocks())
+
+  it('offers only Programs belonging to the selected Subject, by subject_id', async () => {
+    renderAt('/admissions/new?studentId=stu-1', <AdmissionForm />, FULL)
+    await waitFor(() => expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Ann'))
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: SUBJECT } })
+    const program = screen.getByLabelText('Program') as HTMLSelectElement
+    await waitFor(() => expect(Array.from(program.options).some((o) => o.value === PROGRAM)).toBe(true))
+    expect(Array.from(program.options).some((o) => o.value === 'prg-fr')).toBe(false)
+    expect(Array.from(program.options).some((o) => o.textContent?.includes('English'))).toBe(false)
+    // R-2 — a Program with no recorded Subject is not "compatible with every
+    // Subject": this screen requires a Subject to submit, so offering it would
+    // offer an invalid Subject→Program pair.
+    expect(Array.from(program.options).some((o) => o.value === 'prg-none')).toBe(false)
+    expect(Array.from(program.options).some((o) => o.textContent?.includes('Unassigned'))).toBe(false)
+  })
 
   it('submits the certified AdmissionRequestCreate payload (subject + student pre-filled, no tenant_id) and navigates to the admission', async () => {
     const calls = renderAt('/admissions/new?studentId=stu-1', <AdmissionForm />, FULL)
@@ -673,6 +776,261 @@ describe('AdmissionDetail lifecycle', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// ACT-01 — the detail screen's half of OWNER DECISION 3: *"The UI/API must
+// clearly identify which required information is missing."*
+//
+// What is proved here is a NAMING, not a form. The screen says which intake
+// answers a request still owes, in the operator's words and with the reason
+// attached; it says it BEFORE the Confirm click that will not produce a student;
+// and it points at the one place the answers are supplied — the enrollment card,
+// which posts to this admission — instead of growing a second registration form
+// of its own. It writes nothing else: every test asserts that the only request
+// leaving the screen is the transition the operator asked for.
+//
+// The list of what is missing is read from the row, never recomputed here. A
+// screen that worked it out locally would be free to work it out in the
+// direction that invents a value, which is the fabrication Decision 1 forbids.
+// ---------------------------------------------------------------------------
+describe('AdmissionDetail student intake (ACT-01)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  /** Renders the detail screen AFTER the row has been shaped. `renderAt` cannot
+   *  do that — it seeds and renders in one step — and every test here is about a
+   *  row that differs from the default. */
+  function renderDetail(permissions: string[], shape: () => void) {
+    const calls = seedBackend(permissions)
+    shape()
+    const view = render(
+      <MemoryRouter initialEntries={[`/admissions/${ADMISSION}`]}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/admissions/:admissionId" element={<AdmissionDetail />} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    return { calls, container: view.container }
+  }
+
+  /** A request CONFIRMED before ACT-01 asked for a gender and a relationship: no
+   *  student, no gender, a guardian referenced with no relationship. This is the
+   *  row Decision 3 says stays exactly as it is. */
+  function legacyRow() {
+    admissionStatus = 'CONFIRMED'
+    admissionStudentId = null
+    admissionGender = null
+    admissionGuardianId = GUARDIAN
+    admissionGuardianRelationship = null
+  }
+
+  /** The writes that left the screen, minus the login that got the operator
+   *  there. "Nothing was backfilled" is only an assertion if the mock can show
+   *  it: a silent PATCH would be exactly the mutation Decision 3 forbids. */
+  const writes = (calls: FetchCall[]) =>
+    calls.filter(
+      (c) => (c.init?.method ?? 'GET').toUpperCase() !== 'GET' && !c.url.endsWith('/auth/login'),
+    )
+
+  /** The value a DetailItem shows, read from its own label — so a test cannot
+   *  pass by matching the label as though it were the value. */
+  function detailValue(label: string): string {
+    const el = screen.getByText(label, { selector: '.detail-label' })
+    return (el.parentElement?.querySelector('.detail-value')?.textContent ?? '').trim()
+  }
+
+  it('names what a confirmed pre-ACT-01 request still owes, and says nothing was filled in', async () => {
+    const { calls } = renderDetail(FULL, legacyRow)
+    await waitFor(() => expect(screen.getByTestId('missing-intake-notice')).toBeTruthy())
+
+    const notice = screen.getByTestId('missing-intake-notice')
+    expect(notice.textContent).toContain('Student intake incomplete')
+    expect(notice.textContent).toContain(
+      'This admission was confirmed before the applicant’s gender and the guardian’s relationship to the applicant was required, so it is still needed.',
+    )
+    expect(notice.textContent).toContain(
+      'It has not been filled in on your behalf and nothing on this record has been changed: it is confirmed exactly as it was.',
+    )
+    // The API's tokens are not the operator's words, and printing either would be
+    // a screen repeating a vocabulary it was told to translate.
+    expect(notice.textContent).not.toContain('guardian_relationship')
+
+    // Still CONFIRMED, still with no student: reading the request changed nothing
+    // on it. That is the assertion the whole decision rests on.
+    expect(screen.getByText('Confirmed')).toBeTruthy()
+    expect(detailValue('Student')).toBe('Not on this request yet')
+    expect(writes(calls)).toEqual([])
+  })
+
+  it('shows the two intake answers as words, and never as the tokens the API sends', async () => {
+    const { container } = renderDetail(FULL, () => {
+      admissionStatus = 'NEW'
+      admissionStudentId = null
+      admissionGender = 'FEMALE'
+      admissionGuardianId = GUARDIAN
+      admissionGuardianRelationship = 'MOTHER'
+    })
+    await waitFor(() => expect(detailValue('Gender')).toBe('Female'))
+    expect(detailValue('Guardian relationship')).toBe('Mother')
+    // The reference still resolves to a name (ACT-27) beside the relationship that
+    // now travels with it: two independent facts, neither derived from the other.
+    expect(detailValue('Guardian record')).toContain('Sam Applicant')
+
+    // Intake complete, so nothing is owed and no notice is on the page. A card
+    // that appeared for a complete request would train the desk to ignore it.
+    expect(screen.queryByTestId('missing-intake-notice')).toBeNull()
+    expect(screen.queryByTestId('confirm-creates-no-student')).toBeNull()
+
+    const text = container.textContent ?? ''
+    for (const token of ['MALE', 'FEMALE', 'MOTHER', 'FATHER', 'guardian_relationship']) {
+      expect(text).not.toContain(token)
+    }
+  })
+
+  it('warns before Confirm that no student will be created, and then creates none', async () => {
+    const { calls } = renderDetail(FULL, () => {
+      admissionStatus = 'NEW'
+      admissionStudentId = null
+      admissionGender = null
+    })
+    await waitFor(() => expect(screen.getByTestId('confirm-creates-no-student')).toBeTruthy())
+    const note = screen.getByTestId('confirm-creates-no-student')
+    expect(note.textContent).toContain(
+      'Confirming records the decision but will not create a student yet',
+    )
+    expect(note.textContent).toContain(
+      'the applicant’s gender has not been captured, and nothing is assumed in its place',
+    )
+
+    // The button is NOT disabled. Confirming a request that owes its gender is a
+    // legal and useful act — Decision 3 has it reach CONFIRMED and be completed
+    // later — so withholding it would be the UI making a decision the backend
+    // deliberately did not make.
+    const confirm = screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(false)
+    // Warning is not writing.
+    expect(writes(calls)).toEqual([])
+
+    fireEvent.click(confirm)
+    await waitFor(() => expect(screen.getByText('Confirmed')).toBeTruthy())
+
+    // The confirmation happened and produced no student. The row still has none,
+    // the notice has taken over from the warning and now says where to go, and the
+    // only write that left the screen is the transition itself — no POST to
+    // /students, because this screen never registers anyone.
+    expect(detailValue('Student')).toBe('Not on this request yet')
+    expect(screen.getByTestId('missing-intake-notice').textContent).toContain('was confirmed before')
+    expect(writes(calls).map((c) => c.url.endsWith(`/admission-requests/${ADMISSION}/confirm`))).toEqual([true])
+    expect(calls.filter((c) => c.url.endsWith('/students') && (c.init?.method ?? 'GET') === 'POST')).toEqual([])
+    // The warning is not repeated after the act: it becomes the notice.
+    expect(screen.queryByTestId('confirm-creates-no-student')).toBeNull()
+  })
+
+  it('disclaims nothing when confirming will create the student — and then it does', async () => {
+    const { calls } = renderDetail([...FULL, 'students.create'], () => {
+      admissionStatus = 'NEW'
+      admissionStudentId = null
+      admissionGender = 'MALE'
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy())
+    // The intake is complete, so the screen neither warns nor notices. A permanent
+    // disclaimer would be as untrue as silence: this confirmation does produce a
+    // student.
+    expect(screen.queryByTestId('confirm-creates-no-student')).toBeNull()
+    expect(screen.queryByTestId('missing-intake-notice')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    const link = await waitFor(() => screen.getByRole('link', { name: 'View student' }))
+    // A NEW student, not the pre-existing one the rest of this file points at —
+    // which is what makes the confirmation's materialization observable at all.
+    expect(link.getAttribute('href')).toBe(`/students/${MATERIALIZED_STUDENT}`)
+    expect(detailValue('Gender')).toBe('Male')
+    // One transition and no second write: the student is created by the confirm
+    // itself, server-side, in the same unit of work — not by this screen posting
+    // to /students behind it.
+    expect(writes(calls).map((c) => c.url.endsWith(`/admission-requests/${ADMISSION}/confirm`))).toEqual([true])
+  })
+
+  it('refuses a materializing confirmation without students.create, in operator language, and moves nothing', async () => {
+    const { calls } = renderDetail(FULL, () => {
+      admissionStatus = 'NEW'
+      admissionStudentId = null
+      admissionGender = 'FEMALE'
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy())
+    // FULL holds admission.decide but not students.create, and this confirmation
+    // would ask the Student BC to write — so the endpoint demands the second code
+    // (`_require_student_creation`), on this path only.
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() =>
+      expect(screen.getByText(/You don't have permission to add students/)).toBeTruthy(),
+    )
+    // The wire's own identifier is never what an operator reads…
+    expect(screen.queryByText(/Permission required: students\.create/)).toBeNull()
+    // …and the request did not move: still NEW, still without a student.
+    expect(screen.getByText('New request')).toBeTruthy()
+    expect(detailValue('Student')).toBe('Not on this request yet')
+    expect(calls.filter((c) => c.url.endsWith('/students') && (c.init?.method ?? 'GET') === 'POST')).toEqual([])
+  })
+
+  it('sends the operator to the one place the intake is supplied, and offers no second form', async () => {
+    const { container } = renderDetail(FULL, legacyRow)
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Create Enrollment' })).toBeTruthy())
+
+    // The CTA beside the enrollment link says what that card will ask for, so the
+    // operator is not surprised by a question on the next page.
+    expect(container.textContent).toContain(
+      'Opens the enrollment card, which asks for the applicant’s gender and the guardian’s relationship to the applicant and creates the student from this admission before enrolling it.',
+    )
+    const supply = screen.getByRole('link', { name: 'Supply it and create the student' })
+    expect(supply.getAttribute('href')).toBe(`/admissions/${ADMISSION}/enroll`)
+    expect(screen.getByTestId('missing-intake-notice').textContent).toContain(
+      'never a second registration form, and never a search through every student on file',
+    )
+    // A link, not a form: the supply surface is the enrollment card's, and a
+    // second one here would be the duplicate registration Decision 3 rules out.
+    expect(screen.queryByLabelText(/^Gender/)).toBeNull()
+    expect(screen.queryByLabelText(/Relationship to applicant/)).toBeNull()
+  })
+
+  it('says where the gender lives when the request points at a student that already exists', async () => {
+    const { container } = renderDetail(FULL, () => {
+      admissionStatus = 'CONFIRMED'
+    })
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Create Enrollment' })).toBeTruthy())
+    // Such a request owes no gender — the student row has one — so the card says
+    // where the fact lives instead of implying the request lost it, and the notice
+    // stays off the page. The CTA drops back to its plain sentence with it.
+    expect(detailValue('Gender')).toBe('Not captured on this request — the student record holds it')
+    expect(detailValue('Guardian relationship')).toBe('No guardian is linked')
+    expect(screen.queryByTestId('missing-intake-notice')).toBeNull()
+    expect(screen.queryByTestId('confirm-creates-no-student')).toBeNull()
+    expect(container.textContent).toContain(
+      'Opens the enrollment card: the student, guardian, academic path, placement and the compatible groups are already there, so nothing is typed twice.',
+    )
+  })
+
+  it('tells a principal without admission.enroll where the intake is supplied, and gives no link', async () => {
+    renderDetail(['admission.view', 'students.view'], legacyRow)
+    await waitFor(() => expect(screen.getByTestId('missing-intake-notice')).toBeTruthy())
+    const notice = screen.getByTestId('missing-intake-notice')
+    // What is missing is still named to a read-only principal — hiding it behind
+    // the permission would leave the record looking complete when it is not.
+    expect(notice.textContent).toContain('the applicant’s gender')
+    expect(notice.textContent).toContain('the guardian’s relationship to the applicant')
+    expect(notice.textContent).toContain(
+      "You don't have permission to enroll a student from an admission.",
+    )
+    expect(screen.queryByRole('link', { name: 'Supply it and create the student' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Create Enrollment' })).toBeNull()
+    // And the identifier is not leaked in the sentence that replaces it.
+    expect(notice.textContent).not.toContain('admission.enroll')
+  })
+})
+
 describe('Student → Admission integration', () => {
   beforeEach(() => vi.restoreAllMocks())
 
@@ -695,7 +1053,11 @@ describe('AdmissionDetail labels (ACT-02 / P-06 — no raw UUID as a primary lab
   it('resolves program/level names for permitted principals', async () => {
     renderAt(`/admissions/${ADMISSION}`, <AdmissionDetail />, FULL)
     await waitFor(() => expect(screen.getByText('PRG-B1 · B1')).toBeTruthy())
-    expect(screen.getByText('L1 · Level 1')).toBeTruthy()
+    // R-2.1 — the Level carries the Program it belongs to. "L1 · Level 1" named
+    // six different Levels in the live catalogue; the Program segment is what
+    // makes this one answerable. `Default` is elided because `B1` has a single
+    // Curriculum, so naming it would add no information.
+    expect(screen.getByText('B1 · Level 1 (L1)')).toBeTruthy()
     expect(screen.queryByText(PROGRAM)).toBeNull()
     expect(screen.queryByText(LEVEL)).toBeNull()
   })
@@ -979,7 +1341,7 @@ describe('AdmissionDetail placement (ACT-24)', () => {
     await record(LEVEL)
 
     const p = panel()
-    expect(detailValue('Recommended level')).toBe('L1 · Level 1')
+    expect(detailValue('Recommended level')).toBe('B1 · Level 1 (L1)')
     // Free text, stored and shown verbatim — never parsed into a level.
     expect(detailValue('Outcome notes')).toBe('92/100 — band A2')
     expect(within(p).getByText('Completed')).toBeTruthy()
@@ -1011,8 +1373,8 @@ describe('AdmissionDetail placement (ACT-24)', () => {
     }
     // The screen re-read the result afterwards, and it still recommends L1: the
     // override stands beside the recommendation in its own table.
-    expect(detailValue('Recommended level')).toBe('L1 · Level 1')
-    expect(within(trail()).getByText('L2 · Level 2')).toBeTruthy()
+    expect(detailValue('Recommended level')).toBe('B1 · Level 1 (L1)')
+    expect(within(trail()).getByText('B1 · Level 2 (L2)')).toBeTruthy()
     expect(within(trail()).getByText('parent request')).toBeTruthy()
     // And nothing was executed: the request has not moved.
     expect(screen.getByText('New request')).toBeTruthy()
@@ -1040,7 +1402,7 @@ describe('AdmissionDetail placement (ACT-24)', () => {
     // prose, so the check reads the cells rather than the whole table.)
     const cells = within(trail()).getAllByRole('cell').map((c) => c.textContent?.trim() ?? '')
     expect(cells.filter((c) => /current|winning|effective|superseded|applied/i.test(c))).toEqual([])
-    expect(detailValue('Recommended level')).toBe('L1 · Level 1')
+    expect(detailValue('Recommended level')).toBe('B1 · Level 1 (L1)')
   })
 
   it('omits an empty reason rather than sending an empty string', async () => {
@@ -1072,7 +1434,11 @@ describe('AdmissionDetail placement (ACT-24)', () => {
     const calls = renderAt(`/admissions/${ADMISSION}`, <AdmissionDetail />, ['admission.view', 'levels.view'])
     seedPlacementRows()
     await waitFor(() => expect(within(panel()).getByText('Completed')).toBeTruthy())
-    expect(detailValue('Recommended level')).toBe('L1 · Level 1')
+    // R-2.1 — this viewer holds `levels.view` but neither `programs.view` nor
+    // `curriculum.view`, so the chain Level → Curriculum → Program cannot be
+    // walked and the label degrades one segment at a time: the Level's own name,
+    // never a uuid and never a thrown render.
+    expect(detailValue('Recommended level')).toBe('Level 1 (L1)')
     expect(detailValue('Outcome notes')).toBe('92/100 — band A2')
     expect(screen.queryByRole('button', { name: 'Schedule placement test' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Record result' })).toBeNull()
@@ -1289,6 +1655,10 @@ describe('AdmissionDetail / AdmissionForm — the repaired record (ACT-13)', () 
     fireEvent.change(screen.getByLabelText('Program'), { target: { value: PROGRAM } })
     fireEvent.change(screen.getByLabelText('Curriculum'), { target: { value: CURRICULUM } })
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: LEVEL } })
+    // ACT-01 (OWNER DECISION 1) — gender joins the required set, and the select
+    // opens on its empty placeholder. These tests are about the Arabic name, so
+    // the gender is answered once, here, and left alone.
+    fireEvent.change(screen.getByLabelText(/Gender/), { target: { value: 'FEMALE' } })
   }
 
   const createBody = (calls: FetchCall[]) =>
@@ -1954,4 +2324,3 @@ describe('AdmissionsList follow-up queue (ACT-19)', () => {
     expect(screen.getAllByRole('row')[1].querySelector('button')).toBeNull()
   })
 })
-

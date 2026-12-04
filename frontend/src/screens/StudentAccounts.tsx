@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   api,
+  type ApiResult,
   type Enrollment,
   type FinancePaymentPayload,
   type Student,
@@ -22,6 +23,28 @@ import {
   METHOD_LABEL,
   type FinStatus,
 } from '../api/financeFormat'
+
+// CAP-02: the list endpoints accept ``limit``/``offset`` and default to 20 rows.
+// A single call therefore returns a *prefix* of the tenant's rows — correct on a
+// small dataset, silently dropping the newest enrolment once the tenant grows
+// past the default. Since account cards resolve their student name through the
+// enrolment, a dropped enrolment renders as "—" rather than as an error.
+//
+// Walking the offsets until a short page comes back makes the result
+// independent of tenant size. PAGE_SIZE is the endpoint's own maximum: a batch
+// size, not a business cap.
+const PAGE_SIZE = 100
+
+async function fetchAllPages<T>(path: string): Promise<ApiResult<T[]>> {
+  const rows: T[] = []
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await api.get<T[]>(path, { limit: PAGE_SIZE, offset })
+    if (!page.ok) return page
+    const batch = Array.isArray(page.data) ? page.data : []
+    rows.push(...batch)
+    if (batch.length < PAGE_SIZE) return { ...page, data: rows }
+  }
+}
 
 // Operatonal Finance UX — Student Account landing.
 // Human-readable roll-up: STUENT → ACCOUNT → CONTRACT → PAYMENT → RECEIPT.
@@ -81,8 +104,8 @@ export default function StudentAccounts() {
       setError(null)
       const [c, e, st, su, pr, lv, g] = await Promise.all([
         api.listStudentAccounts(),
-        canViewEnrollments ? api.get<Enrollment[]>('/api/v1/enrollments') : api.noop<Enrollment[]>(),
-        canViewStudents ? api.get<Student[]>('/api/v1/students', { limit: 100 }) : api.noop<Student[]>(),
+        canViewEnrollments ? fetchAllPages<Enrollment>('/api/v1/enrollments') : api.noop<Enrollment[]>(),
+        canViewStudents ? fetchAllPages<Student>('/api/v1/students') : api.noop<Student[]>(),
         api.get<Subject[]>('/api/v1/subjects'),
         api.get<Program[]>('/api/v1/programs'),
         api.get<LevelRef[]>('/api/v1/levels'),

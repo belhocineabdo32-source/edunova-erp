@@ -54,7 +54,14 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Registration',
     items: [
-      { to: '/intake/new', label: 'New Registration', icon: '✨', permission: 'students.create' },
+      // ACT-01 — Admission is the SINGLE operational entry point for
+      // registering a new student, so "New Registration" starts an Admission
+      // request. It used to open the registration wizard at `/intake/new`,
+      // which POSTed straight to `/students` and bypassed placement, the
+      // management decision and confirmation entirely. The permission moves
+      // with the destination: the screen behind this link needs
+      // `admission.create`, not `students.create`.
+      { to: '/admissions/new', label: 'New Registration', icon: '✨', permission: 'admission.create' },
       { to: '/admissions', label: 'Admissions', icon: '📋', permission: 'admission.view' },
       { to: '/enrollments', label: 'Enrollments', icon: '🎟️', permission: 'enrollments.view' },
     ],

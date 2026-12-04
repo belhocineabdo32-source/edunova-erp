@@ -16,7 +16,7 @@ import {
   type Subject,
   type TeacherListResponse,
 } from '../api/client'
-import { sessionDuration, sessionLabel, sessionSortKey, sessionTimeRange } from '../api/sessionTime'
+import { sessionDay, sessionDuration, sessionLabel, sessionSortKey, sessionTime, sessionTimeRange } from '../api/sessionTime'
 import {
   EmptyState,
   ErrorState,
@@ -103,6 +103,13 @@ export default function AttendanceWorkspace() {
   // lesson can hand off directly to a group — and a session list to a session.
   const groupId = params.get('group_id') ?? ''
   const sessionId = params.get('session_id') ?? ''
+  // PILOT-HARDENING-F4 — the lesson handoff may also carry the lesson's
+  // scheduled date and start time, so the workspace can attempt to preselect
+  // the exact session from existing data alone. These are hints for a safe
+  // match, never an instruction: when the context is ambiguous the workspace
+  // must leave the session to the operator.
+  const lessonDate = params.get('date') ?? ''
+  const lessonTime = params.get('time') ?? ''
 
   const [sessions, setSessions] = useState<LearningSession[] | null>(null)
   const [groups, setGroups] = useState<Group[] | null>(null)
@@ -257,6 +264,36 @@ export default function AttendanceWorkspace() {
     [sessions, sessionId],
   )
 
+  // PILOT-HARDENING-F4 — preselect the EXACT session a lesson handoff meant.
+  // A link carries the lesson's own context: group, its local calendar day and
+  // its local start time. The session list is matched on all three (a session
+  // is on the same group, on the same displayed day, starting at the same
+  // displayed time — both sides read in local time by their own helpers), and
+  // ONLY a single, exact match is auto-selected. Zero matches, several
+  // matches, or missing context are all left to the operator: never a guess.
+  const preselectTarget = useMemo(() => {
+    if (!sessions || sessionId) return null
+    if (!groupId || !lessonDate || !lessonTime) return null
+    const matches = sessions.filter(
+      (s) => s.group_id === groupId
+        && sessionDay(s) === lessonDate
+        && sessionTime(s.starts_at) === lessonTime,
+    )
+    return matches.length === 1 ? matches[0] : null
+  }, [sessions, sessionId, groupId, lessonDate, lessonTime])
+
+  // One shot, exactly like the `?session_id=` derivation above: when the safe
+  // target exists, put its id in the URL (route is state) and consume the
+  // date/time hints so a later manual change is never re-fought by the link.
+  useEffect(() => {
+    if (!preselectTarget) return
+    const next = new URLSearchParams(params)
+    next.set('session_id', preselectTarget.id)
+    next.delete('date')
+    next.delete('time')
+    setParams(next, { replace: true })
+  }, [preselectTarget, params, setParams])
+
   const roster = useMemo<RosterRow[]>(() => {
     if (!enrollments) return []
     return enrollments
@@ -396,12 +433,19 @@ export default function AttendanceWorkspace() {
     setNotice(null)
   }
 
-  const selectGroup = (value: string) => setParam('group_id', value, ['session_id'])
+  // The lesson-handoff hints (`date`/`time`) describe ONE lesson in ONE group.
+  // As soon as the operator deliberately changes the group or the session,
+  // that context is stale: clear the hints so they can never re-fire against a
+  // choice the operator made with different context in mind.
+  const selectGroup = (value: string) =>
+    setParam('group_id', value, ['session_id', 'date', 'time'])
 
   const selectSession = (value: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set('session_id', value)
     else next.delete('session_id')
+    next.delete('date')
+    next.delete('time')
     // Arriving by link with only a session, the group is whatever that session
     // belongs to. Deriving it from the session's OWN `group_id` is reading the
     // session, not bridging lesson to session — the join ADR-032 §9 forbids is
@@ -553,7 +597,17 @@ export default function AttendanceWorkspace() {
             <Link className="btn btn-secondary" to={`/groups/${groupId}`}>Open group</Link>
           ) : null}
           {canCreateSession ? (
-            <Link className="btn btn-secondary" to="/attendance/sessions/new">New session</Link>
+            // PILOT-HARDENING-F3 — the group already on screen travels with the
+            // link, so creating a session from a group context does not ask for
+            // that group a second time. With no group selected the link is
+            // unchanged: a globally-created session is not handed a group it
+            // never had.
+            <Link
+              className="btn btn-secondary"
+              to={groupId ? `/attendance/sessions/new?group_id=${groupId}` : '/attendance/sessions/new'}
+            >
+              New session
+            </Link>
           ) : null}
         </div>
       </div>

@@ -152,6 +152,76 @@ export function admissionEnrollmentSummary(
 }
 
 // ---------------------------------------------------------------------------
+// PILOT-HARDENING-F1 — the step after creating an enrollment that has no group.
+//
+// One helper, because one business condition must not be explained two
+// different ways on two screens. Both EnrollmentForm and AdmissionEnroll can
+// finish with a group-less enrollment, and the operator's next move is the same
+// in both: reach the student's Enrollments tab, where Assign group already
+// lives. What differed before was that neither screen said so — one navigated
+// away silently, the other pointed at "the group screens", which is not where
+// the action is.
+//
+// Two rules this helper is careful about:
+//
+//   * IT NAVIGATES, IT DOES NOT ACT. Nothing here assigns a group or activates
+//     an enrollment. Group assignment and activation stay the two separate
+//     commands they already are, reached by the operator on the tab that owns
+//     them. A group is never chosen automatically and never created.
+//
+//   * IT PROMISES NOTHING THE CALLER CANNOT DO. `next` follows the same
+//     convention as `admissionEnrollmentGuidance` above: when the capability is
+//     absent the state and the why still print — the operator is told where the
+//     enrollment stands — and the next step is withheld rather than pointing at
+//     a control that is not there. Withholding is not a workaround for the
+//     missing permission and does not grant it; naming the gap is the screen's
+//     job, in the permission language it already uses.
+//
+// The "why" states a rule the domain already enforces, not a new one:
+// `Enrollment.activate()` refuses with "A group must be assigned before
+// activating the enrollment" (domains/enrollment/entities/enrollment.py).
+// ---------------------------------------------------------------------------
+
+/**
+ * The next step after a successful enrollment creation, or `null` when the
+ * enrollment already has a group and there is therefore nothing to guide.
+ *
+ * `hasGroup` is the switch, so the "group already assigned, say nothing" rule
+ * lives in exactly one place and both screens inherit it identically.
+ */
+export function enrollmentGroupGuidance(
+  hasGroup: boolean,
+  caps: { canAssignGroup?: boolean } = {},
+): WorkflowGuidance | null {
+  if (hasGroup) return null
+  return {
+    state: 'Enrollment created — no group yet',
+    // Opens with the same three words the admission outcome card has always
+    // used, because the thing that must not be lost is the plain statement that
+    // this enrollment has no group. What changes is the second half: it used to
+    // send the operator to "the group screens", which is not where Assign group
+    // lives.
+    why: 'No group yet — a group must be assigned before this enrollment can be activated.',
+    next: caps.canAssignGroup
+      ? 'Assign a group on the student’s Enrollments tab to continue.'
+      : null,
+  }
+}
+
+/**
+ * The existing Student 360 deep link for a student's enrollments.
+ *
+ * Not a new route and not a new screen: `/students/:studentId` already hosts the
+ * tabbed workspace and already reads the tab from `?tab=` (P-10, "route is
+ * state"), where `enrollments` is the registered tab id. Spelled out here once
+ * so both flows hand off to the same address instead of each inventing one —
+ * and so neither relies on `enrollments` merely happening to be the default.
+ */
+export function studentEnrollmentsPath(studentId: string): string {
+  return `/students/${encodeURIComponent(studentId)}?tab=enrollments`
+}
+
+// ---------------------------------------------------------------------------
 // Failure states (§7): five different problems, five different sentences.
 //
 // The category comes from the HTTP status and the platform's own error code —

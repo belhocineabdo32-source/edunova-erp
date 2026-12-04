@@ -57,7 +57,7 @@ export default function ReceptionToday() {
   const canViewInvoices = user?.permissions?.includes('finance.invoice_view') ?? false
   const canViewPayments = user?.permissions?.includes('finance.payment_view') ?? false
   const canViewLessons = user?.permissions?.includes('teaching.view') ?? false
-  const canCreateStudents = user?.permissions?.includes('students.create') ?? false
+  const canCreateAdmission = user?.permissions?.includes('admission.create') ?? false
 
   const [followUps, setFollowUps] = useState<AdmissionRequest[] | null>(null)
   const [enrollments, setEnrollments] = useState<Enrollment[] | null>(null)
@@ -188,7 +188,7 @@ export default function ReceptionToday() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {canCreateStudents ? <Link className="btn btn-primary" to="/intake/new">＋ New Registration</Link> : null}
+          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">＋ New Registration</Link> : null}
           <Link className="btn btn-secondary" to="/students">Find Student</Link>
         </div>
       </header>
@@ -196,12 +196,12 @@ export default function ReceptionToday() {
       {/* Primary actions — HOT bar (D2, no database concepts exposed) */}
       <section aria-label="Quick actions" style={{ marginTop: 16 }}>
         <div className="card" style={{ padding: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          {canCreateStudents ? <Link className="btn btn-primary" to="/intake/new">New Registration</Link> : null}
+          {canCreateAdmission ? <Link className="btn btn-primary" to="/admissions/new">New Registration</Link> : null}
           <Link className="btn btn-secondary" to="/students">Find Student</Link>
           {canViewLessons ? <Link className="btn btn-secondary" to="/schedule">Today&apos;s Classes</Link> : null}
           {(canViewContracts || canViewPayments) ? <Link className="btn btn-secondary" to="/finance/accounts">Payments</Link> : null}
           <Link className="btn btn-secondary" to="/attendance/workspace">Attendance</Link>
-          {!canViewLessons && !canViewContracts && !canViewPayments && !canCreateStudents ? <span className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>No quick actions available for your permissions.</span> : null}
+          {!canViewLessons && !canViewContracts && !canViewPayments && !canCreateAdmission ? <span className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>No quick actions available for your permissions.</span> : null}
         </div>
       </section>
 
@@ -360,7 +360,7 @@ export default function ReceptionToday() {
       {/* QUICK ACCESS — dense, uses existing routes; no duplicate screens */}
       <section aria-label="Quick access" style={{ marginTop: 16 }}>
         <p className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
-          Every action above uses an existing route: New Registration → <code>/intake/new</code> · Find Student → <code>/students</code> · Today&apos;s Classes → <code>/schedule</code> · Payments → <code>/finance/accounts</code> · Attendance → <code>/attendance/workspace</code>. No new screens introduced.
+          Every action above uses an existing route: New Registration → <code>/admissions/new</code> · Find Student → <code>/students</code> · Today&apos;s Classes → <code>/schedule</code> · Payments → <code>/finance/accounts</code> · Attendance → <code>/attendance/workspace</code>. No new screens introduced.
         </p>
       </section>
     </div>

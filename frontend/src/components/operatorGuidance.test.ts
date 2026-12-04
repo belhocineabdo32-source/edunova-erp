@@ -5,10 +5,12 @@ import {
   admissionEnrollmentSummary,
   describeFailure,
   describeLoadFailure,
+  enrollmentGroupGuidance,
   failureCategory,
   failureText,
   loadFailureText,
   statusText,
+  studentEnrollmentsPath,
 } from './operatorGuidance'
 import { CONFIRM_SOURCE_STATES } from '../api/admissionFollowUp'
 import type { AdmissionStatusValue } from '../api/client'
@@ -268,5 +270,64 @@ describe('REPAIR-04 — the guardian sentence claims no rule', () => {
     expect(GUARDIAN_LINK_OPTIONAL).toContain('never adds or changes a guardian')
     // No mandatory rule, no ranking, no primary — none of which the product has.
     expect(GUARDIAN_LINK_OPTIONAL).not.toMatch(/required|must|primary|main guardian/i)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// PILOT-HARDENING-F1 — the guidance for an enrollment created with no group.
+//
+// One helper, two screens, so the suite pins the two rules that make it safe:
+// it stays silent when nothing is missing, and it names an action only for a
+// principal who can perform it.
+// ---------------------------------------------------------------------------
+describe('PILOT-HARDENING-F1 — enrollmentGroupGuidance (state / why / next)', () => {
+  it('says nothing when the enrollment already has its group', () => {
+    // The switch lives here, so both screens inherit the same silence rather
+    // than each deciding for itself whether to nag.
+    expect(enrollmentGroupGuidance(true, { canAssignGroup: true })).toBeNull()
+    expect(enrollmentGroupGuidance(true, { canAssignGroup: false })).toBeNull()
+    expect(enrollmentGroupGuidance(true)).toBeNull()
+  })
+
+  it('states the missing group and the rule that makes it matter', () => {
+    const g = enrollmentGroupGuidance(false, { canAssignGroup: true })
+    expect(g).not.toBeNull()
+    expect(g!.state).toMatch(/no group yet/i)
+    // The plain statement that has always been on the admission outcome card.
+    expect(g!.why).toMatch(/No group yet/)
+    // This is the domain's own rule (Enrollment.activate refuses without a
+    // group), not a new one invented for the sake of the message.
+    expect(g!.why).toMatch(/before this enrollment can be activated/)
+  })
+
+  it('names the next step only for a principal who can take it', () => {
+    expect(enrollmentGroupGuidance(false, { canAssignGroup: true })!.next)
+      .toMatch(/Enrollments tab/)
+    // Withheld, not watered down — the same convention the admission guidance
+    // follows: no action is named that the app would then refuse.
+    expect(enrollmentGroupGuidance(false, { canAssignGroup: false })!.next).toBeNull()
+    expect(enrollmentGroupGuidance(false)!.next).toBeNull()
+    // The state and the why still print without the capability.
+    expect(enrollmentGroupGuidance(false)!.why).toMatch(/No group yet/)
+  })
+
+  it('claims no assignment and no activation of its own', () => {
+    const g = enrollmentGroupGuidance(false, { canAssignGroup: true })!
+    for (const sentence of [g.state, g.why, g.next ?? '']) {
+      // Guidance navigates; it never reports an act it did not perform.
+      expect(sentence).not.toMatch(/has been assigned|has been activated|was activated|is now active/i)
+    }
+  })
+})
+
+describe('PILOT-HARDENING-F1 — studentEnrollmentsPath is the existing deep link', () => {
+  it('targets the Student 360 route and its registered enrollments tab', () => {
+    expect(studentEnrollmentsPath('stu-1')).toBe('/students/stu-1?tab=enrollments')
+  })
+
+  it('is one address for both flows, not two conventions', () => {
+    // Spelled out once so EnrollmentForm and AdmissionEnroll cannot drift.
+    expect(studentEnrollmentsPath('stu-1')).toMatch(/^\/students\/[^/]+\?tab=enrollments$/)
+    expect(studentEnrollmentsPath('abc-123')).toBe('/students/abc-123?tab=enrollments')
   })
 })
