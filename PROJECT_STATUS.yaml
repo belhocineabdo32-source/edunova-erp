@@ -488,3 +488,15 @@ owner_decision_pack_2026_12_04:
   - I004-PQ-1..11 and I004-UVR-1..11 (entitlement)
   - X-DP-01..08 (cross-cutting)
   - CPR-D-1..D-5 vs P0C-D-1..D-8 (collision resolved by prefix)
+pa_01_p1_3_2026_12_04:
+  status: FIXED
+  category: A
+  commit: e472c14
+  behavior: '401 -> single-flight POST /api/v1/auth/refresh -> replay once; refused refresh clears tokens and notifies AuthContext; 5xx/network leaves the session intact; login failures never refresh'
+  files:
+  - frontend/src/api/client.ts
+  - frontend/src/auth/AuthContext.tsx
+  verification: '946 frontend tests passed in 61 files; tsc -b --noEmit exit 0'
+  schema_or_migration_changed: NONE
+  permissions_changed: NONE
+  note: 'code-level close; not a product-acceptance verdict'

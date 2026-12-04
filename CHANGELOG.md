@@ -4,6 +4,29 @@
 
 ## [Unreleased] — 2026-12-04
 
+### P1-3 TOKEN REFRESH — 2026-12-04 (Category A repair; no schema, migration, API, or permission change)
+
+Commit `e472c14`. The API client now recovers an expired session instead of
+letting it die:
+
+- On a `401`, `ApiClient` exchanges the in-memory refresh token at
+  `POST /api/v1/auth/refresh` and replays the original request **once**.
+- The exchange is **single-flight**: refresh tokens rotate with replay
+  protection, so concurrent 401s await one in-flight exchange rather than each
+  spending the same token.
+- A refused refresh (401/403 or a malformed body) clears the tokens and calls
+  the auth-failure handler; `AuthContext` registers it to drop the cached user,
+  so the guard redirects instead of rendering a session that no longer exists.
+- A 5xx or network fault during refresh leaves the session intact for a later
+  retry. A failed login never attempts a refresh.
+- The replay applies to `request()`, `postBinary()` and `getBinary()`; the
+  refresh call itself uses bare `fetch`, so it cannot recurse.
+
+Verification: 4 new client tests (replay, single-flight, refusal, login) and 1
+new auth-context test; **full frontend suite 946 passed in 61 files**, `tsc -b
+--noEmit` exit 0. `verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md` §12 records
+the currency change; its §2 counts remain the measurement at `cd9a89b`.
+
 ### OWNER DECISION PACK — 2026-12-04 (decision support only; no decision, technical design, or implementation authorization)
 
 Adds `governance/OWNER-DECISION-PACK-2026-12-04.md`: one navigator over the

@@ -182,4 +182,25 @@ PA-01 §22 defines twelve criteria. This delta can only score the ones that are 
 
 ---
 
-**End of delta. No code, test, migration, permission, schema, or database change. No acceptance, approval, or authorization is implied.**
+## 12. Post-delta change — P1-3 fixed (2026-12-04)
+
+This delta measured **P1-3 OPEN** at the baseline HEAD `cd9a89b`. Commit
+`e472c14` (Category A) closes it in code:
+
+- `ApiClient` exchanges the in-memory refresh token at
+  `POST /api/v1/auth/refresh` on a `401` and replays the request once;
+- the exchange is single-flight (rotating refresh tokens cannot be spent by
+  concurrent requests);
+- a refused refresh clears the tokens and notifies `AuthContext`, which drops
+  the cached user; a 5xx/network fault leaves the session intact;
+- it applies to `request()`, `postBinary()` and `getBinary()`.
+
+Verification: 5 new tests; **946 frontend tests passed in 61 files**;
+`tsc -b --noEmit` exit 0.
+
+**The §2 counts and the §4 P1-3 row above remain the measurement at `cd9a89b`.**
+This section records currency only; it is not a product-acceptance verdict.
+
+---
+
+**End of delta. No acceptance, approval, or authorization is implied.**
