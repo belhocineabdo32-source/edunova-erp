@@ -2,6 +2,22 @@
 
 ---
 
+## [Unreleased] — 2026-12-04
+
+### PROJECT STATE RECONCILIATION — 2026-12-04 (documentation-only; zero code/schema/API/migration/permission changes)
+
+Synchronizes the project-control record with the state verified by a context-recovery audit. This is not a release, not a feature act, and not an implementation authorization. Report: `verification/PROJECT-STATE-RECONCILIATION-2026-12-04.md`.
+
+**Repository.** Branch `release/pilot-sprint1-task2-metadata-fix`, HEAD `1438348cca896d1c5cd60113451739e882ad1a75` at audit start (2026-11-21, one commit ahead of `feat/frontend-ux-01` `dd509a6`; `main` at initial history `8cd7379`; no upstream configured); HEAD is now `d269eaa` after two follow-up commits. Working tree: **251 entries at audit start — 167 modified, 84 untracked, 0 staged** (255 after this reconciliation's own edits; **252 after the follow-up commits and immediately before this documentation commit**); tracked diff **+8,418 / −983 lines** at audit start; `node_modules/` is now ignored by `d269eaa`. Security commit `8dc4f57` removes the DSN from the current tree; the credential remains in history pending rotation.
+
+**Sprint 1.** Task 2 is committed (`1438348` registers `lesson_entitlements` / `attendance_consequences`). Task 3 migration validation on an isolated PostgreSQL 17.10 copy is recorded as PASS in session evidence. Task 4 identified that Alembic tests could target the original `edunova` database because `env.py` ignored a programmatic URL. Task 4B verified that **`HEAD:backend/alembic.ini` line 89 contains a plaintext DSN with an embedded password**. Task 4C hardens `backend/alembic/env.py` (reject file-level `sqlalchemy.url`, honor programmatic URL, reject conflicts); the removal and hardening remain **uncommitted and not test-verified**. The full backend/frontend suites and the Alembic tests were not re-run for this reconciliation.
+
+**Governance.** TD-07-A G0 is closed (2026-11-18; baseline SHA-256 `8B0346E2…98FC` verified). G1 was executed on 2026-11-20 but is **NOT COMPLETE** (15 findings F-07-01…15, 9 open decisions D-07-01…09, 7 blocking issues B-01…07). G2–G7 are **NOT APPROVED / NOT RATIFIED / NOT AUTHORIZED**; R1.6 is **UNCHANGED**; overall readiness is **C — NOT READY**. I-004 remains blocked on the Board's Path A/Path B choice and the sufficiency predicate; the `PaymentRecordedConsumer` is a stub with a hardcoded `total_lessons = 8` fallback and must not run. UVR conversation approvals are **NOT RATIFIED**; the semantic definition remains **OPEN**. ADR-045 T0–T5 are implemented; T6/T7/payroll remain **NOT AUTHORIZED**.
+
+**Documentation status.** `HANDOFF.md`, `CHANGELOG.md`, and `PROJECT_STATUS.yaml` were stale (last entries 2026-09-03 / `updated: 2026-08-14`). This entry and the corresponding HANDOFF/PROJECT_STATUS entries record the gap without rewriting historical rows. The TD-07-A baseline and ADR-046/047 governance documents are **untracked** in Git; the 8.4k-line working tree is the primary delivery risk.
+
+---
+
 ## [Unreleased] — 2026-09-03
 
 ### ACT-16 — REALISTIC DEMO DATA (seed data; execution order item 42) — CLOSED / PASS
