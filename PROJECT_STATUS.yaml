@@ -638,7 +638,8 @@ x_dp_06_ui_decisions_2026_12_04:
   - 'X-DP-06 items 5/6 remain recorded decisions, not code'
   - 'X-DP-08, BCMP-013, PaymentRecordedConsumer, Finance v1.2, book sales remain unauthorized'
   - 'business decisions and Board gates untouched'
-  push: PENDING_APPROVAL
+  push: PUSHED
+  push_commit: e4c7efa
 finance_v1_acceptance_2026_12_04:
   status: IMPLEMENTED_AWAITING_PUSH_APPROVAL
   path: verification/FINANCE-V1-ACCEPTANCE-2026-12-04.md
@@ -657,4 +658,28 @@ finance_v1_acceptance_2026_12_04:
   - 'no schema, migration, API shape, permission, or role change'
   - 'no PaymentRecordedConsumer activation'
   - 'Finance v1.1, Finance v1.2, GroupPriceSet, book sales remain unauthorized'
-  push: PENDING_APPROVAL
+  push: PUSHED
+  push_commit: 7448e93
+finance_expansion_discovery_2026_12_04:
+  status: RECORDED_AWAITING_SIGNATURES
+  path: governance/FINANCE-EXPANSION-DISCOVERY-DOSSIER-2026-12-04.md
+  authority: 'documentation only — no implementation authorization'
+  naming_resolution:
+    finance_v1_1: 'refunds (ADR-040) — IMPLEMENTED (BCMP-014)'
+    finance_v1_2: 'refund residuals (ADR-040 §17/§18) — DEFERRED, Board'
+    business_model_expansion: 'BTR scope, recorded as FIN-EXP — OPEN'
+  inventory_at_7448e93:
+    aggregates: 4
+    api_paths: 13
+    api_operations: 15
+    permission_codes: 9
+    invoice_line_items: ABSENT
+    payer: ABSENT
+    payment_allocation: ABSENT
+    pricing: ABSENT
+    book_sale_bridge: ABSENT
+  gaps_recorded: 'FIN-EXP-01..13'
+  decisions_required: 14
+  code_or_schema_change: NONE
+  ratification: NONE
+  next_act: 'owner/board signatures on the §8 decision table, one slice at a time'

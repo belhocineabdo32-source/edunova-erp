@@ -4,6 +4,25 @@
 
 ## [Unreleased] — 2026-12-04
 
+### FINANCE EXPANSION — DISCOVERY & DECISION DOSSIER (documentation only; no code, schema, API, or permission change)
+
+Record: `governance/FINANCE-EXPANSION-DISCOVERY-DOSSIER-2026-12-04.md`.
+
+- Resolves the `V1.1`/`v1.2` name collision in writing: **v1.1 = refunds
+  (implemented, BCMP-014)**; **v1.2 = refund residuals (deferred)**;
+  **Business Model Expansion (BTR) = the open scope**, named `FIN-EXP` here.
+- Inventories the live Finance surface from the tree at `7448e93`: 4
+  aggregates, 13 paths / 15 operations, 9 permission codes, no line items,
+  no payer, no allocation, no pricing, no book bridge.
+- Records 13 gaps (`FIN-EXP-01…13`) with file:line evidence, the deciding
+  authority, and the dependency order. States plainly that **no substantive
+  Finance code remains that does not require a business decision**.
+- Corrects one stale audit claim: guardian is now an entity
+  (`guardians` + `student_guardians.relationship`), not two text columns —
+  but it still carries **no financial field** per `ADR-037 §18.7` / `OD-8`.
+
+No implementation authorization is granted or implied.
+
 ### FINANCE V1 ACCEPTANCE — P2-5 RECEIPT LIST STATE SEPARATION (P2-4 verified; no schema, migration, API, or permission change)
 
 The owner selected **Finance V1 now** in session. Record:
