@@ -511,3 +511,34 @@ push_2026_12_04_pack_and_p1_3:
   pull_request_created: false
   upstream_tracking: configured
   note: 'This push record follows in the same owner-approved window.'
+owner_decision_record_2026_12_04:
+  status: RECORDED_NOT_RATIFIED
+  path: governance/OWNER-DECISION-RECORD-2026-12-04.md
+  signatures: NONE
+  records:
+  - id: DR-2026-12-04-01
+    decision: I004-PQ-1
+    owner_input: 'asked for a recommendation'
+    recommendation: 'A — FULL-BASIS-SATISFIED'
+    basis: 'B excluded as currently defined (violates SD-026-D-2); C not decision-ready'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: DR-2026-12-04-02
+    decision: F-DP-06
+    owner_input: 'selected A — no 8-lesson rule'
+    effect: 'ADR-047 unchanged; PaymentRecordedConsumer stays inactive'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: DR-2026-12-04-03
+    decision: F-DP-03
+    owner_input: 'book price on BookPackage; Group assigns the package; level transition carries the next-level package'
+    current_code: 'no package price; no group-package link; promotion only transitions status'
+    open_subquestions: 8
+    boundary: 'PD-3/R1.6 unchanged; TD-07-A G2 not authorized'
+    status: AWAITING_OWNER_SIGNATURE
+  - id: DR-2026-12-04-04
+    decision: X-DP-01
+    owner_input: 'asked for a recommendation'
+    recommendation: 'A — keep OD-3, no guardian ranking'
+    basis: 'B reopens a frozen decision; C gives the guardian relationship financial meaning, forbidden by ADR-037 §18.7'
+    status: AWAITING_OWNER_SIGNATURE
+  still_open: [X-DP-02, X-DP-06, X-DP-08, I004-PQ-2..11, I004-UVR-1..11, F-DP-01, F-DP-02, F-DP-04, F-DP-05]
+  implementation_authorization: NOT GRANTED

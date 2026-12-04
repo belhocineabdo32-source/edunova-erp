@@ -4,6 +4,30 @@
 
 ## [Unreleased] — 2026-12-04
 
+### OWNER DECISION RECORD — 2026-12-04 (business decisions only; NOT RATIFIED; no implementation authorization)
+
+Adds `governance/OWNER-DECISION-RECORD-2026-12-04.md`, capturing four
+session inputs without ratifying any of them:
+
+- `DR-2026-12-04-01` (`I004-PQ-1`) — **recommends A, `FULL-BASIS-SATISFIED`**;
+  B is excluded as currently defined (violates ratified `SD-026-D-2`) and C is
+  not decision-ready. Awaits the owner's signature.
+- `DR-2026-12-04-02` (`F-DP-06`) — **owner selected A: no 8-lesson rule**;
+  `ADR-047` unchanged and `PaymentRecordedConsumer` stays inactive.
+- `DR-2026-12-04-03` (`F-DP-03`) — **owner direction**: book price lives on
+  `BookPackage`; `Group` assigns the package; level transition carries the
+  next-level package and the next book fee. The record separates this target
+  rule from current code (no package price, no group–package link, promotion
+  only transitions status) and lists eight open sub-questions. `PD-3`/`R1.6`
+  remain unchanged.
+- `DR-2026-12-04-04` (`X-DP-01`) — **recommends A, keep `OD-3`**: no guardian
+  ranking. B reopens a frozen decision; C would give the guardian relationship
+  financial meaning, which `ADR-037 §18.7` forbids. Awaits signature.
+
+No record is signed. No code, schema, migration, API, permission, data,
+`PaymentRecordedConsumer`, Finance v1.2, book sales, TD-07-A G2, or BCMP-013 is
+authorized.
+
 ### P1-3 TOKEN REFRESH — 2026-12-04 (Category A repair; no schema, migration, API, or permission change)
 
 Commit `e472c14`. The API client now recovers an expired session instead of
