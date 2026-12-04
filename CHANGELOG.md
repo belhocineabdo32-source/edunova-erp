@@ -4,6 +4,45 @@
 
 ## [Unreleased] — 2026-12-04
 
+### RECORD CORRECTION AND PA-01 DELTA — 2026-12-04 (documentation only; no code, schema, migration, API, permission, or database change)
+
+Append-only correction of three control-record statements, plus a read-only
+re-measurement of `EDUNOVA_PA_01_PRODUCT_ACCEPTANCE_AUDIT.md`. The original
+records are preserved verbatim; this entry records currency, not history.
+
+- **I-004.** `PROJECT_STATUS.yaml`, the reconciliation `§9 item 7`, and the
+  previous handoff line saying "choose Path A or Path B" are superseded in
+  currency: `backend/governance/I-004_DECISION_0.md` records **Path B selected
+  2026-09-20** under the Project Owner as Operative Architecture Authority, with
+  **implementation authorization NOT granted**. What remains open is `PQ-1`
+  (sufficiency predicate), `PQ-2…PQ-11`, and the UVR semantic definition. This
+  entry does not decide whether the queue's later date displaces Decision 0; it
+  asks the owner to confirm that Path B stands and PQ-1 remains open.
+- **Finance naming.** Three scopes share `V1.1`/`v1.2`: **AR-Refunds**
+  (ADR-040, ratified/frozen), **Business Model Expansion** (BTR V1.1, deferred),
+  and **Refund Residuals** (ADR-043's "v1.2", not authorized). "Finance v1.2"
+  is not a defined scope.
+- **PA-01 delta.** `verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md`
+  re-measures every §19 finding against HEAD `cd9a89b`. CLOSED: P0-1, P0-2,
+  P0-3, P1-1, P1-2 (act R-2.2), P1-4, P1-5, P1-6, P2-3, P2-4, P2-5. PARTIAL:
+  P0-4, P1-7, P2-2, P2-7, P2-9. OPEN: P1-3, P2-1, P2-6, P2-8. The delta is
+  code-level only; it is **not** a product-acceptance verdict.
+- **Decision-ID collision recorded.** `CURRENT-PILOT-REASSESSMENT.md` uses
+  `D-1…D-5` and `P0-CORE-COMPLETION-AUDIT.md` uses `D-1…D-8` for different
+  sets; a decision pack must namespace them.
+- **TD-07-A.** `TD-07-A-FINALIZATION.md` is unchanged; SHA-256 re-verified as
+  `8B0346E2…98FC`. Group-pricing register Revision 1.6 closes PD-8 only (and C6
+  in limited scope); G1 remains NOT COMPLETE, G2–G7 NOT APPROVED, readiness
+  **C — NOT READY**.
+- **Acceptance worklist after the delta:** the only remaining Category-A repair
+  is P1-3 (exchange the stored refresh token). The centre of gravity is now
+  owner/board decisions, not implementation.
+
+Files: `verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md` (new),
+`verification/PROJECT-STATE-RECONCILIATION-2026-12-04.md` (§12 appended),
+`CHANGELOG.md`, `HANDOFF.md`, `PROJECT_STATUS.yaml`. No governance approval,
+ratification, acceptance, or implementation authorization is implied.
+
 ### BACKUP PUSH — 2026-12-04 (owner-approved)
 
 The owner approved the backup push. `release/pilot-sprint1-task2-metadata-fix`

@@ -527,3 +527,79 @@ This document is a reconciliation record. It does not:
 
 Where the evidence was incomplete, this document says `OPEN`, `NOT FOUND`, or
 `[SESSION-RECORDED]` rather than filling the gap.
+
+---
+
+## 12. Correction — 2026-12-04 (append-only)
+
+This section corrects the **currency** of three statements above. The original
+text is preserved verbatim; nothing is rewritten, renumbered, or deleted. This
+section records no decision and grants no authorization.
+
+### 12.1 I-004 — Path B was selected on 2026-09-20
+
+`§9 item 7` says: "**Board decision — I-004:** choose Path A or Path B and
+resolve the sufficiency predicate (PQ-1…PQ-11)." That sentence is **superseded
+in currency**.
+
+`backend/governance/I-004_DECISION_0.md` (§1, §2) records:
+
+- **Decision Authority:** Project Owner — Operative Architecture Authority;
+- **Status:** `DECIDED — PATH B SELECTED (2026-09-20)`;
+- **Implementation Authorization:** `NOT GRANTED`.
+
+What remains open is not the path. It is:
+
+1. `PQ-1` / `SP-DEC-1` — the **sufficiency predicate** (the root of the tree);
+2. `PQ-2…PQ-11` in `backend/governance/I-004_PROJECT_OWNER_DECISION_QUEUE.md`
+   (created 2026-11-13, still `QUEUE OF OPEN QUESTIONS — NO DECISION MADE`);
+3. the **UVR** semantic definition (`NO DECISION`).
+
+The queue's later date does not invalidate Decision 0; Decision 0 does not
+close any queue item. Both statements can be true at once, and this correction
+does not choose between them: it asks the Project Owner to confirm that **Path B
+stands** and that **PQ-1 remains open**.
+
+### 12.2 Three finance scopes share a name — use explicit names
+
+The repository uses `V1.1` / `v1.2` for three different things:
+
+| Scope | Source | What it covers | Status |
+|---|---|---|---|
+| **AR-Refunds (ADR-040 v1.1)** | `docs/architecture/adr/ADR-040-finance-v1-1-refunds.md` | Full refund ≤ refundable, per-invoice granularity, reason, idempotency | **RATIFIED / FROZEN** (RT-1…RT-6) |
+| **Business Model Expansion (BTR V1.1)** | `governance/FINANCE-BUSINESS-TRUTH-RECONCILIATION-V1.1.md` | Payer/Billing Account, family account, allocation, pricing, book sales, prepaid cycle | **DEFERRED — owner decisions** |
+| **Refund Residuals (ADR-043 "v1.2")** | `docs/architecture/adr/ADR-043-frontend-pilot-mvp.md:124` | Actor column, reason taxonomy, payment-level refunds, partial policies | **NOT AUTHORIZED** |
+
+"Finance v1.2" is therefore not a defined scope. No plan should be named after
+it until an act defines it.
+
+### 12.3 PA-01 is partially stale — use the delta, not §19
+
+`verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md` re-measures every §19
+finding against HEAD `cd9a89b`. It records **CLOSED** for P0-1, P0-2, P0-3,
+P1-1, P1-2 (by act R-2.2), P1-4, P1-5, P1-6, P2-3, P2-4 and P2-5; **PARTIAL**
+for P0-4, P1-7, P2-2, P2-7 and P2-9; **OPEN** for P1-3, P2-1, P2-6 and P2-8.
+`PA-01 §19` remains the historical audit record; it is **not** the current
+worklist.
+
+### 12.4 Decision-ID collision
+
+`verification/CURRENT-PILOT-REASSESSMENT.md` and
+`verification/P0-CORE-COMPLETION-AUDIT.md` use `D-1…D-5` and `D-1…D-8`
+respectively for **different** decision sets. Any decision pack must namespace
+them (for example `CPR-D-1` and `P0C-D-1`) before issuance.
+
+### 12.5 TD-07-A baseline
+
+`governance/TD-07-A-FINALIZATION.md` is unchanged by this correction; its
+SHA-256 remains
+`8B0346E226B23E4E75F1E4947D94BBA0DF23938C8F20061231F1F60DB13598FC`,
+re-verified 2026-12-04. The group-pricing decision register Revision 1.6 closes
+**PD-8 only** (and C6 in limited scope); G1 remains **NOT COMPLETE**, G2–G7
+remain **NOT APPROVED**, and readiness remains **C — NOT READY**.
+
+### 12.6 Effect
+
+Documentation only. No code, test, migration, schema, permission, seed, or
+database change. No governance approval, ratification, acceptance, or
+implementation authorization is implied.

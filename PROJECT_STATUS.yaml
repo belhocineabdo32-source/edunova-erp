@@ -451,3 +451,29 @@ backup_push_2026_12_04:
   tag_or_release_created: false
   pull_request_created: false
   note: 'The completion entry recorded "no push" and "no upstream" before this act; this block records the later, owner-approved backup push, which configured upstream tracking.'
+record_corrections_2026_12_04:
+  status: RECORDED
+  scope: 'DOCUMENTATION ONLY — no code/schema/migration/API/permission/database change'
+  implementation_authorization: NOT GRANTED
+  corrections:
+  - id: I-004-CURRENCY
+    finding: 'I-004_DECISION_0.md records Path B selected 2026-09-20 under the Project Owner as Operative Architecture Authority; implementation authorization NOT granted'
+    supersedes_currency_of: 'documentation_reconciliation.findings; the COMPLETION entry note; PROJECT-STATE-RECONCILIATION §9 item 7; backup_push note'
+    remains_open: 'PQ-1 sufficiency predicate; PQ-2..PQ-11; UVR semantic definition'
+    owner_confirmation_requested: 'Confirm Path B stands and PQ-1 remains open; do not read the later 2026-11-13 decision queue as a reversal'
+  - id: FINANCE-NAMING
+    finding: 'Three scopes share V1.1/v1.2: AR-Refunds (ADR-040, ratified/frozen); Business Model Expansion (BTR V1.1, deferred); Refund Residuals (ADR-043 v1.2, NOT AUTHORIZED)'
+  - id: PA-01-DELTA
+    finding: 'PA-01 §19 is partially stale; verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md re-measures every finding at HEAD cd9a89b'
+    closed: [P0-1, P0-2, P0-3, P1-1, P1-2, P1-4, P1-5, P1-6, P2-3, P2-4, P2-5]
+    partial: [P0-4, P1-7, P2-2, P2-7, P2-9]
+    open: [P1-3, P2-1, P2-6, P2-8]
+    note: 'code-level only; not a product-acceptance verdict'
+  - id: DECISION-ID-COLLISION
+    finding: 'CURRENT-PILOT-REASSESSMENT D-1..D-5 and P0-CORE-COMPLETION-AUDIT D-1..D-8 are different sets; namespace them before a decision pack'
+  - id: TD-07-A
+    finding: 'TD-07-A-FINALIZATION.md unchanged; SHA-256 re-verified 8B0346E226B23E4E75F1E4947D94BBA0DF23938C8F20061231F1F60DB13598FC; group-pricing register 1.6 closes PD-8 only (and C6 in limited scope); G1 NOT COMPLETE; G2-G7 NOT APPROVED; readiness C'
+  evidence:
+  - verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md
+  - verification/PROJECT-STATE-RECONCILIATION-2026-12-04.md
+  governance_effect: NONE
