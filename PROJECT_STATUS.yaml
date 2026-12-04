@@ -500,3 +500,14 @@ pa_01_p1_3_2026_12_04:
   schema_or_migration_changed: NONE
   permissions_changed: NONE
   note: 'code-level close; not a product-acceptance verdict'
+push_2026_12_04_pack_and_p1_3:
+  status: PUSHED
+  remote: origin/release/pilot-sprint1-task2-metadata-fix
+  range: 90392d6..ea8f166
+  commits: [e2721b3, e472c14, ea8f166]
+  force: false
+  history_rewritten: false
+  tag_or_release_created: false
+  pull_request_created: false
+  upstream_tracking: configured
+  note: 'This push record follows in the same owner-approved window.'
