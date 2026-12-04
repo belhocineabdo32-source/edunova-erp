@@ -52,6 +52,9 @@ backend/storage/
 # TypeScript incremental build artifact
 *.tsbuildinfo
 
+# Node dependencies (root tooling; frontend has its own .gitignore)
+node_modules/
+
 # Local transcript/source-of-truth files carrying live credentials —
 # must never be staged or pushed (see verification/ safety baseline)
 /chat.html
