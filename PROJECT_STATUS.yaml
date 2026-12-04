@@ -683,3 +683,13 @@ finance_expansion_discovery_2026_12_04:
   code_or_schema_change: NONE
   ratification: NONE
   next_act: 'owner/board signatures on the §8 decision table, one slice at a time'
+finance_gc_1_billing_cadence_2026_12_04:
+  status: OWNER_DIRECTED_AWAITING_RATIFICATION
+  path: governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md
+  decision: 'GC-1 = B — monthly recurring billing as documented (BR-FIN-001/003/006/013-015 remain in force)'
+  authority: 'Project Owner — business decision only; Board ratification pending'
+  open_sub_questions: 'Q1..Q10 (all open; proposed defaults recorded, none signed)'
+  highest_risk_sub_question: 'Q7 — base_amount semantics: monthly fee vs contract total'
+  implementation_authorization: NOT_GRANTED
+  code_or_schema_change: NONE
+  next_act: 'owner answers Q1..Q10, then Board ratification, then ADR, then separate slice authorization'

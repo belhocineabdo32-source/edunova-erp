@@ -4,6 +4,21 @@
 
 ## [Unreleased] — 2026-12-04
 
+### FINANCE `GC-1` — OWNER DIRECTS MONTHLY BILLING (business decision only; Board ratification pending; no code/schema/API change)
+
+Record: `governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md`.
+
+- The owner chose **B — monthly recurring billing as documented** (`BR-FIN-001`
+  per active enrollment, `BR-FIN-003/006` 30-day period / 15-day due /
+  pro-ration). The shipped one-shot invoice becomes transitional; the
+  documented rules are **not** retired.
+- Ten sub-questions are recorded as **open** with evidence status, options and
+  a proposed default each. `Q7` is flagged as the highest risk: whether
+  `base_amount` means the monthly fee or the contract total.
+- No implementation is authorized. The next gates are the owner's answers,
+  Board ratification of `GC-1=B`, then a separate ADR and implementation
+  authorization.
+
 ### FINANCE EXPANSION — DISCOVERY & DECISION DOSSIER (documentation only; no code, schema, API, or permission change)
 
 Record: `governance/FINANCE-EXPANSION-DISCOVERY-DOSSIER-2026-12-04.md`.
