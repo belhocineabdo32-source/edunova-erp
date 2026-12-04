@@ -39,7 +39,7 @@ const TEACHER = 'tch-1'
 const FULL = [
   'admission.view', 'admission.enroll',
   'enrollments.create', 'enrollments.view', 'enrollments.update',
-  'students.view', 'subjects.view', 'programs.view', 'curricula.view', 'levels.view',
+  'students.view', 'subjects.view', 'programs.view', 'curriculum.view', 'levels.view',
   'groups.view', 'teachers.view',
   'finance.contract_view', 'finance.contract_create', 'finance.invoice_create',
 ]
@@ -353,6 +353,24 @@ describe('ENROLL STUDENT — the confirmed-admission handoff (ACT-29)', () => {
     expect(screen.queryByLabelText('Curriculum')).toBeNull()
     expect(screen.queryByLabelText('Level')).toBeNull()
     expect(pageText()).toMatch(/Carried over from the admission/)
+  })
+
+  it('7b — the curriculum gate opens on the code the backend actually enforces', async () => {
+    // PA-01 P0-3: `curricula.view` is a phrase with no grant behind it; the
+    // only code `/api/v1/curricula` enforces and `seed_identity_roles.py`
+    // assigns is singular. This principal holds exactly that academic family,
+    // so the curriculum must be fetched and named rather than reported as a
+    // permission the operator does not have.
+    const calls = renderEnroll({
+      permissions: [
+        'admission.view', 'enrollments.create', 'enrollments.view',
+        'students.view', 'subjects.view', 'programs.view',
+        'curriculum.view', 'levels.view', 'groups.view',
+      ],
+    })
+    await openCard()
+    await waitFor(() => expect(screen.getByText('CUR-A · Standard')).toBeTruthy())
+    expect(calls.some((c) => c.url.endsWith('/curricula'))).toBe(true)
   })
 
   it('8 — the placement result is shown as recorded, with no score invented', async () => {

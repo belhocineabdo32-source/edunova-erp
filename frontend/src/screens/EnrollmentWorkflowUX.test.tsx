@@ -35,7 +35,7 @@ const LEVEL = 'lvl-1'
 const ENROLL_PERMS = [
   'admission.view', 'admission.enroll', 'admission.decide', 'admission.create', 'admission.cancel',
   'enrollments.create', 'enrollments.view', 'students.view', 'students.create', 'students.update',
-  'subjects.view', 'programs.view', 'curricula.view', 'levels.view', 'groups.view', 'teachers.view',
+  'subjects.view', 'programs.view', 'curriculum.view', 'levels.view', 'groups.view', 'teachers.view',
 ]
 
 const ADMISSION_ROW = {

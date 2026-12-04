@@ -148,7 +148,11 @@ export default function AdmissionEnroll() {
   const canUpdateStudent = has('students.update')
   const canViewSubjects = has('subjects.view')
   const canViewPrograms = has('programs.view')
-  const canViewCurricula = has('curricula.view')
+  // `curriculum.view` (singular) is the only code `/api/v1/curricula` enforces
+  // and the only one the identity seed grants. Gating on the plural phrase would
+  // shut this read for every principal, which is how the screen reached PA-01
+  // with the curriculum permanently hidden.
+  const canViewCurricula = has('curriculum.view')
   const canViewLevels = has('levels.view')
   const canViewGroups = has('groups.view')
   const canViewTeachers = has('teachers.view')
@@ -1046,7 +1050,7 @@ export default function AdmissionEnroll() {
                   ? codeName(curriculum.code, curriculum.name)
                   : canViewCurricula && canViewLevels
                     ? '—'
-                    : `— ${permissionRequiredNote(['curricula.view', 'levels.view'])}`
+                    : `— ${permissionRequiredNote(['curriculum.view', 'levels.view'])}`
               }
             />
             <DetailItem label="Level" value={levelLabel(admission.level_id)} />
