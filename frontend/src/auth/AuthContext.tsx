@@ -3,7 +3,7 @@
 // never persists tokens to localStorage. Tenant identity and permissions
 // come from the backend (login response + /users/me) — the frontend never
 // decides authorization.
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, type CurrentUser, type LoginResponse, type SwitchTenantResponse } from '../api/client'
 
 interface AuthState {
@@ -19,6 +19,14 @@ const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null)
+
+  // P1-3 — a rejected refresh token clears the API tokens; the auth layer must
+  // also drop the cached user so the guard redirects instead of rendering a
+  // session that no longer exists.
+  useEffect(() => {
+    api.setAuthFailureHandler(() => setUser(null))
+    return () => api.setAuthFailureHandler(null)
+  }, [])
 
   const login = useCallback(async (username: string, password: string) => {
     // H-4: the certified backend LoginRequest (app/api/v1/identity/schemas.py)

@@ -323,6 +323,101 @@ describe('ApiClient', () => {
   })
 })
 
+describe('P1-3 token refresh', () => {
+  let client: ApiClient
+
+  const ok = (body: unknown = {}): Response =>
+    ({ ok: true, status: 200, json: async () => body }) as Response
+  const unauthorized = (): Response =>
+    ({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: { code: 'UNAUTHORIZED', message: 'Token expired' } }),
+    }) as Response
+
+  beforeEach(() => {
+    client = new ApiClient()
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  it('exchanges an expired access token once and replays the request', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(ok({ access_token: 'a2', refresh_token: 'r2' }))
+      .mockResolvedValueOnce(ok({ ok: true }))
+
+    client.setTokens('a1', 'r1')
+    const result = await client.get<{ ok: boolean }>('/api/v1/students')
+
+    expect(result.ok).toBe(true)
+    expect(client.getAccessToken()).toBe('a2')
+    expect(client.getRefreshToken()).toBe('r2')
+
+    const calls = vi.mocked(fetch).mock.calls
+    expect(String(calls[0][0])).toBe('/students')
+    expect(String(calls[1][0])).toBe('/api/v1/auth/refresh')
+    expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ refresh_token: 'r1' })
+    expect((calls[2][1]?.headers as Record<string, string>).Authorization).toBe('Bearer a2')
+  })
+
+  it('shares one refresh across concurrent 401s (rotation makes duplicates fatal)', async () => {
+    let releaseRefresh: (response: Response) => void = () => {}
+    const refreshGate = new Promise<Response>((resolve) => {
+      releaseRefresh = resolve
+    })
+    let initialCalls = 0
+    let bothSent: () => void = () => {}
+    const bothInitial = new Promise<void>((resolve) => {
+      bothSent = resolve
+    })
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/v1/auth/refresh') return refreshGate
+      initialCalls += 1
+      if (initialCalls === 2) bothSent()
+      const auth = (init?.headers as Record<string, string> | undefined)?.Authorization
+      return auth === 'Bearer old' ? unauthorized() : ok({ ok: true })
+    })
+
+    client.setTokens('old', 'r1')
+    const first = client.get('/api/v1/students')
+    const second = client.get('/api/v1/groups')
+    await bothInitial
+    releaseRefresh(ok({ access_token: 'new', refresh_token: 'r2' }))
+
+    const [a, b] = await Promise.all([first, second])
+    expect(a.ok).toBe(true)
+    expect(b.ok).toBe(true)
+    const refreshCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url) === '/api/v1/auth/refresh')
+    expect(refreshCalls).toHaveLength(1)
+  })
+
+  it('clears the session and notifies the auth layer when the refresh is refused', async () => {
+    const onFailure = vi.fn()
+    client.setAuthFailureHandler(onFailure)
+    vi.mocked(fetch).mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized())
+
+    client.setTokens('a1', 'r1')
+    const result = await client.get('/api/v1/students')
+
+    expect(result.ok).toBe(false)
+    expect(result.status).toBe(401)
+    expect(client.hasToken()).toBe(false)
+    expect(client.getRefreshToken()).toBeNull()
+    expect(onFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not refresh a failed login (there is no session to recover)', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(unauthorized())
+    const result = await client.post('/api/v1/auth/login', { email: 'a@b.co', password: 'bad' })
+    expect(result.ok).toBe(false)
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('ATTENDANCE_STATUSES (H-2 canonical contract)', () => {
   it('exposes exactly the four API values, lowercase, with display labels', () => {
     expect(ATTENDANCE_STATUSES.map((s) => s.value)).toEqual(['present', 'late', 'absent', 'excused'])

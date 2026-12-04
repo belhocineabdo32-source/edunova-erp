@@ -113,9 +113,87 @@ export class ApiClient {
   }
 
   getRefreshToken(): string | null {
-    // Refresh flow is wired at the auth layer (ADR-043); the token is held
-    // in memory here for that flow.
+    // Refresh flow is wired here (ADR-043): the token is held in memory and
+    // exchanged transparently when an access token expires.
     return this.refresh
+  }
+
+  private refreshing: Promise<boolean> | null = null
+  private authFailureHandler: (() => void) | null = null
+
+  /** ADR-043 / PA-01 P1-3 — the auth layer registers this so a rejected
+   * refresh can drop the cached user. Clearing the token alone would leave the
+   * React tree believing a session still exists. */
+  setAuthFailureHandler(handler: (() => void) | null): void {
+    this.authFailureHandler = handler
+  }
+
+  private withAuth(headers?: HeadersInit): Record<string, string> {
+    const merged: Record<string, string> = {}
+    if (headers instanceof Headers) {
+      headers.forEach((value, key) => {
+        merged[key] = value
+      })
+    } else if (Array.isArray(headers)) {
+      for (const [key, value] of headers) merged[key] = value
+    } else if (headers) {
+      Object.assign(merged, headers)
+    }
+    if (this.token) merged.Authorization = `Bearer ${this.token}`
+    return merged
+  }
+
+  /** Exchange the stored refresh token exactly once at a time. Refresh tokens
+   * rotate with replay protection, so parallel 401s must not each spend the
+   * same token: every caller awaits the one in-flight exchange. */
+  private async refreshAccessToken(): Promise<boolean> {
+    if (this.refreshing) return this.refreshing
+    const refreshToken = this.refresh
+    if (!refreshToken) return false
+    this.refreshing = (async () => {
+      try {
+        // Bare fetch — the refresh endpoint must never recurse through
+        // fetchWithAuth and trigger a second refresh on its own 401.
+        const response = await fetch(`${API_BASE}${resolvePath('/api/v1/auth/refresh')}`, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        })
+        if (!response.ok) {
+          // Only a refused refresh ends the session. A 5xx or a network fault
+          // leaves the tokens in place so a later request can try again.
+          if (response.status === 401 || response.status === 403) {
+            this.clearTokens()
+            this.authFailureHandler?.()
+          }
+          return false
+        }
+        const payload = (await response.json()) as { access_token?: unknown; refresh_token?: unknown }
+        if (typeof payload.access_token !== 'string' || typeof payload.refresh_token !== 'string') {
+          this.clearTokens()
+          this.authFailureHandler?.()
+          return false
+        }
+        this.setTokens(payload.access_token, payload.refresh_token)
+        return true
+      } catch {
+        return false
+      } finally {
+        this.refreshing = null
+      }
+    })()
+    return this.refreshing
+  }
+
+  /** fetch() with the bearer token and one transparent replay after a 401. */
+  private async fetchWithAuth(path: string, init: RequestInit): Promise<Response> {
+    const send = () =>
+      fetch(`${API_BASE}${resolvePath(path)}`, { ...init, headers: this.withAuth(init.headers) })
+    const response = await send()
+    if (response.status === 401 && this.refresh) {
+      if (await this.refreshAccessToken()) return send()
+    }
+    return response
   }
 
   private async request<T>(
@@ -131,13 +209,9 @@ export class ApiClient {
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json'
     }
-    if (this.token) {
-      headers.Authorization = `Bearer ${this.token}`
-    }
-
     let response: Response
     try {
-      response = await fetch(`${API_BASE}${resolvePath(path)}`, {
+      response = await this.fetchWithAuth(path, {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -217,10 +291,9 @@ export class ApiClient {
   async postBinary(path: string, body?: unknown): Promise<ApiResult<Blob>> {
     const headers: Record<string, string> = { Accept: 'application/pdf' }
     if (body !== undefined) headers['Content-Type'] = 'application/json'
-    if (this.token) headers.Authorization = `Bearer ${this.token}`
     let response: Response
     try {
-      response = await fetch(`${API_BASE}${resolvePath(path)}`, {
+      response = await this.fetchWithAuth(path, {
         method: 'POST',
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -246,10 +319,9 @@ export class ApiClient {
   // ADR-045 T3 — binary retrieval (official-document download).
   async getBinary(path: string): Promise<ApiResult<Blob>> {
     const headers: Record<string, string> = { Accept: 'application/octet-stream' }
-    if (this.token) headers.Authorization = `Bearer ${this.token}`
     let response: Response
     try {
-      response = await fetch(`${API_BASE}${resolvePath(path)}`, { method: 'GET', headers })
+      response = await this.fetchWithAuth(path, { method: 'GET', headers })
     } catch {
       return { ok: false, status: 0, error: { code: 'NETWORK', message: 'Network error — backend unreachable' } }
     }

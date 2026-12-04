@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider, useAuth } from './AuthContext'
 import { api } from '../api/client'
@@ -28,6 +28,7 @@ describe('AuthContext', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.stubGlobal('fetch', vi.fn())
+    api.clearTokens()
   })
 
   it('starts unauthenticated', () => {
@@ -97,5 +98,58 @@ describe('AuthContext', () => {
     expect(result.ok).toBe(false)
     expect(screen.getByTestId('auth').textContent).toBe('false')
     void api
+  })
+
+  it('a refused refresh drops the cached session', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'a1', refresh_token: 'r1', user_id: 'u1', username: 'admin' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ user_id: 'u1', username: 'admin', roles: [], permissions: [], tenant_id: 't1' }),
+      } as Response)
+
+    let loginFn: ((u: string, p: string) => Promise<{ ok: boolean }>) | null = null
+    let refreshFn: (() => Promise<void>) | null = null
+    function Capture() {
+      const { login, refreshCurrentUser } = useAuth()
+      loginFn = login
+      refreshFn = refreshCurrentUser
+      return <Probe />
+    }
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <Capture />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    await loginFn!('admin@edunova.com', 'pw')
+    await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe('true'))
+
+    // The access token is refused, then the refresh token is refused too.
+    vi.mocked(fetch).mockReset()
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: { code: 'UNAUTHORIZED', message: 'Token expired' } }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ detail: { code: 'UNAUTHORIZED', message: 'Refresh refused' } }),
+      } as Response)
+
+    await act(async () => {
+      await refreshFn!()
+    })
+    await waitFor(() => expect(screen.getByTestId('auth').textContent).toBe('false'))
+    expect(screen.getByTestId('username').textContent).toBe('none')
+    expect(api.hasToken()).toBe(false)
   })
 })
