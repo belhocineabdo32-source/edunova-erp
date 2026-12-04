@@ -702,6 +702,8 @@ finance_gc_1_billing_cadence_2026_12_04:
     Q10: 'two decimals; half-up at line boundary'
   technical_proposal: governance/FINANCE-GC-1-MONTHLY-BILLING-TECHNICAL-PROPOSAL-2026-12-04.md
   technical_proposal_status: PROPOSED_NOT_RATIFIED
+  board_pack: governance/BOARD-RATIFICATION-PACK-FINANCE-GC-1-2026-12-04.md
+  board_pack_status: PREPARED_AWAITING_BOARD
   highest_risk_sub_question: 'Q7 — resolved: explicit monthly_amount; base_amount unchanged'
   implementation_authorization: NOT_GRANTED
   code_or_schema_change: NONE

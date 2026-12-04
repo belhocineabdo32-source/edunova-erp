@@ -28,6 +28,10 @@ Record: `governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md`.
   seven Board questions.
 - No implementation is authorized. The next gates are Board ratification of
   `GC-1=B`, then a separate implementation authorization.
+- Board ratification pack prepared:
+  `governance/BOARD-RATIFICATION-PACK-FINANCE-GC-1-2026-12-04.md` — one
+  decision package (`R-1…R-12`), seven Board questions with recommendations,
+  risk/rollback, and a signature block.
 
 ### FINANCE EXPANSION — DISCOVERY & DECISION DOSSIER (documentation only; no code, schema, API, or permission change)
 
