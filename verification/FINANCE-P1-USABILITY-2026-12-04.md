@@ -55,3 +55,20 @@ P2 (`FIN-EXP-02` invoice lines, `FIN-EXP-05` audited discount), P3 policy closur
 - Overdue is computed in the browser from `due_date`; it is not stored, not queried, not reminded.
 - Issuance remains manual; there is still no scheduler.
 - A monthly contract’s `total_amount` grows with each issued period — by design, since a monthly contract has no fixed total.
+
+## 6. Operational follow-up — the dev database was brought to head (with owner approval)
+
+The running dev backend reported “An unexpected error occurred” on Student Accounts and Contracts. Diagnosis: the database was at `v5e6f7a8b9c0` — I-002, I-003 and S1 had never been applied there (no `monthly_amount`, no `period_start/period_end`, no partial index) — so every Finance read referencing the new columns returned 500.
+
+With the owner’s explicit approval (`طبّق upgrade head الآن`), and after a JSON backup of the four Finance tables outside the repository (`5 contracts · 5 invoices · 4 payments · 1 refund`):
+
+| Step | Result |
+|---|---|
+| `alembic upgrade head` | `v5e6f7a8b9c0 → w1a2b3c4d5e6 → x1y2z3a4b5c6 → f1i2n3a4n5c6` (3 additive migrations) |
+| Schema | `financial_contracts.monthly_amount`, `invoices.period_start/period_end`, `uq_invoice_period_per_contract`, `lesson_entitlements`, `attendance_consequences` all present |
+| Data | row counts unchanged (`5 / 5 / 4 / 1`) |
+| Read model on PostgreSQL | 5 accounts returned; totals/paid/remaining computed without error |
+| HTTP probe | `/health` 200; `/finance/contracts`, `/finance/student-accounts`, `/finance/invoices` 401 unauthenticated (no longer 500) |
+| Rollback path | `alembic downgrade v5e6f7a8b9c0` drops only the three additive objects |
+
+This is the only database write performed outside isolated test databases; it was explicitly authorized and limited to the three pending additive migrations.
