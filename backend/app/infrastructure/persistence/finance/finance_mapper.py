@@ -34,6 +34,7 @@ def row_to_contract(row) -> FinancialContract:
         registration_fee=row["registration_fee"],
         status=ContractStatus(row["status"]),
         created_at=row["created_at"],
+        monthly_amount=row["monthly_amount"],
     )
     contract._version = row["version"]
     contract._base_version = row["version"]
@@ -56,6 +57,7 @@ def contract_to_row(contract: FinancialContract, *, tenant_id: str) -> dict:
         "created_at": contract.created_at or datetime.now(UTC),
         "tenant_id": tenant_id,
         "version": contract.version,
+        "monthly_amount": contract.monthly_amount,
     }
 
 
@@ -70,6 +72,8 @@ def row_to_invoice(row) -> Invoice:
         balance=row["balance"],
         status=InvoiceStatus(row["status"]),
         created_at=row["created_at"],
+        period_start=row["period_start"],
+        period_end=row["period_end"],
     )
     invoice._version = row["version"]
     invoice._base_version = row["version"]
@@ -89,6 +93,8 @@ def invoice_to_row(invoice: Invoice, *, tenant_id: str) -> dict:
         "created_at": invoice.created_at or datetime.now(UTC),
         "tenant_id": tenant_id,
         "version": invoice.version,
+        "period_start": invoice.period_start,
+        "period_end": invoice.period_end,
     }
 
 

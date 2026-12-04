@@ -25,6 +25,27 @@ class CreateContractCommand(Command):
     discount_amount: Decimal
     registration_fee: Decimal
     due_date: date
+    # ADR-048 (GC-1 = B) — optional explicit monthly fee. When present the
+    # command issues the pro-rated first period instead of the legacy
+    # one-shot invoice; when absent the legacy behaviour is unchanged.
+    monthly_amount: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class IssuePeriodInvoicesCommand(Command):
+    """ADR-048 (GC-1 = B) — POST /finance/billing-periods/{period}/invoices.
+
+    Idempotent monthly issuance: one invoice per (contract, period_start)
+    for every ACTIVE contract of the tenant that carries a monthly amount.
+    ``period`` is ``YYYY-MM`` (calendar month — Q1). ``dry_run`` returns
+    the same summary without writing (BQ-6). Tenant comes from the ambient
+    ICurrentUser (ADR-027); Finance never writes enrollments (ADR-035 §6)
+    and never reads attendance (Q2).
+    """
+
+    tenant_id: str
+    period: str
+    dry_run: bool = False
 
 
 @dataclass(frozen=True)

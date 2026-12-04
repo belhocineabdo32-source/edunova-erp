@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
@@ -75,6 +77,22 @@ class SqlAlchemyInvoiceRepository(InvoiceRepository):
             .all()
         )
         return [row_to_invoice(r) for r in rows]
+
+    def find_by_contract_period(
+        self, tenant_id: str, contract_id: str, period_start: date
+    ) -> Invoice | None:
+        """ADR-048 idempotency read — the invoice for one contract period."""
+        row = (
+            self._session.execute(
+                select(invoices_table)
+                .where(invoices_table.c.tenant_id == tenant_id)
+                .where(invoices_table.c.contract_id == contract_id)
+                .where(invoices_table.c.period_start == period_start)
+            )
+            .mappings()
+            .first()
+        )
+        return row_to_invoice(row) if row is not None else None
 
     # ---- writes ----------------------------------------------------------
 

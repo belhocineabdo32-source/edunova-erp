@@ -44,6 +44,11 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
     registration_fee: Decimal
     status: ContractStatus = ContractStatus.ACTIVE
     created_at: datetime | None = None
+    # ADR-048 (GC-1 = B) — the explicit monthly fee. ``None`` on every
+    # legacy contract: those keep the one-shot behaviour and are never
+    # billed monthly (Q8 — no retroactive billing). ``base_amount`` keeps
+    # its legacy meaning (Q7 — the contract total, unchanged).
+    monthly_amount: Decimal | None = None
 
     @staticmethod
     def create(
@@ -55,6 +60,7 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
         discount_amount: Decimal,
         registration_fee: Decimal,
         contract_id: FinancialContractId | None = None,
+        monthly_amount: Decimal | None = None,
     ) -> "FinancialContract":
         """Create a contract (CreateContract) — lands ACTIVE (legacy
         production truth). The contract total must be >= 0 (legacy
@@ -77,6 +83,7 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
             registration_fee=registration_fee,
             status=ContractStatus.ACTIVE,
             created_at=datetime.now(UTC),
+            monthly_amount=monthly_amount,
         )
         contract.record_event(
             ContractCreated(

@@ -4,12 +4,14 @@ from sqlalchemy import (
     Column,
     Date,
     DateTime,
+    Index,
     Integer,
     MetaData,
     Numeric,
     String,
     Table,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ENUM as PgEnum
 
@@ -64,6 +66,9 @@ financial_contracts_table = Table(
     # ADR-035 §8 — additive modernization columns.
     Column("tenant_id", String(36), nullable=False),
     Column("version", Integer, nullable=False),
+    # ADR-048 (GC-1 = B) — the explicit monthly fee; NULL on legacy
+    # contracts (never billed monthly, Q8).
+    Column("monthly_amount", Numeric(12, 2), nullable=True),
 )
 
 invoices_table = Table(
@@ -80,10 +85,24 @@ invoices_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("tenant_id", String(36), nullable=False),
     Column("version", Integer, nullable=False),
+    # ADR-048 (GC-1 = B) — the billing period; both NULL on the legacy
+    # one-shot invoice.
+    Column("period_start", Date, nullable=True),
+    Column("period_end", Date, nullable=True),
     # Live constraint parity (uq_invoice_number_per_contract — the PG
     # migration creates the named constraint; inline for the sqlite test
     # schema — BCMP-006 precedent).
     UniqueConstraint("contract_id", "number", name="uq_invoice_number_per_contract"),
+    # ADR-048 — one invoice per (contract, period); a partial index so the
+    # legacy rows (period_start IS NULL) are never affected.
+    Index(
+        "uq_invoice_period_per_contract",
+        "contract_id",
+        "period_start",
+        unique=True,
+        sqlite_where=text("period_start IS NOT NULL"),
+        postgresql_where=text("period_start IS NOT NULL"),
+    ),
 )
 
 payments_table = Table(

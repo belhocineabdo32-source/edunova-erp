@@ -42,6 +42,13 @@ class Invoice(AggregateRoot[InvoiceId]):
     balance: Decimal
     status: InvoiceStatus = InvoiceStatus.PENDING
     created_at: datetime | None = None
+    # ADR-048 (GC-1 = B) — the billing period this invoice covers. Both
+    # ``None`` on the legacy one-shot invoice (existing contracts keep the
+    # exact prior shape); a monthly invoice carries both. The partial
+    # unique index ``uq_invoice_period_per_contract`` makes one invoice
+    # per (contract, period_start) the database-level idempotency rule.
+    period_start: date | None = None
+    period_end: date | None = None
 
     @staticmethod
     def create(
@@ -52,9 +59,11 @@ class Invoice(AggregateRoot[InvoiceId]):
         due_date: date,
         amount: Decimal,
         invoice_id: InvoiceId | None = None,
+        period_start: date | None = None,
+        period_end: date | None = None,
     ) -> "Invoice":
         """Issue an invoice (InvoiceIssued — emitted by the CreateContract
-        handler; legacy create_contract always issues the pair)."""
+        and IssuePeriodInvoices handlers)."""
         final_id = invoice_id or InvoiceId(str(uuid.uuid4()))
         invoice = Invoice(
             id=final_id,
@@ -65,6 +74,8 @@ class Invoice(AggregateRoot[InvoiceId]):
             amount=amount,
             balance=amount,
             created_at=datetime.now(UTC),
+            period_start=period_start,
+            period_end=period_end,
         )
         invoice.record_event(
             InvoiceIssued(
@@ -78,6 +89,8 @@ class Invoice(AggregateRoot[InvoiceId]):
                 amount=amount,
                 balance=amount,
                 status=invoice.status.value,
+                period_start=period_start,
+                period_end=period_end,
             )
         )
         return invoice

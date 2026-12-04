@@ -60,7 +60,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi import status as http_status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -75,9 +75,11 @@ from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
     CreateRefundCommand,
+    IssuePeriodInvoicesCommand,
     RecordPaymentCommand,
 )
 from app.application.finance.dtos import (
+    BillingPeriodSummaryDTO,
     ContractDTO,
     InvoiceDTO,
     PaymentDTO,
@@ -92,6 +94,7 @@ from app.application.finance.handlers import (
     GetContractByIdHandler,
     GetInvoiceByIdHandler,
     GetRefundByIdHandler,
+    IssuePeriodInvoicesHandler,
     ListContractsHandler,
     ListInvoicesByContractHandler,
     ListInvoicesHandler,
@@ -147,6 +150,9 @@ from app.infrastructure.persistence.outbox.outbox_repository import (
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
 from app.schemas.finance import (
+    BillingPeriodIssueRequest,
+    BillingPeriodPreviewResponse,
+    BillingPeriodResponse,
     ContractCreate,
     ContractResponse,
     InvoiceResponse,
@@ -208,6 +214,8 @@ def _to_invoice_response(dto: InvoiceDTO) -> InvoiceResponse:
         status=dto.status.value,
         created_at=dto.created_at,
         payments=[_to_payment_response(p) for p in dto.payments],
+        period_start=dto.period_start,
+        period_end=dto.period_end,
     )
 
 
@@ -226,6 +234,35 @@ def _to_contract_response(dto: ContractDTO) -> ContractResponse:
         status=dto.status.value,
         created_at=dto.created_at,
         invoices=[_to_invoice_response(i) for i in dto.invoices],
+        monthly_amount=dto.monthly_amount,
+    )
+
+
+def _to_billing_period_response(
+    dto: BillingPeriodSummaryDTO,
+) -> BillingPeriodResponse:
+    """ADR-048 schema boundary — persisted invoices on a fresh run, a
+    read-only preview on ``dry_run``."""
+    return BillingPeriodResponse(
+        period=dto.period,
+        period_start=dto.period_start,
+        period_end=dto.period_end,
+        dry_run=dto.dry_run,
+        issued=dto.issued,
+        skipped_existing=dto.skipped_existing,
+        skipped_not_active=dto.skipped_not_active,
+        invoices=[_to_invoice_response(i) for i in dto.invoices],
+        preview=[
+            BillingPeriodPreviewResponse(
+                contract_id=p.contract_id,
+                number=p.number,
+                amount=p.amount,
+                due_date=p.due_date,
+                period_start=p.period_start,
+                period_end=p.period_end,
+            )
+            for p in dto.preview
+        ],
     )
 
 
@@ -421,9 +458,53 @@ def create_contract(
                 discount_amount=data.discount_amount,
                 registration_fee=data.registration_fee,
                 due_date=data.due_date,
+                monthly_amount=data.monthly_amount,
             ),
         )
     )
+
+
+@router.post(
+    "/finance/billing-periods/{period}/invoices",
+    response_model=BillingPeriodResponse,
+)
+def issue_period_invoices(
+    period: str = Path(
+        ...,
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="Billing period as YYYY-MM (calendar month)",
+    ),
+    data: BillingPeriodIssueRequest | None = None,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.invoice_create")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-048 (GC-1 = B) — issue the month's invoices, idempotently.
+
+    Manual first (Q5), schedulable later without a behaviour change.
+    Only contracts with an explicit monthly amount are billed (Q8); an
+    enrollment that is not ACTIVE is skipped (Q4); ``dry_run`` previews
+    without writing (BQ-6). Gated by the existing
+    ``finance.invoice_create`` — no new permission code (ADR-048 §7).
+    """
+    dto = _run_command(
+        IssuePeriodInvoicesHandler(
+            _contract_repo(db, tenant_id),
+            _invoice_repo(db, tenant_id),
+            EnrollmentRepository(db),
+            SessionUnitOfWork(db),
+            InMemoryEventPublisher(),
+            DomainEventDispatcher(),
+        ),
+        IssuePeriodInvoicesCommand(
+            tenant_id=tenant_id,
+            period=period,
+            dry_run=data.dry_run if data is not None else False,
+        ),
+    )
+    return _to_billing_period_response(dto)
 
 
 @router.get(

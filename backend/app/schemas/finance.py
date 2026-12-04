@@ -36,6 +36,12 @@ class ContractCreate(BaseModel):
         default=Decimal(0), ge=0, max_digits=12, decimal_places=2
     )
     due_date: date
+    # ADR-048 (GC-1 = B) — optional explicit monthly fee. When present the
+    # contract is billed monthly and `base_amount` keeps its legacy meaning
+    # (the contract total, Q7). When absent the legacy one-shot applies.
+    monthly_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
 
 
 class PaymentCreate(BaseModel):
@@ -110,6 +116,9 @@ class InvoiceResponse(BaseModel):
     status: str
     created_at: datetime | None = None
     payments: list[PaymentResponse] = []
+    # ADR-048 — the billing period; both null on the legacy one-shot.
+    period_start: date | None = None
+    period_end: date | None = None
 
 
 class ContractResponse(BaseModel):
@@ -125,6 +134,8 @@ class ContractResponse(BaseModel):
     status: str
     created_at: datetime | None = None
     invoices: list[InvoiceResponse] = []
+    # ADR-048 — the explicit monthly fee; null on legacy contracts.
+    monthly_amount: Decimal | None = None
 
 
 class StudentAccountResponse(BaseModel):
@@ -157,3 +168,45 @@ class StudentAccountResponse(BaseModel):
     invoice_id: str | None = None
     invoice_balance: Decimal | None = None
     created_at: datetime | None = None
+
+
+class BillingPeriodIssueRequest(BaseModel):
+    """ADR-048 (GC-1 = B) — issuance options. ``dry_run`` (BQ-6) previews
+    without writing. No client ``tenant_id`` (ADR-027)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dry_run: bool = False
+
+
+class BillingPeriodPreviewResponse(BaseModel):
+    """ADR-048 — one would-be invoice in a ``dry_run`` preview."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    contract_id: str
+    number: str
+    amount: Decimal
+    due_date: date
+    period_start: date
+    period_end: date
+
+
+class BillingPeriodResponse(BaseModel):
+    """ADR-048 — the outcome of ``IssuePeriodInvoices``.
+
+    ``invoices`` is populated on a fresh run; ``preview`` on ``dry_run``.
+    ``skipped_*`` is always populated.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    period: str
+    period_start: date
+    period_end: date
+    dry_run: bool
+    issued: int
+    skipped_existing: int
+    skipped_not_active: int
+    invoices: list[InvoiceResponse] = []
+    preview: list[BillingPeriodPreviewResponse] = []

@@ -27,12 +27,15 @@ class ContractDTO:
     created_at: datetime | None = None
     version: int = 1
     invoices: tuple["InvoiceDTO", ...] = ()
+    # ADR-048 (GC-1 = B) — the explicit monthly fee; ``None`` on legacy
+    # contracts (never billed monthly).
+    monthly_amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
 class InvoiceDTO:
     """Ratified read model (ADR-035 §4) — carries the recorded payments
-    (``payments``)."""
+    (``payments``) and, since ADR-048, the optional billing period."""
 
     id: str
     tenant_id: str
@@ -45,6 +48,8 @@ class InvoiceDTO:
     created_at: datetime | None = None
     version: int = 1
     payments: tuple["PaymentDTO", ...] = ()
+    period_start: date | None = None
+    period_end: date | None = None
 
 
 @dataclass(frozen=True)
@@ -118,3 +123,37 @@ class CreateRefundResult:
 
     dto: RefundDTO
     replayed: bool
+
+
+@dataclass(frozen=True)
+class BillingPeriodPreviewDTO:
+    """ADR-048 — one would-be invoice in a ``dry_run`` preview (BQ-6).
+    Nothing is persisted for these rows."""
+
+    contract_id: str
+    number: str
+    amount: Decimal
+    due_date: date
+    period_start: date
+    period_end: date
+
+
+@dataclass(frozen=True)
+class BillingPeriodSummaryDTO:
+    """ADR-048 — the outcome of ``IssuePeriodInvoices``.
+
+    ``invoices`` carries the rows actually persisted (fresh run); it is
+    empty on ``dry_run``, where ``preview`` carries the would-be rows.
+    ``skipped_*`` counts are always populated so an operator can see why a
+    contract was not billed.
+    """
+
+    period: str
+    period_start: date
+    period_end: date
+    dry_run: bool
+    issued: int
+    skipped_existing: int
+    skipped_not_active: int
+    invoices: tuple[InvoiceDTO, ...] = ()
+    preview: tuple[BillingPeriodPreviewDTO, ...] = ()

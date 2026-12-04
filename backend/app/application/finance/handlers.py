@@ -1,15 +1,27 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
 from app.application.command import CommandHandler
 from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.event_publisher import EventPublisher
+from app.application.finance.billing_period import (
+    clamp_money,
+    month_bounds,
+    period_bounds,
+    prorated_amount,
+)
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
     CreateRefundCommand,
+    IssuePeriodInvoicesCommand,
     RecordPaymentCommand,
 )
 from app.application.finance.dtos import (
+    BillingPeriodPreviewDTO,
+    BillingPeriodSummaryDTO,
     ContractDTO,
     CreateRefundResult,
     InvoiceDTO,
@@ -55,6 +67,7 @@ from app.domains.finance.repositories import (
 from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.domains.shared.result import Failure, Result
+from app.models.enrollment import EnrollmentStatus
 from app.repositories.enrollment_repository import EnrollmentRepository
 
 # Legacy ORM repository used READ-ONLY for the cross-BC reference probe
@@ -74,6 +87,15 @@ def _handle_domain_error(e: Exception) -> Failure:
 
 def _not_found(entity: str, entity_id: object) -> Failure:
     return Failure(code="NOT_FOUND", message=f"{entity} {entity_id} not found")
+
+
+def _is_active_enrollment(status: object) -> bool:
+    """``Q4`` bills only an enrollment that is ACTIVE at issuance.
+
+    ``EnrollmentStatus`` is a ``str`` enum, so this holds for both the
+    enum member and the persisted value ``"active"``.
+    """
+    return status == EnrollmentStatus.ACTIVE
 
 
 def _payment_dto(payment: Payment) -> PaymentDTO:
@@ -119,6 +141,8 @@ def _invoice_dto(
         created_at=invoice.created_at,
         version=invoice.version,
         payments=payments,
+        period_start=invoice.period_start,
+        period_end=invoice.period_end,
     )
 
 
@@ -137,6 +161,7 @@ def _contract_dto(
         created_at=contract.created_at,
         version=contract.version,
         invoices=invoices,
+        monthly_amount=contract.monthly_amount,
     )
 
 
@@ -162,6 +187,36 @@ def _contract_with_invoices(
             )
             for i in invoice_rows
         ),
+    )
+
+
+def _first_period_invoice(
+    contract: FinancialContract, command: CreateContractCommand
+) -> Invoice:
+    """ADR-048 — the pro-rated first period plus the one-time fee.
+
+    ``Q6``/`Q9`: the registration fee is charged once, the discount is
+    pro-rated with the net. The creation month is billed here exactly
+    once; ``IssuePeriodInvoices`` later finds the row by
+    ``(contract_id, period_start)`` and skips it.
+    """
+    activation = (
+        contract.created_at.date()
+        if contract.created_at is not None
+        else datetime.now(UTC).date()
+    )
+    period_start, period_end = month_bounds(activation)
+    net = (command.monthly_amount or Decimal("0")) - command.discount_amount
+    prorated = prorated_amount(net, period_start, period_end, activation)
+    amount = clamp_money((prorated or Decimal("0")) + command.registration_fee)
+    return Invoice.create(
+        tenant_id=command.tenant_id,
+        contract_id=str(contract.id),
+        number=f"INV-{str(contract.id)[:8].upper()}-{period_start:%Y%m}",
+        due_date=command.due_date,
+        amount=amount,
+        period_start=period_start,
+        period_end=period_end,
     )
 
 
@@ -241,19 +296,29 @@ class CreateContractHandler(
                 base_amount=command.base_amount,
                 discount_amount=command.discount_amount,
                 registration_fee=command.registration_fee,
+                monthly_amount=command.monthly_amount,
             )
-            total = (
-                command.base_amount
-                - command.discount_amount
-                + command.registration_fee
-            )
-            invoice = Invoice.create(
-                tenant_id=command.tenant_id,
-                contract_id=str(contract.id),
-                number=f"INV-{str(contract.id)[:8].upper()}",
-                due_date=command.due_date,
-                amount=total,
-            )
+            if command.monthly_amount is None:
+                # Legacy one-shot invoice — byte-for-byte prior behaviour
+                # (ADR-048 §6: contracts without a monthly amount are
+                # grandfathered and never billed monthly).
+                total = (
+                    command.base_amount
+                    - command.discount_amount
+                    + command.registration_fee
+                )
+                invoice = Invoice.create(
+                    tenant_id=command.tenant_id,
+                    contract_id=str(contract.id),
+                    number=f"INV-{str(contract.id)[:8].upper()}",
+                    due_date=command.due_date,
+                    amount=total,
+                )
+            else:
+                # ADR-048 — the pro-rated first period plus the one-time
+                # registration fee; the creation month is never double-billed
+                # because IssuePeriodInvoices finds this row by period_start.
+                invoice = _first_period_invoice(contract, command)
         except (InvalidFinanceResultError, ValueError) as e:
             return Result.failure(_handle_domain_error(e))
         self._contracts.add(contract)
@@ -264,6 +329,146 @@ class CreateContractHandler(
         return Result.success(
             _contract_dto(
                 contract, invoices=(_invoice_dto(invoice),)
+            )
+        )
+
+
+class IssuePeriodInvoicesHandler(
+    CommandHandler[
+        IssuePeriodInvoicesCommand, Result[BillingPeriodSummaryDTO, Failure]
+    ]
+):
+    """ADR-048 (GC-1 = B) — issue one invoice per ACTIVE monthly contract
+    for a calendar month.
+
+    Idempotent at two levels: a ``(contract_id, period_start)`` read and
+    the partial unique index ``uq_invoice_period_per_contract``. ``Q4``
+    skips an enrollment that is not ACTIVE at issuance; ``Q8`` skips
+    contracts without a monthly amount; ``Q9`` charges the registration fee
+    once; ``Q5`` keeps the command manual but schedulable without a
+    behaviour change. ``dry_run`` (``BQ-6``) returns the same summary
+    without writing.
+    """
+
+    def __init__(
+        self,
+        contracts: FinancialContractRepository,
+        invoices: InvoiceRepository,
+        enrollments: EnrollmentRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._contracts = contracts
+        self._invoices = invoices
+        self._enrollments = enrollments
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: IssuePeriodInvoicesCommand
+    ) -> Result[BillingPeriodSummaryDTO, Failure]:
+        try:
+            period_start, period_end = period_bounds(command.period)
+        except (ValueError, TypeError) as e:
+            return Result.failure(
+                Failure(code="VALIDATION", message=str(e))
+            )
+        issue_date = datetime.now(UTC).date()
+        due_date = issue_date + timedelta(days=15)
+        created: list[Invoice] = []
+        preview: list[BillingPeriodPreviewDTO] = []
+        skipped_existing = 0
+        skipped_not_active = 0
+        for contract in self._contracts.list_by_tenant(command.tenant_id):
+            if contract.status != ContractStatus.ACTIVE:
+                continue
+            if contract.monthly_amount is None:
+                # Q8 — no monthly amount, no monthly billing.
+                continue
+            if (
+                contract.created_at is not None
+                and contract.created_at.date() > period_end
+            ):
+                # The contract did not exist yet in this period.
+                continue
+            enrollment = self._enrollments.get_by_id(
+                contract.enrollment_id
+            )
+            if enrollment is None or not _is_active_enrollment(
+                enrollment.status
+            ):
+                skipped_not_active += 1
+                continue
+            existing = self._invoices.find_by_contract_period(
+                command.tenant_id, str(contract.id), period_start
+            )
+            if existing is not None:
+                skipped_existing += 1
+                continue
+            activation = (
+                contract.created_at.date()
+                if contract.created_at is not None
+                else period_start
+            )
+            net = contract.monthly_amount - contract.discount_amount
+            prorated = prorated_amount(
+                net, period_start, period_end, activation
+            )
+            if prorated is None:
+                continue
+            prior_invoices = self._invoices.list_by_contract(
+                command.tenant_id, str(contract.id)
+            )
+            fee = (
+                Decimal("0")
+                if prior_invoices
+                else contract.registration_fee
+            )
+            amount = clamp_money(prorated + fee)
+            number = (
+                f"INV-{str(contract.id)[:8].upper()}-{period_start:%Y%m}"
+            )
+            if command.dry_run:
+                preview.append(
+                    BillingPeriodPreviewDTO(
+                        contract_id=str(contract.id),
+                        number=number,
+                        amount=amount,
+                        due_date=due_date,
+                        period_start=period_start,
+                        period_end=period_end,
+                    )
+                )
+                continue
+            invoice = Invoice.create(
+                tenant_id=command.tenant_id,
+                contract_id=str(contract.id),
+                number=number,
+                due_date=due_date,
+                amount=amount,
+                period_start=period_start,
+                period_end=period_end,
+            )
+            self._invoices.add(invoice)
+            created.append(invoice)
+        if created:
+            # One commit for the whole batch (BQ-5); events post-commit.
+            self._dispatcher.dispatch(
+                self._uow, self._event_publisher, *created
+            )
+        return Result.success(
+            BillingPeriodSummaryDTO(
+                period=command.period,
+                period_start=period_start,
+                period_end=period_end,
+                dry_run=command.dry_run,
+                issued=len(created),
+                skipped_existing=skipped_existing,
+                skipped_not_active=skipped_not_active,
+                invoices=tuple(_invoice_dto(i) for i in created),
+                preview=tuple(preview),
             )
         )
 

@@ -7,10 +7,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import (
     Enum as SqlEnum,
@@ -72,6 +74,10 @@ class FinancialContract(Base):
     # (ADR-027 zero translation), version = ConcurrencyToken.
     tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # ADR-048 (GC-1 = B) — the explicit monthly fee; NULL on legacy rows.
+    monthly_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), nullable=True
+    )
     enrollment = relationship("Enrollment", back_populates="financial_contract")
     invoices = relationship(
         "Invoice", back_populates="contract", cascade="all, delete-orphan"
@@ -83,6 +89,16 @@ class Invoice(Base):
     __table_args__ = (
         UniqueConstraint(
             "contract_id", "number", name="uq_invoice_number_per_contract"
+        ),
+        # ADR-048 — one invoice per (contract, period); partial so legacy
+        # rows (period_start IS NULL) are untouched.
+        Index(
+            "uq_invoice_period_per_contract",
+            "contract_id",
+            "period_start",
+            unique=True,
+            sqlite_where=text("period_start IS NOT NULL"),
+            postgresql_where=text("period_start IS NOT NULL"),
         ),
     )
     id: Mapped[str] = mapped_column(
@@ -104,6 +120,10 @@ class Invoice(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )
+    # ADR-048 (GC-1 = B) — the billing period; NULL on the legacy one-shot
+    # invoice.
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     # BCMP-008 additive columns (ADR-035 §8): tenant_id mirrors school_id
     # (ADR-027 zero translation), version = ConcurrencyToken.
     tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")

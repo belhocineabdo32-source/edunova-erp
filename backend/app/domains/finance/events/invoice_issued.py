@@ -24,3 +24,7 @@ class InvoiceIssued(DomainEvent):
     amount: Decimal
     balance: Decimal
     status: str
+    # ADR-048 (GC-1 = B) — the billing period. Both ``None`` on the legacy
+    # one-shot invoice; a monthly invoice carries both.
+    period_start: date | None = None
+    period_end: date | None = None
