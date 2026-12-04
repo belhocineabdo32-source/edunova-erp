@@ -4,6 +4,22 @@
 
 ## [Unreleased] — 2026-12-04
 
+### OWNER DECISION PACK — 2026-12-04 (decision support only; no decision, technical design, or implementation authorization)
+
+Adds `governance/OWNER-DECISION-PACK-2026-12-04.md`: one navigator over the
+decisions that block completion, with six finance/books decision sheets
+(`F-DP-01…06`), the entitlement registers (`I004-PQ-1…11`, `I004-UVR-1…11`),
+and eight cross-cutting sheets (`X-DP-01…08`) covering guardian ranking,
+future-session attendance, roles, principal→teacher, scope/workspace, pilot IA,
+data hygiene, and scheduling demand.
+
+The pack records **no decision**. It namespaces the colliding `D-1…D-8` sets
+(`CPR-D-*`, `P0C-D-*`) and separates business decisions from technical design
+and implementation. Every sheet ends with a signed-record slot; marking an
+option in the document has no effect. TD-07-A G1, book sales, Finance v1.1,
+`PaymentRecordedConsumer`, ADR-045 T6/T7, payroll, and BCMP-013 remain outside
+the pack and unauthorized.
+
 ### RECORD CORRECTION AND PA-01 DELTA — 2026-12-04 (documentation only; no code, schema, migration, API, permission, or database change)
 
 Append-only correction of three control-record statements, plus a read-only

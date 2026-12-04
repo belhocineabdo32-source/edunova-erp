@@ -477,3 +477,14 @@ record_corrections_2026_12_04:
   - verification/PA-01-ACCEPTANCE-DELTA-2026-12-04.md
   - verification/PROJECT-STATE-RECONCILIATION-2026-12-04.md
   governance_effect: NONE
+owner_decision_pack_2026_12_04:
+  status: PREPARED_NOT_RATIFIED
+  path: governance/OWNER-DECISION-PACK-2026-12-04.md
+  decisions_recorded: NONE
+  technical_design: NOT AUTHORIZED
+  implementation_authorization: NOT GRANTED
+  namespacing:
+  - F-DP-01..06 (finance/books business model)
+  - I004-PQ-1..11 and I004-UVR-1..11 (entitlement)
+  - X-DP-01..08 (cross-cutting)
+  - CPR-D-1..D-5 vs P0C-D-1..D-8 (collision resolved by prefix)
