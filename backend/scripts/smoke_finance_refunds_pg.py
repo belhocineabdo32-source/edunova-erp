@@ -37,6 +37,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 import app.db.base  # noqa: F401
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.commands import (
     CancelContractCommand,
     CreateContractCommand,
@@ -190,6 +191,7 @@ def _create_contract(
     uow = SessionUnitOfWork(session)
     result = CreateContractHandler(
         contracts, invoices, uow, publisher,
+        DomainEventDispatcher(),
         _enrollment_validator(session),
     ).handle(
         CreateContractCommand(
@@ -268,6 +270,7 @@ def main() -> None:
 
         payment = RecordPaymentHandler(
             invoices, payments, SessionUnitOfWork(session), publisher,
+            DomainEventDispatcher(), contracts,
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A,
@@ -284,6 +287,7 @@ def main() -> None:
         handler = CreateRefundHandler(
             contracts, invoices, payments, refunds,
             SessionUnitOfWork(session), publisher,
+            DomainEventDispatcher(),
         )
         over = handler.handle(
             CreateRefundCommand(
@@ -382,6 +386,7 @@ def main() -> None:
         cancel_handler = CancelContractHandler(
             contracts, invoices, payments, refunds,
             SessionUnitOfWork(session), publisher,
+            DomainEventDispatcher(),
         )
         # fresh paid-but-unrefunded contract -> 409 preserved
         ctx_b = _create_contract(session, TENANT_A, "enr-bcmp014-2", publisher)
@@ -389,6 +394,7 @@ def main() -> None:
         RecordPaymentHandler(
             ctx_b["invoices"], ctx_b["payments"],
             SessionUnitOfWork(session), publisher,
+            DomainEventDispatcher(), ctx_b["contracts"],
         ).handle(
             RecordPaymentCommand(
                 tenant_id=TENANT_A, invoice_id=invoice_b_id,

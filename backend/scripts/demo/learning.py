@@ -74,6 +74,7 @@ from app.application.attendance.handlers import (
     _AttendanceRecordValidator,
     _LearningSessionReferenceValidator,
 )
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.teaching.commands import (
     CompleteLessonCommand,
     CreateLessonCommand,
@@ -433,6 +434,7 @@ def create_session(
             _sessions(ctx),
             SessionUnitOfWork(ctx.session),
             InMemoryEventPublisher(),
+            DomainEventDispatcher(),
             _LearningSessionReferenceValidator(GroupRepository(ctx.session)),
         ),
         CreateLearningSessionCommand(
@@ -474,6 +476,7 @@ def record_attendance(
             _records(ctx),
             SessionUnitOfWork(ctx.session),
             InMemoryEventPublisher(),
+            DomainEventDispatcher(),
             _AttendanceRecordValidator(
                 EnrollmentRepository(ctx.session),
                 _sessions(ctx),

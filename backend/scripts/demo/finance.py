@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.commands import (
     CreateContractCommand,
     CreateRefundCommand,
@@ -176,6 +177,7 @@ def create_contract(ctx: DemoContext, enrollment_id: str) -> str:
             _invoices(ctx),
             SessionUnitOfWork(ctx.session),
             InMemoryEventPublisher(),
+            DomainEventDispatcher(),
             _validator(ctx),
         ),
         CreateContractCommand(
@@ -221,6 +223,8 @@ def record_payment(
             _payments(ctx),
             SessionUnitOfWork(ctx.session),
             InMemoryEventPublisher(),
+            DomainEventDispatcher(),
+            _contracts(ctx),
         ),
         RecordPaymentCommand(
             tenant_id=ctx.tenant_id,
@@ -263,6 +267,7 @@ def record_refund(
             _refunds(ctx),
             SessionUnitOfWork(ctx.session),
             InMemoryEventPublisher(),
+            DomainEventDispatcher(),
         ),
         CreateRefundCommand(
             tenant_id=ctx.tenant_id,
