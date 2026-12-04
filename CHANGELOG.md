@@ -4,6 +4,14 @@
 
 ## [Unreleased] — 2026-12-04
 
+### BACKUP PUSH — 2026-12-04 (owner-approved)
+
+The owner approved the backup push. `release/pilot-sprint1-task2-metadata-fix`
+was pushed to `origin` (`github.com/belhocineabdo32-source/edunova-erp`) as a
+new remote branch, upstream tracking set, remote head `0016c6d`. No history
+rewrite, no force, no tag, no release, no PR. The "nothing pushed" line in the
+completion entry below records the state *before* this act.
+
 ### FINANCE / SCHEDULE COMPLETION AND THE FIRST FULL BACKEND GATE — 2026-12-04 (follow-up; no schema, migration, API, or permission change)
 
 Closes the first verified full backend run and the remaining finance/schedule

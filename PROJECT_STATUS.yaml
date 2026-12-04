@@ -440,3 +440,14 @@ completion_work_2026_12_04:
   head_after: 3ee2950
   push_authorized: false
   notes: 'I-004 Path A/B and TD-07-A G1 closure remain with the Board; PaymentRecordedConsumer stays inactive; the branch has no upstream'
+backup_push_2026_12_04:
+  approved_by: repository owner
+  remote: origin (https://github.com/belhocineabdo32-source/edunova-erp.git)
+  branch: release/pilot-sprint1-task2-metadata-fix
+  remote_head: 0016c6d
+  upstream_tracking: true
+  force: false
+  history_rewritten: false
+  tag_or_release_created: false
+  pull_request_created: false
+  note: 'The completion entry recorded "no push" and "no upstream" before this act; this block records the later, owner-approved backup push, which configured upstream tracking.'

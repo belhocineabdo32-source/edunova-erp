@@ -241,6 +241,15 @@ acts superseded it; this subsection records them without rewriting that row.
 Nothing in this subsection changes a permission code, a role, a schema
 object, a migration, or a governance status. No push was performed.
 
+#### 3.7.2 Backup push (2026-12-04, owner-approved)
+
+The owner approved a backup push after §3.7.1 was recorded.
+`release/pilot-sprint1-task2-metadata-fix` now exists on `origin`
+(`github.com/belhocineabdo32-source/edunova-erp`) at `0016c6d`, with upstream
+tracking configured. No history rewrite, no force push, no tag, no release, and
+no pull request were created. The "No push was performed" sentence above
+records the state before this act and is superseded here.
+
 ---
 
 ## 4. Latest engineering work — Sprint 1 (2026-11-21)
