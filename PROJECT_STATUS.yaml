@@ -71,6 +71,48 @@ frontend_gate_remediation:
     frontend_failed: 0
     typecheck: PASS
   backend_change: NONE
+finance_gc1_monthly_billing:
+  date: '2026-12-04'
+  status: IMPLEMENTED_TESTED_PUSHED
+  scope: 'Slice S1 only (ADR-048 §7)'
+  governance:
+    ratification: governance/FINANCE-GC-1-BOARD-RATIFICATION-2026-12-04.md
+    adr: docs/architecture/adr/ADR-048-finance-monthly-billing-cadence.md
+    decision: governance/FINANCE-GC-1-BILLING-CADENCE-DECISION-2026-12-04.md
+    verification: verification/FINANCE-GC1-S1-IMPLEMENTATION-2026-12-04.md
+  commits:
+  - '7302082 docs(finance): ratify GC-1 monthly billing and authorise slice S1'
+  - 'b86515d feat(finance): implement monthly billing cadence slice S1'
+  - 'cd3aab0 test(finance): cover the monthly billing slice and move the chain head to ADR-048'
+  schema_change: 'additive only: financial_contracts.monthly_amount; invoices.period_start/period_end; partial unique index uq_invoice_period_per_contract'
+  migration:
+    revision: f1i2n3a4n5c6
+    down_revision: x1y2z3a4b5c6
+    downgrade: true
+    single_head: true
+  api: 'POST /finance/billing-periods/{period}/invoices (finance.invoice_create)'
+  verification:
+    backend_full: '4915 passed, 4 skipped'
+    new_targeted: '33 passed'
+    finance_subset: '354 passed'
+    sqlite_migration_roundtrip: PASS
+    postgres_scratch_roundtrip: PASS
+    postgres_duplicate_period_rejected: PASS
+    ruff_changed_scope: PASS
+    mypy: '28 pre-existing errors in unrelated files; none in changed files'
+  live_database_touched: false
+  push: PERFORMED
+  out_of_scope_confirmed:
+  - invoice line items (FIN-EXP-02)
+  - arrears, reminders, carry-forward, year-closing
+  - scheduler or worker
+  - any enum change
+  - payer, allocation, pricing, books, entitlement
+  - rewriting existing invoices or contracts
+  - PaymentRecordedConsumer
+  - GroupPriceSet
+  - TD-07-A G2
+  - Finance v1.2 residuals and FIN-EXP
 reference_domain:
   status: CERTIFIED
   domain: Program BC
