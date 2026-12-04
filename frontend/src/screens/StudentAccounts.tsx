@@ -296,7 +296,7 @@ function AccountCard({ row, maps, canRecord, onPay }: {
       </div>
 
       <div className="account-summary">
-        <div><span>Course price</span><strong>{fmtDA(total)}</strong></div>
+        <div><span>Total</span><strong>{fmtDA(total)}</strong></div>
         <div><span>Paid</span><strong>{fmtDA(paid)}</strong></div>
         <div className="highlight"><span>Remaining</span><strong>{fmtDA(remaining)}</strong></div>
       </div>

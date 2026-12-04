@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, type FinanceInvoice, type FinancePaymentPayload, type FinanceRefund, type FinanceRefundPayload, type ReceiptItem } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
-import { fmtDA, invoiceStatusLabel, METHOD_LABEL } from '../api/financeFormat'
+import { fmtDA, invoiceStatusLabel, METHOD_LABEL, isInvoiceOverdue } from '../api/financeFormat'
 
 // Invoice detail — payments + refunds operational center.
 // PaymentCreate (extra=forbid): amount gt 0 (≤ balance; backend
@@ -131,7 +131,9 @@ export default function InvoiceDetail() {
       <div className="card">
         <div className="detail-grid">
           <DetailItem label="Status" value={<StatusBadge status={invoice.status} label={invoiceStatusLabel(invoice.status)} />} />
+          <DetailItem label="Period" value={invoice.period_start ? `${invoice.period_start} → ${invoice.period_end}` : '—'} />
           <DetailItem label="Due date" value={invoice.due_date} />
+          <DetailItem label="Overdue" value={isInvoiceOverdue(invoice) ? <span className="badge badge-danger">Overdue</span> : 'No'} />
           <DetailItem label="Amount" value={fmtDA(invoice.amount)} />
           <DetailItem label="Balance" value={fmtDA(invoice.balance)} />
           <DetailItem label="Contract" value={<Link to={`/finance/contracts/${invoice.contract_id}`}>View contract</Link>} />

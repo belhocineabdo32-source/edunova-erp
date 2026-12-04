@@ -35,7 +35,7 @@ function contractRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function seedBackend(permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean } = {}) {
+function seedBackend(permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown> } = {}) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -55,19 +55,19 @@ function seedBackend(permissions: string[], opts: { contractForEnrollment?: bool
       return { ok: true, status: 201, json: async () => contractRow() } as Response
     }
     if (u === '/finance/contracts') {
-      return { ok: true, status: 200, json: async () => ([contractRow()]) } as Response
+      return { ok: true, status: 200, json: async () => ([contractRow({ invoices: [invoiceRow(opts.invoice)] })]) } as Response
     }
     if (u.endsWith(`/finance/contracts/${CONTRACT}/cancel`)) {
       return { ok: true, status: 200, json: async () => contractRow({ status: 'CANCELLED' }) } as Response
     }
     if (u.endsWith(`/finance/contracts/${CONTRACT}`)) {
-      return { ok: true, status: 200, json: async () => contractRow() } as Response
+      return { ok: true, status: 200, json: async () => contractRow({ invoices: [invoiceRow(opts.invoice)] }) } as Response
     }
     if (u === '/finance/invoices') {
-      return { ok: true, status: 200, json: async () => ([invoiceRow()]) } as Response
+      return { ok: true, status: 200, json: async () => ([invoiceRow(opts.invoice)]) } as Response
     }
     if (u.endsWith(`/finance/invoices/${INVOICE}`)) {
-      return { ok: true, status: 200, json: async () => invoiceRow() } as Response
+      return { ok: true, status: 200, json: async () => invoiceRow(opts.invoice) } as Response
     }
     if (u.includes(`/finance/invoices/${INVOICE}/payments`) && init?.method === 'POST') {
       return { ok: true, status: 201, json: async () => ({ id: 'pay-1', invoice_id: INVOICE, amount: '500.00', method: 'CASH' }) } as Response
@@ -117,7 +117,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   )
 }
 
-function renderAt(path: string, _element: React.ReactNode, permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean } = {}) {
+function renderAt(path: string, _element: React.ReactNode, permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown> } = {}) {
   const calls = seedBackend(permissions, opts)
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -171,6 +171,23 @@ describe('Contracts', () => {
       discount_amount: 0, registration_fee: 0, due_date: '2026-10-01',
     })
     expect(body).not.toHaveProperty('tenant_id')
+    expect(body).not.toHaveProperty('monthly_amount')
+  })
+
+  it('sends monthly_amount when set, enabling monthly billing (ADR-048)', async () => {
+    const calls = renderAt('/finance/contracts/new', <ContractForm />, FULL)
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Enrollment · Active' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Enrollment'), { target: { value: ENROLLMENT } })
+    fireEvent.change(screen.getByLabelText('Base amount'), { target: { value: '1000' } })
+    fireEvent.change(screen.getByLabelText('Monthly amount (optional)'), { target: { value: '3000' } })
+    fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2026-10-01' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create contract' }))
+    await waitFor(() => expect(screen.getByText('Active')).toBeTruthy())
+    const post = calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST')
+    expect(post.length).toBe(1)
+    expect(JSON.parse(String(post[0].init!.body))).toMatchObject({
+      enrollment_id: ENROLLMENT, base_amount: 1000, monthly_amount: 3000,
+    })
   })
 
   it('validates amounts and total client-side without calling the API', async () => {
@@ -253,6 +270,34 @@ describe('Invoices + Payments + Refunds', () => {
     fireEvent.click(screen.getByTestId('do-login'))
     await waitFor(() => expect(screen.getByText('INV-0001')).toBeTruthy())
     expect(screen.getByText('Pending')).toBeTruthy()
+  })
+
+  it('shows the billing period and the derived overdue badge only when due', async () => {
+    seedBackend(['finance.invoice_view'], {
+      invoice: { due_date: '2000-01-01', period_start: '2026-12-01', period_end: '2026-12-31' },
+    })
+    render(
+      <MemoryRouter initialEntries={['/finance/invoices']}>
+        <AuthProvider><Harness><InvoicesList /></Harness></AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByText('2026-12-01 → 2026-12-31')).toBeTruthy())
+    expect(screen.getByText('Overdue', { selector: 'span.badge' })).toBeTruthy()
+  })
+
+  it('does not call a future invoice overdue', async () => {
+    seedBackend(['finance.invoice_view'], {
+      invoice: { due_date: '2999-01-01', period_start: '2026-12-01', period_end: '2026-12-31' },
+    })
+    render(
+      <MemoryRouter initialEntries={['/finance/invoices']}>
+        <AuthProvider><Harness><InvoicesList /></Harness></AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByText('2026-12-01 → 2026-12-31')).toBeTruthy())
+    expect(screen.queryByText('Overdue', { selector: 'span.badge' })).toBeNull()
   })
 
   it('records a payment with the certified payload', async () => {

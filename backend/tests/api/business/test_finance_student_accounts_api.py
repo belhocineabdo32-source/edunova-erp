@@ -287,6 +287,27 @@ class TestAggregateMatchesTheClientJoin:
         assert row["invoice_id"] is None
         assert row["invoice_balance"] is None
 
+    def test_monthly_contract_total_is_the_sum_of_issued_invoices(
+        self, admin_ctx
+    ) -> None:
+        """ADR-048: a monthly contract has no single contract total. The
+        account total is what has actually been invoiced, not the legacy
+        ``base - discount + fee`` contract price."""
+        client, token, engine = admin_ctx
+        _seed_enrollment(engine)
+        contract = _create_contract(client, token, monthly_amount="3000.00")
+        issued = contract["invoices"]
+        assert len(issued) == 1
+        issued_total = sum(
+            (_d(inv["amount"]) for inv in issued), Decimal("0")
+        )
+
+        row = _accounts(client, token)[0]
+        assert _d(row["total_amount"]) == issued_total
+        assert _d(row["remaining_amount"]) == issued_total
+        # The legacy formula would have produced 1000 - 100 + 50 = 950.
+        assert issued_total != Decimal("950.00")
+
     def test_payment_anchor_is_the_contract_invoice(
         self, admin_ctx
     ) -> None:

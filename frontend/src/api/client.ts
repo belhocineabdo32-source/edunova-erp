@@ -862,6 +862,13 @@ export class ApiClient {
     return this.get<FinanceInvoice[]>('/api/v1/finance/invoices')
   }
 
+  issueBillingPeriod(period: string, dryRun: boolean): Promise<ApiResult<BillingPeriodResult>> {
+    return this.post<BillingPeriodResult>(
+      `/api/v1/finance/billing-periods/${period}/invoices`,
+      { dry_run: dryRun },
+    )
+  }
+
   getInvoice(id: string): Promise<ApiResult<FinanceInvoice>> {
     return this.get<FinanceInvoice>(`/api/v1/finance/invoices/${id}`)
   }
@@ -1839,6 +1846,9 @@ export interface FinanceInvoice {
   balance: number | string
   status: string
   created_at?: string | null
+  // ADR-048 — the calendar billing period (monthly contracts only).
+  period_start?: string | null
+  period_end?: string | null
   payments: FinancePayment[]
 }
 
@@ -1850,6 +1860,9 @@ export interface FinanceContract {
   base_amount: number | string
   discount_amount: number | string
   registration_fee: number | string
+  // ADR-048 — present means the contract is billed monthly; absent/null
+  // keeps the legacy one-shot invoice.
+  monthly_amount?: number | string | null
   status: string
   created_at?: string | null
   invoices: FinanceInvoice[]
@@ -1897,7 +1910,31 @@ export interface FinanceContractPayload {
   base_amount: number
   discount_amount?: number
   registration_fee?: number
+  monthly_amount?: number
   due_date: string
+}
+
+// ADR-048 — POST /finance/billing-periods/{period}/invoices (dry_run
+// previews without writing; the period is YYYY-MM).
+export interface BillingPeriodPreviewInvoice {
+  contract_id: string
+  number: string
+  amount: number | string
+  due_date: string
+  period_start: string
+  period_end: string
+}
+
+export interface BillingPeriodResult {
+  period: string
+  period_start: string
+  period_end: string
+  dry_run: boolean
+  issued: number
+  skipped_existing: number
+  skipped_not_active: number
+  invoices: FinanceInvoice[]
+  preview: BillingPeriodPreviewInvoice[]
 }
 
 // POST /finance/invoices/{id}/payments (extra=forbid; amount <= balance;

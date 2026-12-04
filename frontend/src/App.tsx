@@ -38,6 +38,7 @@ import ContractForm from './screens/ContractForm'
 import ContractDetail from './screens/ContractDetail'
 import InvoicesList from './screens/InvoicesList'
 import InvoiceDetail from './screens/InvoiceDetail'
+import BillingPeriods from './screens/BillingPeriods'
 import ProgramsList from './screens/ProgramsList'
 import ProgramForm from './screens/ProgramForm'
 import SubjectsList from './screens/SubjectsList'
@@ -152,6 +153,7 @@ export default function App() {
         <Route path="/finance/contracts/:contractId" element={<ContractDetail />} />
         <Route path="/finance/invoices" element={<InvoicesList />} />
         <Route path="/finance/invoices/:invoiceId" element={<InvoiceDetail />} />
+        <Route path="/finance/billing-periods" element={<BillingPeriods />} />
         {/* UX-02 — MAS Academic Catalog (subject-first navigation) */}
         <Route path="/academics/catalog" element={<AcademicCatalog />} />
         {/* ADR-044 Phase 1 + UX completion — academic configuration chain */}

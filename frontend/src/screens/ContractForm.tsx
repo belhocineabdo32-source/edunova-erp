@@ -16,9 +16,10 @@ import { permissionDenied } from '../auth/permissionMessages'
 // Contract create form — mirrors the certified ContractCreate
 // (extra=forbid): enrollment_id*, currency (default DZD), base_amount*
 // (ge 0), discount_amount (default 0), registration_fee (default 0),
-// due_date*. total = base - discount + fee must be >= 0 (backend
-// re-validates). Creating a contract also issues its first invoice
-// (backend behavior).
+// monthly_amount optional (ADR-048), due_date*. total = base - discount +
+// fee must be >= 0 (backend re-validates). Creating a contract also issues
+// its first invoice (backend behavior); with a monthly amount that invoice
+// is the pro-rated current period plus the one-time registration fee.
 //
 // ACT-29 (Enrollment V2) — this screen is the RECEIVING END of the enrollment →
 // finance handoff, and the handoff is a link, never a call. Enrolling a student
@@ -60,6 +61,7 @@ export default function ContractForm() {
   const [baseAmount, setBaseAmount] = useState('')
   const [discount, setDiscount] = useState('0')
   const [fee, setFee] = useState('0')
+  const [monthly, setMonthly] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -140,6 +142,11 @@ export default function ContractForm() {
       setError('Discount and fee must be non-negative numbers.')
       return
     }
+    const monthlyValue = monthly.trim() === '' ? null : Number(monthly)
+    if (monthlyValue !== null && (Number.isNaN(monthlyValue) || monthlyValue < 0)) {
+      setError('Monthly amount must be a non-negative number, or left empty.')
+      return
+    }
     if (base - disc + regFee < 0) {
       setError('Total (base − discount + fee) cannot be negative.')
       return
@@ -153,6 +160,7 @@ export default function ContractForm() {
       registration_fee: regFee,
       due_date: dueDate,
     }
+    if (monthlyValue !== null) payload.monthly_amount = monthlyValue
     setBusy(true)
     const r = await api.createContract(payload)
     setBusy(false)
@@ -226,6 +234,10 @@ export default function ContractForm() {
           <div className="field">
             <label className="label" htmlFor="fee">Registration fee</label>
             <input id="fee" className="input" style={{ width: '100%' }} type="number" min={0} step="0.01" value={fee} onChange={(e) => setFee(e.target.value)} />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="monthly_amount">Monthly amount (optional)</label>
+            <input id="monthly_amount" className="input" style={{ width: '100%' }} type="number" min={0} step="0.01" value={monthly} onChange={(e) => setMonthly(e.target.value)} placeholder="Leave empty for the legacy one-shot invoice" />
           </div>
           <div className="field">
             <label className="label" htmlFor="due_date">Due date</label>

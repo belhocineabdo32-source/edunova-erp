@@ -15,6 +15,11 @@ here — see
 ageing or delinquency figure derived from it would implement one side of
 GD-1, which GOV-04 leaves open. There is likewise no grain above the
 contract, so no family or sibling total can be expressed here (OD-8).
+
+ADR-048 (monthly billing): for a contract with ``monthly_amount`` the
+total is the sum of the invoices actually issued, not the legacy
+``base - discount + fee`` contract price. The latter describes a one-shot
+contract; a monthly contract has no single total to show.
 """
 
 from __future__ import annotations
@@ -53,10 +58,20 @@ class SqlAlchemyStudentAccountReadModel:
         self._session = session
 
     def list_by_tenant(self, tenant_id: str) -> list[StudentAccountDTO]:
-        total_amount = (
-            financial_contracts_table.c.base_amount
-            - financial_contracts_table.c.discount_amount
-            + financial_contracts_table.c.registration_fee
+        # Monthly contracts (ADR-048) have no single contract total: what the
+        # account owes is what has actually been invoiced so far. Legacy
+        # contracts keep the contract price (base - discount + fee) even
+        # before anything is invoiced, exactly as before.
+        total_amount = case(
+            (
+                financial_contracts_table.c.monthly_amount.is_not(None),
+                func.coalesce(func.sum(invoices_table.c.amount), 0),
+            ),
+            else_=(
+                financial_contracts_table.c.base_amount
+                - financial_contracts_table.c.discount_amount
+                + financial_contracts_table.c.registration_fee
+            ),
         )
         # Paid is clamped per invoice, exactly as the client join clamped
         # it: a single invoice can never contribute a negative amount, so
@@ -78,6 +93,7 @@ class SqlAlchemyStudentAccountReadModel:
             financial_contracts_table.c.base_amount,
             financial_contracts_table.c.discount_amount,
             financial_contracts_table.c.registration_fee,
+            financial_contracts_table.c.monthly_amount,
         )
         stmt = (
             select(

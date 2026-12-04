@@ -50,6 +50,7 @@ export default function ContractsList() {
       <div className="toolbar">
         <Link className="btn btn-secondary" to="/finance/accounts">Student Accounts</Link>
         <Link className="btn btn-secondary" to="/finance/invoices">Invoices</Link>
+        <Link className="btn btn-secondary" to="/finance/billing-periods">Billing periods</Link>
         {canCreate ? (
           <Link className="btn btn-primary" to="/finance/contracts/new">+ New Contract</Link>
         ) : null}
@@ -63,7 +64,7 @@ export default function ContractsList() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>Student</th><th>Currency</th><th>Course price</th><th>Status</th><th></th></tr>
+              <tr><th>Student</th><th>Currency</th><th>Base amount</th><th>Billing</th><th>Status</th><th></th></tr>
             </thead>
             <tbody>
               {items.map((c) => {
@@ -79,6 +80,11 @@ export default function ContractsList() {
                     </td>
                     <td>{c.currency}</td>
                     <td>{fmtDA(c.base_amount)}</td>
+                    <td>
+                      {c.monthly_amount !== null && c.monthly_amount !== undefined
+                        ? `Monthly · ${fmtDA(c.monthly_amount)}`
+                        : 'One-shot'}
+                    </td>
                     <td><StatusBadge status={c.status} label={contractStatusLabel(c.status)} /></td>
                     <td><Link to={`/finance/contracts/${c.id}`}>View</Link></td>
                   </tr>

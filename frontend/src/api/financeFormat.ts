@@ -1,4 +1,4 @@
-import type { FinanceContract } from './client'
+import type { FinanceContract, FinanceInvoice } from './client'
 
 // Finance formatting + status helpers (Operational Finance UX).
 // Currency is Algerian Dinar (DZD) per the product contract; displayed as
@@ -14,8 +14,12 @@ export function fmtDA(v: number | string | null | undefined): string {
   return `${grouped} DA`
 }
 
-/** Contract total = base − discount + registration fee (existing formula). */
+/** Contract total. A legacy contract is `base − discount + fee`; a monthly
+ * contract (ADR-048) has no single total, so it is what was invoiced. */
 export function contractTotal(c: FinanceContract): number {
+  if (c.monthly_amount !== null && c.monthly_amount !== undefined) {
+    return (c.invoices ?? []).reduce((sum, inv) => sum + Number(inv.amount ?? 0), 0)
+  }
   return Number(c.base_amount ?? 0) - Number(c.discount_amount ?? 0) + Number(c.registration_fee ?? 0)
 }
 
@@ -89,4 +93,22 @@ export const METHOD_LABEL: Record<string, string> = {
   BANK_TRANSFER: 'Bank transfer',
   ONLINE: 'Online',
   WALLET: 'Wallet',
+}
+
+/**
+ * Overdue is DERIVED for display only (ADR-048 Q6): an unpaid invoice whose
+ * due date is before today. No `OVERDUE` status exists in the backend, and
+ * none may be invented here.
+ */
+export function isInvoiceOverdue(
+  inv: Pick<FinanceInvoice, 'status' | 'due_date' | 'balance'>,
+  today: Date = new Date(),
+): boolean {
+  if (inv.status !== 'PENDING' && inv.status !== 'PARTIALLY_PAID') return false
+  if (Number(inv.balance ?? 0) <= 0) return false
+  if (!inv.due_date) return false
+  const due = new Date(`${inv.due_date}T00:00:00`)
+  if (Number.isNaN(due.getTime())) return false
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  return due.getTime() < startOfToday.getTime()
 }

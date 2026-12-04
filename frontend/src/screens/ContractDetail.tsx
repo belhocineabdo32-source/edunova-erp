@@ -4,7 +4,7 @@ import { api, type Enrollment, type FinanceContract, type Student } from '../api
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { studentDisplayName } from '../api/studentSearch'
-import { fmtDA, contractTotal, contractRemaining, contractPaid, financeStatus, financeStatusLabel, contractStatusLabel, invoiceStatusLabel } from '../api/financeFormat'
+import { fmtDA, contractTotal, contractRemaining, contractPaid, financeStatus, financeStatusLabel, contractStatusLabel, invoiceStatusLabel, isInvoiceOverdue } from '../api/financeFormat'
 
 // GATE 3 P0 — Contract header shows student + level (not enrollment UUID).
 
@@ -82,6 +82,9 @@ export default function ContractDetail() {
           <DetailItem label="Course price (base)" value={fmtDA(contract.base_amount)} />
           <DetailItem label="Discount" value={fmtDA(contract.discount_amount)} />
           <DetailItem label="Registration fee" value={fmtDA(contract.registration_fee)} />
+          {contract.monthly_amount !== null && contract.monthly_amount !== undefined ? (
+            <DetailItem label="Monthly amount" value={fmtDA(contract.monthly_amount)} />
+          ) : null}
           <DetailItem label="Total" value={fmtDA(contractTotal(contract))} />
           <DetailItem label="Paid" value={fmtDA(contractPaid(contract))} />
           <DetailItem label="Remaining" value={fmtDA(contractRemaining(contract))} />
@@ -99,16 +102,18 @@ export default function ContractDetail() {
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Number</th><th>Due</th><th>Amount</th><th>Balance</th><th>Status</th><th></th></tr>
+              <tr><th>Number</th><th>Period</th><th>Due</th><th>Amount</th><th>Balance</th><th>Status</th><th>Overdue</th><th></th></tr>
             </thead>
             <tbody>
               {contract.invoices.map((inv) => (
                 <tr key={inv.id}>
                   <td>{inv.number}</td>
+                  <td>{inv.period_start ? `${inv.period_start} → ${inv.period_end}` : '—'}</td>
                   <td>{inv.due_date}</td>
                   <td>{fmtDA(inv.amount)}</td>
                   <td>{fmtDA(inv.balance)}</td>
                   <td><StatusBadge status={inv.status} label={invoiceStatusLabel(inv.status)} /></td>
+                  <td>{isInvoiceOverdue(inv) ? <span className="badge badge-danger">Overdue</span> : '—'}</td>
                   <td><Link to={`/finance/invoices/${inv.id}`}>View invoice</Link></td>
                 </tr>
               ))}
