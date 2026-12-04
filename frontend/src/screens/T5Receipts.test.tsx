@@ -23,7 +23,7 @@ const CONFIG = {
 
 const PERMS = ['receipt.view', 'receipt.generate', 'receipt.download']
 
-function seedBackend(permissions: string[]) {
+function seedBackend(permissions: string[], opts: { failList?: boolean } = {}) {
   const calls: { url: string; init?: RequestInit }[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -47,6 +47,13 @@ function seedBackend(permissions: string[]) {
       return { ok: true, status: 200, json: async () => RECEIPT } as Response
     }
     if (u.endsWith('/receipts')) {
+      if (opts.failList) {
+        return {
+          ok: false,
+          status: 404,
+          json: async () => ({ detail: { code: 'NOT_FOUND', message: 'Receipts are unavailable' } }),
+        } as Response
+      }
       return { ok: true, status: 200, json: async () => ([RECEIPT]) } as Response
     }
     if (u.endsWith('/templates')) {
@@ -95,6 +102,27 @@ describe('ReceiptsList', () => {
     expect(screen.getByText('GENERATED')).toBeTruthy()
     expect(screen.getByText('Receipt configuration')).toBeTruthy()
     expect(screen.getByText(/numbering disabled/)).toBeTruthy()
+  })
+
+  it('surfaces a failed receipt list as an error, not a forever-loading or empty list (P2-5)', async () => {
+    seedBackend(PERMS, { failList: true })
+    render(
+      <MemoryRouter initialEntries={['/receipts']}>
+        <AuthProvider>
+          <Harness>
+            <Routes>
+              <Route path="/receipts" element={<ReceiptsList />} />
+            </Routes>
+          </Harness>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByTestId('do-login'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Receipts are unavailable'))
+    // The three states stay distinct: a failed read is neither "still loading"
+    // nor "there is nothing here".
+    expect(screen.queryByText('Loading receipts…')).toBeNull()
+    expect(screen.queryByText('No receipts')).toBeNull()
   })
 
   it('saves the receipt configuration', async () => {

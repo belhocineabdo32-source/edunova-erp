@@ -16,16 +16,25 @@ export default function ReceiptsList() {
   const [templates, setTemplates] = useState<TemplateItem[]>([])
   const [configForm, setConfigForm] = useState({ template_id: '', template_version: '1', numbering_enabled: 'false', numbering_prefix: 'REC-' })
   const [error, setError] = useState<string | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const load = async () => {
     setError(null)
-    const [r, c] = await Promise.all([
+    setListError(null)
+    const [r, c, t] = await Promise.all([
       api.get<ReceiptItem[]>('/api/v1/receipts'),
       api.get<ReceiptConfig>('/api/v1/receipts/config'),
       api.get<TemplateItem[]>('/api/v1/templates'),
     ])
-    if (r.ok) setReceipts(r.data ?? [])
+    if (!r.ok) {
+      // A failed read is a failed read: it must not leave the loading state
+      // running forever, and it must not read as "no receipts" (PA-01 P2-5).
+      setListError(r.error?.message ?? `Could not load receipts (HTTP ${r.status}).`)
+      setReceipts(null)
+    } else {
+      setReceipts(r.data ?? [])
+    }
     if (c.ok && c.data) {
       setConfig(c.data)
       setConfigForm({
@@ -35,10 +44,7 @@ export default function ReceiptsList() {
         numbering_prefix: c.data.numbering_prefix,
       })
     }
-    if (templates.length === 0 && r.data) {
-      const t = await api.get<TemplateItem[]>('/api/v1/templates')
-      if (t.ok) setTemplates(t.data ?? [])
-    }
+    if (t.ok && Array.isArray(t.data)) setTemplates(t.data)
   }
 
   useEffect(() => {
@@ -88,6 +94,7 @@ export default function ReceiptsList() {
       <div className="toolbar">
         <span className="text-muted">Immutable receipts — generated from confirmed Finance payments</span>
       </div>
+      {listError ? <ErrorState message={listError} /> : null}
       {error ? <ErrorState message={error} /> : null}
       {canGenerate ? (
         <form className="card" onSubmit={saveConfig} style={{ marginBottom: 16 }}>
@@ -123,8 +130,8 @@ export default function ReceiptsList() {
           ) : null}
         </form>
       ) : null}
-      {!receipts ? <LoadingState label="Loading receipts…" /> : null}
-      {receipts && receipts.length === 0 ? (
+      {!receipts && !listError ? <LoadingState label="Loading receipts…" /> : null}
+      {receipts && receipts.length === 0 && !listError ? (
         <EmptyState title="No receipts" hint="Generate receipts from a recorded payment on the invoice screen." />
       ) : null}
       {receipts && receipts.length > 0 ? (

@@ -639,3 +639,22 @@ x_dp_06_ui_decisions_2026_12_04:
   - 'X-DP-08, BCMP-013, PaymentRecordedConsumer, Finance v1.2, book sales remain unauthorized'
   - 'business decisions and Board gates untouched'
   push: PENDING_APPROVAL
+finance_v1_acceptance_2026_12_04:
+  status: IMPLEMENTED_AWAITING_PUSH_APPROVAL
+  path: verification/FINANCE-V1-ACCEPTANCE-2026-12-04.md
+  authority: 'owner selected Finance V1 now in session'
+  scope:
+  - 'P2-4 verified closed — contract/account reads are complete and finance names resolve through paged enrollments/students'
+  - 'P2-5 corrected — ReceiptsList separates list-error from action-error and renders error/loading/empty distinctly; 404 regression test added'
+  verification:
+    frontend_suite: '958 passed / 62 files'
+    frontend_typecheck: PASS
+    frontend_targeted: '37 passed / 6 files'
+    backend_finance: '183 passed (temp SQLite)'
+    live_db: NOT_TOUCHED
+    alembic: NOT_RUN
+  unchanged:
+  - 'no schema, migration, API shape, permission, or role change'
+  - 'no PaymentRecordedConsumer activation'
+  - 'Finance v1.1, Finance v1.2, GroupPriceSet, book sales remain unauthorized'
+  push: PENDING_APPROVAL

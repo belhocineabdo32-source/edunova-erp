@@ -4,6 +4,24 @@
 
 ## [Unreleased] — 2026-12-04
 
+### FINANCE V1 ACCEPTANCE — P2-5 RECEIPT LIST STATE SEPARATION (P2-4 verified; no schema, migration, API, or permission change)
+
+The owner selected **Finance V1 now** in session. Record:
+`verification/FINANCE-V1-ACCEPTANCE-2026-12-04.md`.
+
+- **P2-4 verified closed** — the contract and student-account reads return every
+  row (no pagination), and both screens resolve names through paged
+  `/enrollments` + `/students` walks. The page-two regression test passes.
+- **P2-5 corrected** — the earlier delta marked it closed, but a failed
+  `GET /receipts` still left the screen on “Loading receipts…” forever. The list
+  read now has its own error state, and error / loading / empty are distinct.
+  A regression test pins the `404` path.
+
+Verification: **958 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
+**183** backend Finance V1 tests. Finance v1.1, Finance v1.2,
+`PaymentRecordedConsumer`, `GroupPriceSet`, and book sales remain
+unauthorized.
+
 ### UI DECISIONS — X-DP-06 ITEMS 1/2 (guardian header + entry-point labels; engineering decision under owner delegation, no schema/API/permission change)
 
 The owner delegated the technical decisions in session on 2026-12-04. Under

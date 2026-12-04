@@ -247,4 +247,20 @@ Verification: **957 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
 
 ---
 
+## 15. Finance V1 — P2-4 verified, P2-5 corrected (2026-12-04)
+
+The owner selected **Finance V1 now** (record:
+`verification/FINANCE-V1-ACCEPTANCE-2026-12-04.md`).
+
+| Finding | This pass |
+|---|---|
+| **P2-4** | **VERIFIED CLOSED** — the contract and student-account reads return every row, and both screens walk `/enrollments` and `/students` across pages; the page-two regression test passes. |
+| **P2-5** | **CORRECTED.** The §4 row above marks P2-5 closed, but the Receipts **list** path was not: a failed `GET /receipts` left `receipts` null, so the screen showed “Loading receipts…” forever and never an error. `ReceiptsList` now has a dedicated list-error state; error, loading and empty are distinct, and action errors no longer replace a loaded list. A `404` regression test pins it. The §4 row remains the record of its own date; this section supersedes its currency for P2-5 only. Certificates were **not** re-tested here. |
+
+Verification: **958 frontend tests / 62 files**, `tsc -b --noEmit` exit 0;
+**183** backend Finance V1 tests (temporary SQLite; no live database, no
+Alembic). No schema, migration, API, permission, or consumer change.
+
+---
+
 **End of delta. No acceptance, approval, or authorization is implied.**
