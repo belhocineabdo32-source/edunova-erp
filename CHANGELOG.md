@@ -4,6 +4,41 @@
 
 ## [Unreleased] — 2026-12-05
 
+### FINANCE V1 — COMPLETE & OPERATIONAL — READY-FOR-USE VERIFIED (owner delegation decision; S6 stays deferred)
+
+Records: `verification/FINANCE-GO-LIVE-READINESS-2026-12-05.md`,
+`governance/FINANCE-READINESS-OWNER-DECISION-2026-12-05.md`. Operational tool:
+`backend/scripts/outbox_status.py`.
+
+- **Owner instruction 2026-12-05** (recorded as Architecture Board — PROJECT
+  OWNER per the `GC-1` precedent, no third-party signature claimed):
+  «لديك الصلاحيات للتنفيذ في حدود الحوكمة… لا تتوقف حتى تكمل Finance ويصبح
+  جاهزاً للاستخدام». Decisions `D-1…D-4`: `Finance V1` complete; `S6` stays
+  deferred (Option C); production gate ready-but-not-executed; outbox monitor
+  added.
+- **Live verification (measured, not assumed):** backend `:8000` health `200`,
+  frontend `:5173`, OpenAPI 183 paths, dev DB `e9f5a3c2b1d7` / 87 tables (5
+  contracts, 5 invoices, 4 payments, 1 refund). Authenticated login + Finance
+  GET smoke: contracts/invoices/student-accounts `200` with real rows.
+- **Deploy-from-zero `PASS`:** a brand-new database built via `alembic upgrade
+  head` → `e9f5a3c2b1d7`, 87 tables, finance tables present; dropped afterwards
+  (dev DB untouched).
+- **Backup/restore `PASS` (E3):** `pg_dump -Fc` (SHA-256 `cdf40a0e…a9c84`) →
+  `pg_restore` into a separate DB → all row counts match (contracts 5, invoices
+  5, payments 4, refunds 1, students 25, groups 8, enrollments 27, users 9);
+  restore DB dropped. (`pg_dump`/`pg_restore` run via `docker exec` — not on host.)
+- **Tests:** Finance suite 274 passed (on `HEAD`).
+- **`S6` stays `CLOSED — DEFERRED BY OWNER (OPTION C)`** — no consumer
+  activated, no real resolver, no worker; rationale: no entitlement API/UI, no
+  real session-count source (`groups` has none; resolver is a literal-8 stub),
+  and `ND-1/3/9/14/15` + `ND-25…ND-35` remain open. Wiring the stub would grant
+  a blanket 8 lessons — forbidden by `F-DP-06 = A`.
+- **`backend/scripts/outbox_status.py`** (read-only): surfaces `PENDING/FAILED`
+  outbox rows so the deferred-worker state is visible, and explicitly does not
+  run a publisher that would activate the deferred path.
+- No production deployment; no production environment defined; no schema/
+  migration change; dev database untouched; `R1.6`/ADRs/signed records unchanged.
+
 ### FINANCE COMPLETION — SLICES `S2+S3`, `S4`, `S5`, `S7` + UI (implemented, tested, migration applied to the dev database, pushed)
 
 Records: `verification/FINANCE-S2-S3-BILLING-ACCOUNTS-2026-12-05.md`,

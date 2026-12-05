@@ -1,7 +1,7 @@
 project: EduNova ERP
 status: CORE_FROZEN
 phase: 3
-updated: '2026-12-05'  # finance completion (S2+S3+S4+S5+S7 + UI) + remaining-gaps documentation closure; core status/version unchanged
+updated: '2026-12-05'  # finance V1 complete & ready-for-use verified (deploy-from-zero + backup/restore + live smoke); S6 stays deferred (Option C); core status/version unchanged
 version: 10.79.0
 documentation_reconciliation:
   date: '2026-12-04'
@@ -890,6 +890,40 @@ s6_activation_decision_pack_2026_12_05:
   correction: 'GC-1=B ratified 2026-12-04; Group-offer brief pending references corrected by dated addendum'
   code_schema_api_data_changes: NONE
   deployment: NONE
+finance_readiness_2026_12_05:
+  date: '2026-12-05'
+  status: FINANCE_V1_COMPLETE_READY_FOR_USE
+  authority: 'owner written delegation in session — «لديك الصلاحيات للتنفيذ في حدود الحوكمة… لا تتوقف حتى تكمل Finance ويصبح جاهزاً للاستخدام» — recorded as Architecture Board — PROJECT OWNER per the GC-1 precedent; no third-party signature claimed'
+  records:
+  - verification/FINANCE-GO-LIVE-READINESS-2026-12-05.md
+  - governance/FINANCE-READINESS-OWNER-DECISION-2026-12-05.md
+  operational_tool: backend/scripts/outbox_status.py
+  decisions:
+    D-1: 'Finance V1 complete and ready for use (financial module: contracts, invoices, payments, refunds, family accounts, allocation, book sales + UI)'
+    D-2: 'S6 stays CLOSED — DEFERRED BY OWNER (OPTION C): no consumer/resolver/worker; why — no entitlement API/UI, no real session-count source (groups has none; resolver is a literal-8 stub), ND-1/3/9/14/15 + ND-25..ND-35 open; wiring the stub would grant a blanket 8 lessons, forbidden by F-DP-06=A'
+    D-3: 'Production gate ready to execute but NOT executed — needs owner ENV + EXECUTOR + VERIFIER; runbook proven from zero'
+    D-4: 'Operational: read-only outbox monitor added; backup/restore verified'
+  live_verification:
+    backend: ':8000 health 200'
+    frontend: ':5173 up'
+    openapi_paths: 183
+    db_revision: e9f5a3c2b1d7
+    db_tables: 87
+    finance_rows: {financial_contracts: 5, invoices: 5, payments: 4, refunds: 1}
+    auth_smoke: 'login OK; GET /finance/contracts|invoices|student-accounts = 200 with real rows'
+  deploy_from_zero:
+    result: PASS
+    detail: 'fresh db -> alembic upgrade head -> e9f5a3c2b1d7, 87 tables, finance tables present; db dropped; dev db untouched'
+  backup_restore:
+    result: PASS
+    dump_sha256: cdf40a0e2033435e701915aebc3fd234151872c75bc2e2d6228603deeb6a9c84
+    detail: 'pg_restore into separate db; all row counts match; restore db dropped; pg_dump/pg_restore run via docker exec (not on host PATH)'
+  tests: 'Finance suite 274 passed on HEAD'
+  production_deployment: NONE
+  production_environment: UNDEFINED
+  schema_migration_changes: NONE
+  dev_db_modified: false
+  signed_records_rewritten: NONE
 ratification_signed_2026_12_05:
   date: '2026-12-05'
   status: RATIFIED_SIGNED
