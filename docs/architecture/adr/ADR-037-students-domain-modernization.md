@@ -819,6 +819,25 @@ state, a new admission state, or a new permission code.**
 
 **AMENDMENT A1 — APPROVED 2026-08-24 — act GOV-02.**
 
+---
+
+## Amendment A2 — ADR-049 (2026-12-05) — family billing account
+
+**Status:** ratified 2026-12-05. Full text: `docs/architecture/adr/ADR-049-family-billing-account.md`.
+
+**Narrowed, exactly as follows — nothing else in this ADR changes:**
+
+| § | Change |
+|---|---|
+| §18.7 | The blanket "no payer field … not on any Finance table" is narrowed for **one entity only**: Finance's `billing_accounts`. All other prohibitions stand. |
+| §18.7 | **"No family invoice" stands unchanged.** `invoices.contract_id` remains a single FK to one enrollment-anchored contract. |
+| §18.7 | **"No `payment_allocations`" stands unchanged** until `F-DP-02`. |
+| §18.7 | `payments.invoice_id` becomes nullable **on Finance's own table**, under an XOR anchor (invoice XOR billing account). This is a Finance schema fact, not a party-model field. |
+| §18.8 | `family_account` · `payer_id` · `is_payer` remain **forbidden on guardians and student_guardians**. Released vocabulary is `billing_account*` and `account credit`, in Finance only. |
+| §18.10 | The guardian financial-surface guard test **stands unchanged** and remains mandatory. |
+
+**What this amendment does not do:** no payer on the party model, no family invoice, no sibling discount, no allocation, no ledger, no cash session, no guardian portal.
+
 
 
 

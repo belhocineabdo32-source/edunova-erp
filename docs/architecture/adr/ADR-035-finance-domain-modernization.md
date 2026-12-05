@@ -401,3 +401,21 @@ nothing inherited.
 
 **ADR-035 — APPROVED → FROZEN. Finance BC (Accounts Receivable) UNBLOCKED.**
 Next: **BCMP-008 implementation** per this ADR (Execution Standard).
+
+---
+
+## Amendment A1 — ADR-049 (2026-12-05) — family billing account
+
+**Status:** ratified 2026-12-05. Full text: `docs/architecture/adr/ADR-049-family-billing-account.md`.
+**Scope:** four positions only; "Finance = Accounts Receivable" stands.
+
+| § | Change |
+|---|---|
+| §3 | `BillingAccount` leaves the rejected list. Finance = AR **+ collection account**. Still rejected: cash management, general ledger, accounting, payment allocation (until `F-DP-02`). |
+| §4 | `billing_accounts` and `billing_account_members` join the catalog as Finance-owned tables. Still rejected: `billing_accounts` as a *legacy island twin with a stored balance* — the ratified table carries **no stored balance**. |
+| §10 | Three codes added **by separate authorization**: `finance.billing_account_view` · `finance.billing_account_create` · `finance.billing_account_close`. `finance.payment_record` is reused. No new role. |
+| §11 | Released: `billing account` · `account payment` · `account credit`. Still rejected: `ledger entry` · `cash session` · `general ledger` · `payment allocation` · `family invoice`. |
+
+**Not changed:** the 3-table AR core (`financial_contracts` → `invoices` → `payments`), the single-writer rule, the lifecycle, the events v1, the zero-translation/no-ACL decision, and the 7 existing permission codes.
+
+**No implementation is authorized by this amendment.** Schema, migration, API, permission seeding and tests require a separate implementation authorization.

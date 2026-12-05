@@ -1,13 +1,14 @@
 # ADR-049 — حساب الفوترة العائلي (`BillingAccount`) — مسودة للاعتماد
 
-**الحالة:** `PROPOSED — READY FOR RATIFICATION — BLOCKERS RESOLVED 2026-12-05 — NOT RATIFIED — NO AUTHORITY — NO CODE — NO SCHEMA — NO MIGRATION`
+**الحالة:** `RATIFIED — EFFECTIVE 2026-12-05 — ARCHITECTURE ONLY — NO IMPLEMENTATION AUTHORIZED`
 **التاريخ:** 2026-12-05
+**التصديق:** تعليم مالك صريح في جلسة العمل 2026-12-05: «أعتمد ADR-049» (منقول في §13)
 **الجهة المخوّلة:** Project Owner + Architecture Board
 **الصك المصدر:** `governance/FINANCE-F-DP-01-OWNER-DECISION-INSTRUMENT-2026-12-05.md` (`F-DP-01 = D`)
 **الموقع المقترح بعد الاعتماد:** `docs/architecture/adr/ADR-049-family-billing-account.md`
 **يعدّل:** `ADR-035` (§3 · §4 · §10 · §11) · `ADR-037` (§18.7 · §18.8)
 **لا يعدّل:** `ADR-040` · `ADR-045` · `ADR-047` · `ADR-048` · `R1.6`
-**ملاحظة:** هذه مسودة حوكمية في `governance/` وليست ADR نافذاً. لا تُنقل إلى `docs/architecture/adr/` قبل التوقيع.
+**ملاحظة:** هذا الملف نُقل إلى `docs/architecture/adr/ADR-049-family-billing-account.md` بعد التصديق؛ ويبقى هذا الأصل في `governance/` كسجل إصدار. أي تعديل لاحق يكون بملحق على نسخة `docs/`.
 
 ---
 
@@ -269,14 +270,18 @@ Payment:         يُسجَّل مرة واحدة، لا يُعدَّل؛ الت
 
 | الفعل | الاسم | التاريخ |
 |---|---|---|
-| ☐ أعتمد `ADR-049` كما هو | ______ | ______ |
+| ☑ **أعتمد `ADR-049` كما هو** | Project Owner | 2026-12-05 |
 | ☐ أعتمد مع تعديل (ملحق) | ______ | ______ |
 | ☐ أؤجل | ______ | ______ |
 
-**لا يُنقل هذا الملف إلى `docs/architecture/adr/` ولا يُشار إليه كـ`ADR` نافذ قبل توقيع هذا القسم.**
+**نص التعليم الحرفي:** «أعتمد ADR-049».
 
-**حالة الأسئلة:** `Q1…Q10` معتمدة من المالك 2026-12-05 (§11). **الـADR نفسه ما زال غير موقّع** — التصديق يحتاج توقيع §13 صراحةً.
+**الأثر:** `ADR-049` نافذ من 2026-12-05 كقرار معماري. يعدّل `ADR-035 §3/§4/§10/§11` و`ADR-037 §18.7/§18.8` في الحدود المذكورة في §9 فقط.
+
+**لا يصرّح هذا التوقيع بـ:** كود · schema · migration · API · صلاحية · بذر · فتح `F-DP-02` · فتح `S2` تنفيذياً.
+
+**حالة الأسئلة:** `Q1…Q10` معتمدة من المالك 2026-12-05 (§11).
 
 ---
 
-**النهاية. `ADR-049 — PROPOSED — BLOCKERS RESOLVED (Q1…Q10, 2026-12-05) — AWAITING OWNER + ARCHITECTURE BOARD SIGNATURE — 2026-12-05`**
+**النهاية. `ADR-049 — RATIFIED 2026-12-05 — AMENDS ADR-035 §3/§4/§10/§11 AND ADR-037 §18.7/§18.8 — NO IMPLEMENTATION AUTHORIZED`**
