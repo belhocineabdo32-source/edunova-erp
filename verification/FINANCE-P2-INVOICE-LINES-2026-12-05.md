@@ -149,3 +149,23 @@
 كل ما سبق **غير مُودَع** وقت كتابة هذا السجل؛ يُودَع في التزام واحد بعد مراجعة المالك، ثم يُطلب التصريح بالدفع. لا دفع ولا إعادة كتابة تاريخ.
 
 **النهاية. `P2 IMPLEMENTED — TESTS GREEN (EXCEPT KNOWN PRE-EXISTING) — AWAITING OWNER COMMIT + PUSH + PRODUCTION GATE`**
+
+---
+
+## 10. إغلاق تشغيلي — 2026-12-05 (إضافة لاحقة، النص أعلاه محفوظ)
+
+**الحالة الجديدة:** `PUSHED · DEV DB MIGRATED · VERIFIED`
+
+| الخطوة | النتيجة |
+|---|---|
+| الاختبارات المستهدفة (إعادة تشغيل) | **206 passed** — `tests/api/business/test_finance_*.py` + `tests/application/finance` + `tests/domains/finance` + `tests/infrastructure/finance` |
+| الدفع | `083ffb8..e4b70b4` → `origin/release/pilot-sprint1-task2-metadata-fix` |
+| نسخة احتياطية | JSON كامل خارج المستودع: **81 جدولاً / 2,622 صفاً** عند `f1i2n3a4n5c6` (`C:\Users\abdos\AppData\Local\Temp\opencode\edunova_pre_p2_20261205.json`) |
+| الهجرة | `f1i2n3a4n5c6 → p2i1n2l3i4n5` على قاعدة التطوير — نجحت |
+| التحقق بعد الهجرة | `revision=p2i1n2l3i4n5` · `invoices=5` · `invoice_lines=5` · `sum_mismatches=0` · `invoices_without_lines=0` · `line_types=[TUITION×5]` · `discount_reason`/`discount_actor_id` موجودان |
+
+**ما يُبطله هذا الملحق:** البند §7/4 («قاعدة التطوير ما زالت على `f1i2n3a4n5c6`») والبند §8 («لم تُطبَّق الهجرة»). كل ما عدا ذلك في هذا السجل يبقى كما هو.
+
+**ما لا يزال غير مغطّى:** فحص الدخان البصري يحتاج جلسة المالك؛ بوابة الإنتاج المنفصلة لم تُنفَّذ.
+
+**النهاية (الملحق). `P2 OPERATIONALLY CLOSED — PUSHED — DEV DB AT p2i1n2l3i4n5 — 2026-12-05`**
