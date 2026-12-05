@@ -2,6 +2,56 @@
 
 ---
 
+## [Unreleased] — 2026-12-05
+
+### FINANCE COMPLETION — SLICES `S2+S3`, `S4`, `S5`, `S7` + UI (implemented, tested, migration applied to the dev database, pushed)
+
+Records: `verification/FINANCE-S2-S3-BILLING-ACCOUNTS-2026-12-05.md`,
+`verification/FINANCE-S4-S5-S7-AND-UI-2026-12-05.md`. Authorization:
+`governance/FINANCE-COMPLETION-AUTHORIZATION-2026-12-05.md`. Decisions:
+`ADR-049` (family billing accounts, `F-DP-01 = D`), `ADR-050` (payment
+allocation, `F-DP-02 = C`).
+
+- **S2 + S3 — billing accounts and payment allocation.** Account balance is
+  derived, never stored; a payment does not move an invoice; allocation is a
+  separate confirmed act (FIFO is a read-only suggestion); reversals are new
+  audited rows. Migration `d8e4f2a6c1b9`.
+- **S4 — package price onto the contract.** Price lives on the package
+  **version** (`book_packages.price_amount` + `currency`, nullable); the group
+  carries `book_package_id` → `book_packages.entity_id` (application-validated,
+  no DB FK); contracting copies `book_fee` + `book_package_version_id` and puts
+  the `BOOKS` line on the **first** invoice only. The **current** effective
+  version is the price source: an unpriced current version means no fee, never
+  a stale price. No `GroupPriceSet`, no package-price override by discount.
+- **S5 — book sales.** One financial obligation on the existing enrollment
+  contract; quantity `>= 1` with the unit price captured from the request; no
+  inventory; product must be active at the group's level (else 422); no active
+  contract → 409; sale total `<= 0` rejected (400); invoice number
+  `INV-{contract8}-B{token12}` with `BOOKS` lines only. New permission codes
+  `finance.book_sale_create` / `finance.book_sale_view` (codes only — **no new
+  financial role**).
+- **S7 — refund detail.** `refunds.created_by` from API identity (nullable),
+  `reason_code` (`DUPLICATE`, `WITHDRAWAL`, `OVERPAYMENT`, `ERROR`, `GOODWILL`,
+  `OTHER`) with the free-text `reason` mandatory, `payment_id` enforced (same
+  invoice, cumulative ≤ payment amount − prior refunds, and `RT-1` cap). No
+  approval workflow, no delete/update. `BR-FIN-029` withdrawn (`GC-4`: no
+  `CashSession`); receipts on demand (`GC-7`); no cashier role (`GC-11`).
+- **Migration `e9f5a3c2b1d7`** (down `d8e4f2a6c1b9`) — additive, no backfill;
+  applied to the dev database `edunova` (87 tables) after a verified JSON
+  backup; SQLite **and** PostgreSQL 17.10 scratch roundtrips pass (full chain
+  built → downgrade −1 → upgrade → dropped); dev database untouched by the
+  scratch run.
+- **Verification.** Backend full suite **4,989 passed · 4 skipped · 0 failed**;
+  targeted re-runs after the final hardenings 10 + 118 + 93 passed (Finance
+  subset 159 passed); frontend **982 passed · 1 pre-existing failure**
+  (`Schedule.act08`, untouched file) of 983; `tsc --noEmit` clean. Permission
+  seed on the dev database: **206** codes (100 / 100 / 6), **+16 / −0** vs the
+  backup, Teacher still holds no financial code.
+- **Out of scope (unchanged).** `S6` entitlement and `PaymentRecordedConsumer`
+  (stays inactive), `TD-07-A G2` / `GroupPriceSet` / `LedgerEntry` /
+  `CashSession` / `PaymentRequest`, and the production gate (no production
+  environment defined).
+
 ## [Unreleased] — 2026-12-04
 
 ### FINANCE `GC-1` — OWNER DIRECTS MONTHLY BILLING (business decision only; Board ratification pending; no code/schema/API change)

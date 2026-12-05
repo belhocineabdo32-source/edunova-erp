@@ -1,7 +1,7 @@
 project: EduNova ERP
 status: CORE_FROZEN
 phase: 3
-updated: '2026-12-04'  # control-record reconciliation; core status/version unchanged
+updated: '2026-12-05'  # finance completion (S2+S3+S4+S5+S7 + UI); core status/version unchanged
 version: 10.79.0
 documentation_reconciliation:
   date: '2026-12-04'
@@ -750,3 +750,40 @@ finance_gc_1_billing_cadence_2026_12_04:
   implementation_authorization: NOT_GRANTED
   code_or_schema_change: NONE
   next_act: 'Board ratification of GC-1=B, then a separate implementation authorization'
+finance_completion_2026_12_05:
+  date: '2026-12-05'
+  status: IMPLEMENTED_TESTED_PUSHED
+  scope: 'S2+S3 (billing accounts, payment allocation) + S4 (package price, group package, book fee) + S5 (book sales) + S7 (refund detail) + frontend'
+  authorization: governance/FINANCE-COMPLETION-AUTHORIZATION-2026-12-05.md
+  decision_records:
+  - docs/architecture/adr/ADR-049-family-billing-account.md
+  - docs/architecture/adr/ADR-050-payment-allocation.md
+  migrations:
+    s2_s3: d8e4f2a6c1b9
+    s4_s5_s7: e9f5a3c2b1d7
+    head: e9f5a3c2b1d7
+    dev_db: e9f5a3c2b1d7
+    dev_tables: 87
+    roundtrip: 'SQLite scratch + PostgreSQL 17.10 scratch (full chain built, downgraded -1, upgraded, dropped)'
+  permission_codes:
+    total_canonical: 206
+    super_admin: 100
+    school_admin: 100
+    teacher: 6
+    new_codes: ['finance.book_sale_view', 'finance.book_sale_create']
+    new_roles: NONE
+  verification:
+    backend_full: '4989 passed, 4 skipped, 0 failed'
+    frontend_full: '982 passed, 1 pre-existing failure (Schedule.act08) of 983'
+    typecheck: PASS
+    dev_backup_sha256: B885B5DCB5BD11CFD4CC988783384731D40EB8924A201CAB01188A797B914565
+  evidence:
+  - verification/FINANCE-S2-S3-BILLING-ACCOUNTS-2026-12-05.md
+  - verification/FINANCE-S4-S5-S7-AND-UI-2026-12-05.md
+  commits: ['6006b20', 'd1a5da9', 'deadcce', 'c0ddced', '9010ba9', 'ed27d49']
+  push: DONE
+  out_of_scope:
+  - 'S6 entitlement + PaymentRecordedConsumer (stays inactive)'
+  - 'TD-07-A G2 / GroupPriceSet / LedgerEntry / CashSession / PaymentRequest'
+  - 'production gate (no production environment defined)'
+  - 'edunova_test (invalid TEST_DATABASE_URL password, untouched)'
