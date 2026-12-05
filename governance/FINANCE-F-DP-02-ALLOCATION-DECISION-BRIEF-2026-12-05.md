@@ -138,3 +138,14 @@ ADR-050 — Payment Allocation   (يعدّل ADR-035 §3/§4/§11 و ADR-037 §1
 ---
 
 **النهاية. `F-DP-02 — DRAFT — AWAITING OWNER CHOICE (A/B/C/D) + F2-Q1…Q12 — 2026-12-05`**
+
+---
+
+## 10. تحديث 2026-12-05 — حُسم القرار (إضافة لاحقة، النص أعلاه محفوظ)
+
+- **القرار:** `F-DP-02 = C` (اقتراح آلي FIFO + تأكيد يدوي)، وصُدِّقت `F2-Q1…Q12` بتفويض المالك.
+- **الصك:** `governance/FINANCE-F-DP-02-OWNER-DECISION-INSTRUMENT-2026-12-05.md` — `SIGNED BY DELEGATION`.
+- **المسودة التالية:** `governance/ADR-050-PAYMENT-ALLOCATION-DRAFT-2026-12-05.md` — `PROPOSED`، غير معتمدة.
+- **ما لم يتغيّر:** لا كود، لا schema، لا migration، لا صلاحية.
+
+**النهاية (الملحق). `F-DP-02 = C — DELEGATED 2026-12-05 — ADR-050 PROPOSED`**
