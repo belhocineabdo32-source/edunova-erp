@@ -870,6 +870,26 @@ ratification_instruments_prepared_2026_12_05:
   register_status_change: NONE
   code_schema_api_data_changes: NONE
   deployment: NONE
+s6_activation_decision_pack_2026_12_05:
+  date: '2026-12-05'
+  status: PREPARED_NOT_BINDING
+  record: governance/S6-ACTIVATION-DECISION-PACK-2026-12-05.md
+  s6_status: CLOSED_DEFERRED_BY_OWNER_OPTION_C
+  p1: SATISFIED
+  p2_p8: OPEN
+  framed:
+    scope: 'A (invoice-only) recommended; B needs ND-14/15 (deferred); C current'
+    nd1: 'full settlement via published InvoiceSettled recommended; current consumer implicitly does first-payment'
+    nd3: 'no automatic effect in V1; recorded as known gap'
+    nd9: 'not needed with full settlement'
+    nd14_15: 'stay deferred; account payments create no entitlement in V1 (documented gap)'
+    nd22_23: 'recorded as known gaps'
+    group_session_plan: 'resolver contract {session_count, period_key, plan_version_id} | None; no default value; snapshot on creation; GOC-Q1 billing period recommended'
+    boundary_flag: 'AB-01 covers Finance→Group only; Enrollment→Group needs a separate Board item (AB-02 candidate)'
+    gate_collision: 'GOC path uses G1…G5 names shared with TD-07-A (G2 closed); separate design path recommended; no TD-07-A reopening; written confirmation required before G1'
+  correction: 'GC-1=B ratified 2026-12-04; Group-offer brief pending references corrected by dated addendum'
+  code_schema_api_data_changes: NONE
+  deployment: NONE
 ratification_signed_2026_12_05:
   date: '2026-12-05'
   status: RATIFIED_SIGNED

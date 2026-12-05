@@ -161,6 +161,36 @@ Records: the two signed instruments (updated in place) and
   appended to the gaps dossier, the sign-off instrument, and the `S6` brief.
 - No code, schema, migration, API, permission, data, or deployment change.
 
+### `S6` ACTIVATION DECISION PACK PREPARED (decision framing only; no activation)
+
+Records: `governance/S6-ACTIVATION-DECISION-PACK-2026-12-05.md`; a dated
+correction addendum in the Group-offer brief.
+
+- `P1` is satisfied by the `F-DP-06` ratification; `P2…P8` remain open and
+  **`S6` stays `CLOSED — DEFERRED BY OWNER (C)`**.
+- **Scope (`P3`)**: `A` (invoice-only) recommended; `B` depends on `ND-14/15`,
+  which `ADR-047` keeps deferred; `C` is the current state.
+- **Business decisions (`P2`)** framed with recommendations: `ND-1` = full
+  settlement through the already-published `InvoiceSettled` (the current
+  consumer implicitly does "first payment", the behaviour `ADR-047` forbids
+  without a decision); `ND-3` = no automatic effect in `V1` (recorded as a
+  known gap); `ND-9` not needed with full settlement; `ND-14/15` stay
+  deferred; `ND-22/23` recorded as known gaps.
+- **`GroupSessionPlan` requirements** for the resolver: read contract
+  (`{session_count, period_key, plan_version_id} | None` — no default, no 8),
+  required Group data, snapshot-on-creation, and `GOC-Q1` options with the
+  billing period recommended (the only ratified cadence).
+- **Boundary flag**: `AB-01` covers Finance→Group only; Enrollment→Group needs
+  a separate Board item (`AB-02` candidate).
+- **Gate-name collision flagged**: the Group-offer path uses `G1…G5` names
+  shared with `TD-07-A`, whose `G2` is closed; the pack recommends a separate
+  design path with the same names, no `TD-07-A` reopening, and asks for
+  written confirmation before `G1`.
+- **Correction recorded**: `GC-1=B` is ratified since 2026-12-04; the
+  Group-offer brief's "pending" references are stale (append-only addendum).
+- No code, schema, API, permission, data, migration, or deployment change;
+  `S6` status unchanged.
+
 
 ## [Unreleased] — 2026-12-04
 

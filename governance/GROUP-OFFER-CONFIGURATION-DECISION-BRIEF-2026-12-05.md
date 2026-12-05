@@ -177,3 +177,5 @@
 ---
 
 **تحديث 2026-12-05 (إضافة لاحقة، النص أعلاه محفوظ):** وُقّع `GOC-D1…D6 = (أ)` في `governance/GROUP-OFFER-CONFIGURATION-OWNER-DECISION-INSTRUMENT-2026-12-05.md`. الصك هو السجل الملزم؛ هذه المذكرة تبقى مستند الطلب. التنفيذ ما زال `NOT AUTHORIZED`، و`F-01` غير مفتوحة.
+
+**تصحيح مؤرَّخ 2026-12-05 (إضافة لاحقة):** `GC-1=B` **مصادَق** منذ 2026-12-04 (`governance/FINANCE-GC-1-BOARD-RATIFICATION-2026-12-04.md`)، فكل إشارة في هذه المذكرة إلى «بانتظار تصديق المجلس» (`§4.2` و`§GOC-Q1`) أصبحت قديمة. كذلك `F-01/AB-01` صادق المالك على الخيار `B` مقيَّداً في 2026-12-05 (`governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md`). `GOC-Q1…Q4` ما زالت `OPEN`، والتنفيذ ما زال `NOT AUTHORIZED`؛ ولا يتغيّر أي قرار مسجَّل في هذه المذكرة. الحزمة اللاحقة: `governance/S6-ACTIVATION-DECISION-PACK-2026-12-05.md`.
