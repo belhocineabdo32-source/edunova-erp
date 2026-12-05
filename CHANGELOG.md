@@ -52,6 +52,45 @@ allocation, `F-DP-02 = C`).
   `CashSession` / `PaymentRequest`, and the production gate (no production
   environment defined).
 
+### FINANCE REMAINING GAPS — GOVERNANCE CLOSURE (documentation only; no code, schema, API, data, or deployment)
+
+Records: `governance/FINANCE-REMAINING-GAPS-CLOSURE-DOSSIER-2026-12-05.md`,
+`governance/PRODUCTION-DEPLOYMENT-GATE-DEFINITION-2026-12-05.md`,
+`governance/FINANCE-S6-ENTITLEMENT-ACTIVATION-BRIEF-2026-12-05.md`,
+`governance/TD-07-A-G1-TECHNICAL-DESIGN-REVIEW-2026-12-05.md`.
+
+- **Four of the seven items were never implementation gaps** and are now
+  formally closed against their existing decisions: `GroupPriceSet`
+  (`CLOSED — SUPERSEDED`: `ADR-030 R-7`, replaced by the implemented `S4`
+  package-version pricing) · `LedgerEntry` (`CLOSED — REJECTED`: `ADR-035
+  §3/§4/§11`, `ADR-049 D-5`, `ADR-050 A-9`) · `CashSession` (`CLOSED —
+  WITHDRAWN`: `GC-4`/`P3-D1`, `BR-FIN-012/025–029`, `ADR-049 D-10`) ·
+  `PaymentRequest` (`CLOSED — REJECTED`: `ADR-035 §4/§11`, `ADR-050 §9`).
+  Evidence probe on the dev database (`e9f5a3c2b1d7`): none of
+  `payment_requests`, `ledger_entries`, `cash_sessions`, `credit_transfers`
+  exists (`to_regclass` is null).
+- **Production gate is now defined and executable** (entry criteria,
+  preflight, verified backup, `alembic upgrade head` only, post-checks,
+  read-only smoke, evidence package, forward-fix policy) but **NOT EXECUTED**:
+  no production environment, executor, or verifier is defined.
+- **`S6` is decision-ready**: `F-DP-06=A` is owner-signed but Board
+  ratification is pending, the router has no production startup call site,
+  no outbox worker runs, and `GroupSessionCountResolver` still returns the
+  literal 8 — activating now would implement the rejected 8-lesson rule.
+  `ADR-047 §7.1` keeps `ND-1/3/9/14/15` open (partial payment, refunds,
+  minimum payment, billing-account and allocation interaction).
+- **`TD-07-A G1` review prepared, `G2` still `NOT APPROVED`**: the ratified
+  baseline hash still matches (`8b0346e2…98fc`), `PO-08` provenance is closed
+  by owner attestation, the `D-07-01…D-07-09` open decisions carry concrete
+  engineering recommendations, and three owner decisions (`D-07-04/07/08`)
+  are required before `G2`. Recommendation: keep `G2` closed until a real
+  long-running-operation consumer exists — there is none after
+  `GroupPriceSet` was withdrawn.
+- **Unchanged:** `R1.6`, `ADR-035`, `ADR-049`, `ADR-050`,
+  `DOMAIN_EVENT_CATALOG`, and all historical records; no code, schema, API,
+  permission, data, or deployment change.
+
+
 ## [Unreleased] — 2026-12-04
 
 ### FINANCE `GC-1` — OWNER DIRECTS MONTHLY BILLING (business decision only; Board ratification pending; no code/schema/API change)

@@ -1,7 +1,7 @@
 project: EduNova ERP
 status: CORE_FROZEN
 phase: 3
-updated: '2026-12-05'  # finance completion (S2+S3+S4+S5+S7 + UI); core status/version unchanged
+updated: '2026-12-05'  # finance completion (S2+S3+S4+S5+S7 + UI) + remaining-gaps documentation closure; core status/version unchanged
 version: 10.79.0
 documentation_reconciliation:
   date: '2026-12-04'
@@ -787,3 +787,45 @@ finance_completion_2026_12_05:
   - 'TD-07-A G2 / GroupPriceSet / LedgerEntry / CashSession / PaymentRequest'
   - 'production gate (no production environment defined)'
   - 'edunova_test (invalid TEST_DATABASE_URL password, untouched)'
+finance_remaining_gaps_2026_12_05:
+  date: '2026-12-05'
+  status: DOCUMENTATION_CLOSURE_ONLY
+  scope: 'S6/PaymentRecordedConsumer, TD-07-A G2, GroupPriceSet, LedgerEntry, CashSession, PaymentRequest, production gate'
+  authority: 'owner instruction 2026-12-05 — documentation and governance only'
+  closed_by_existing_decision:
+    GroupPriceSet: 'CLOSED — SUPERSEDED (ADR-030 R-7; replaced by the implemented S4 package-version pricing)'
+    LedgerEntry: 'CLOSED — REJECTED (ADR-035 §3/§4/§11, ADR-049 D-5, ADR-050 A-9)'
+    CashSession: 'CLOSED — WITHDRAWN (GC-4 / P3-D1; BR-FIN-012/025–029; ADR-049 D-10)'
+    PaymentRequest: 'CLOSED — REJECTED (ADR-035 §4/§11, ADR-050 §9)'
+  production_gate:
+    status: DEFINED_NOT_EXECUTED
+    definition: governance/PRODUCTION-DEPLOYMENT-GATE-DEFINITION-2026-12-05.md
+    reason: 'no production environment, executor, or verifier defined'
+  s6:
+    status: PREPARED_AWAITING_BOARD_AND_AUTHORIZATION
+    brief: governance/FINANCE-S6-ENTITLEMENT-ACTIVATION-BRIEF-2026-12-05.md
+    facts:
+    - 'F-DP-06=A owner-signed; Board ratification pending'
+    - 'configure_cross_bc_router() has no production startup call site (tests only)'
+    - 'no OutboxProcessor worker runs in the application'
+    - 'GroupSessionCountResolver returns the literal 8 — activating now would implement the rejected 8-lesson rule'
+    - 'BillingAccountPaymentRecorded is not consumed'
+    - 'ADR-047 §7.1 keeps ND-1/3/9/14/15 open'
+  td07a:
+    status: G1_REVIEW_PREPARED_G2_NOT_APPROVED
+    review: governance/TD-07-A-G1-TECHNICAL-DESIGN-REVIEW-2026-12-05.md
+    baseline_sha256: 8b0346e226b23e4e75f1e4947d94bba0df23938c8f20061231f1f60db13598fc
+    po08_provenance: CLOSED_BY_OWNER_ATTESTATION
+    owner_decisions_pending: ['D-07-04', 'D-07-07', 'D-07-08']
+    recommendation: 'keep G2 closed until a real long-running-operation consumer exists (none after GroupPriceSet was withdrawn)'
+  dev_db_probe:
+    version: e9f5a3c2b1d7
+    absent_tables: ['payment_requests', 'ledger_entries', 'cash_sessions', 'credit_transfers']
+    present_tables: ['billing_accounts', 'billing_account_members', 'payment_allocations', 'book_sales']
+  code_schema_api_data_changes: NONE
+  deployment: NONE
+  evidence:
+  - governance/FINANCE-REMAINING-GAPS-CLOSURE-DOSSIER-2026-12-05.md
+  - governance/PRODUCTION-DEPLOYMENT-GATE-DEFINITION-2026-12-05.md
+  - governance/FINANCE-S6-ENTITLEMENT-ACTIVATION-BRIEF-2026-12-05.md
+  - governance/TD-07-A-G1-TECHNICAL-DESIGN-REVIEW-2026-12-05.md
