@@ -85,6 +85,9 @@ export default function ContractDetail() {
             <DetailItem label="Discount reason" value={contract.discount_reason} />
           ) : null}
           <DetailItem label="Registration fee" value={fmtDA(contract.registration_fee)} />
+          {contract.book_fee != null ? (
+            <DetailItem label="Book package fee" value={fmtDA(contract.book_fee)} />
+          ) : null}
           {contract.monthly_amount !== null && contract.monthly_amount !== undefined ? (
             <DetailItem label="Monthly amount" value={fmtDA(contract.monthly_amount)} />
           ) : null}

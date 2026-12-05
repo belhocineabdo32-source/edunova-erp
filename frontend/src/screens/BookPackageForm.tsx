@@ -23,6 +23,8 @@ export default function BookPackageForm() {
   const [code, setCode] = useState('')
   const [description, setDescription] = useState('')
   const [displayOrder, setDisplayOrder] = useState('1')
+  const [priceAmount, setPriceAmount] = useState('')
+  const [currency, setCurrency] = useState('DZD')
   const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10))
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +47,8 @@ export default function BookPackageForm() {
           setCode(current.code)
           setDescription(current.description ?? '')
           setDisplayOrder(String(current.display_order))
+          setPriceAmount(current.price_amount != null ? String(current.price_amount) : '')
+          setCurrency(current.currency ?? 'DZD')
           setSelected(new Set(current.items.map((i) => i.product_entity_id)))
           setEffectiveFrom(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10))
         }
@@ -88,6 +92,21 @@ export default function BookPackageForm() {
       setError('Effective from date is required.')
       return
     }
+    // S4 — price and currency travel together: both or neither.
+    const trimmedPrice = priceAmount.trim()
+    const trimmedCurrency = currency.trim()
+    let price: number | undefined
+    if (trimmedPrice !== '') {
+      price = Number(trimmedPrice)
+      if (!Number.isFinite(price) || price < 0) {
+        setError('Price must be zero or a positive amount.')
+        return
+      }
+      if (trimmedCurrency === '') {
+        setError('A priced package needs a currency.')
+        return
+      }
+    }
     const items = [...selected].map((product_entity_id) => ({ product_entity_id }))
     const payload: BookPackagePayload = {
       level_id: levelId as string,
@@ -95,6 +114,8 @@ export default function BookPackageForm() {
       code: code.trim(),
       description: description.trim() === '' ? null : description.trim(),
       display_order: order,
+      price_amount: price,
+      currency: price !== undefined ? trimmedCurrency.toUpperCase() : null,
       effective_from: effectiveFrom,
       items,
     }
@@ -136,6 +157,32 @@ export default function BookPackageForm() {
           <div className="field">
             <label className="label" htmlFor="display_order">Display order</label>
             <input id="display_order" className="input" style={{ width: '100%' }} type="number" min={1} value={displayOrder} onChange={(e) => setDisplayOrder(e.target.value)} />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="price_amount">Package price (optional)</label>
+            <input
+              id="price_amount"
+              className="input"
+              style={{ width: '100%' }}
+              type="number"
+              min={0}
+              step="0.01"
+              value={priceAmount}
+              onChange={(e) => setPriceAmount(e.target.value)}
+              placeholder="Leave empty for configuration only"
+            />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="currency">Currency</label>
+            <input
+              id="currency"
+              className="input"
+              style={{ width: '100%' }}
+              maxLength={10}
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              disabled={priceAmount.trim() === ''}
+            />
           </div>
           <div className="field">
             <label className="label" htmlFor="effective_from">Effective from</label>

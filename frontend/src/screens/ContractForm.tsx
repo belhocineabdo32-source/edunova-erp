@@ -258,6 +258,11 @@ export default function ContractForm() {
             <input id="due_date" className="input" style={{ width: '100%' }} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
           </div>
         </div>
+        <p className="text-muted" style={{ marginTop: 12, fontSize: 13 }}>
+          If the enrollment&apos;s group assigns a priced book package, the package fee is captured
+          automatically on the contract and billed once in the first invoice. It is a fixed price,
+          never reduced by the discount.
+        </p>
         <div className="toolbar" style={{ marginTop: 16 }}>
           <button
             className="btn btn-primary"

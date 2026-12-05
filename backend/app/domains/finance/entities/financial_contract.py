@@ -53,6 +53,12 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
     # and why. Legacy rows keep NULL: no actor is invented for history.
     discount_reason: str | None = None
     discount_actor_id: str | None = None
+    # S4 (F-DP-03) — the book-package fee captured at contracting time.
+    # ``None`` on contracts whose enrollment group assigns no priced
+    # package (and on every legacy row). The captured version id is the
+    # provenance of the amount; the first invoice carries the BOOKS line.
+    book_fee: Decimal | None = None
+    book_package_version_id: str | None = None
 
     @staticmethod
     def create(
@@ -67,6 +73,8 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
         monthly_amount: Decimal | None = None,
         discount_reason: str | None = None,
         discount_actor_id: str | None = None,
+        book_fee: Decimal | None = None,
+        book_package_version_id: str | None = None,
     ) -> "FinancialContract":
         """Create a contract (CreateContract) — lands ACTIVE (legacy
         production truth). The contract total must be >= 0 (legacy
@@ -74,7 +82,20 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
         VALIDATION 400). A non-zero discount must carry a reason (P2 /
         BR-FIN-032)."""
 
-        total = base_amount - discount_amount + registration_fee
+        fee = book_fee if book_fee is not None else Decimal("0")
+        if fee < 0:
+            raise InvalidFinanceResultError(
+                "book fee cannot be negative"
+            )
+        if fee > 0 and not book_package_version_id:
+            raise InvalidFinanceResultError(
+                "a book fee requires its package version provenance"
+            )
+        if book_fee is None and book_package_version_id is not None:
+            raise InvalidFinanceResultError(
+                "a package version cannot be captured without a book fee"
+            )
+        total = base_amount - discount_amount + registration_fee + fee
         if total < 0:
             raise InvalidFinanceResultError(
                 "contract total (base - discount + fee) cannot be negative"
@@ -98,6 +119,8 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
             monthly_amount=monthly_amount,
             discount_reason=reason,
             discount_actor_id=discount_actor_id,
+            book_fee=book_fee,
+            book_package_version_id=book_package_version_id,
         )
         contract.record_event(
             ContractCreated(
@@ -111,6 +134,8 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
                 discount_amount=discount_amount,
                 registration_fee=registration_fee,
                 status=contract.status.value,
+                book_fee=book_fee,
+                book_package_version_id=book_package_version_id,
             )
         )
         return contract

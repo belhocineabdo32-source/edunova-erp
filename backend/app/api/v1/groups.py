@@ -107,6 +107,8 @@ class GroupCreate(GroupBase):
     subject_id: str
     program_id: str | None = None
     level_id: str | None = None
+    # S4 (F-DP-03) — optional logical book package assignment.
+    book_package_id: str | None = None
 
 
 class GroupUpdate(BaseModel):
@@ -120,6 +122,8 @@ class GroupUpdate(BaseModel):
     subject_id: str | None = None
     program_id: str | None = None
     level_id: str | None = None
+    # S4 (F-DP-03) — assigning/replacing/clearing the group's book package.
+    book_package_id: str | None = None
     # Immutable for operational groups (rejected by the handler).
     segment: str | None = None
 
@@ -135,6 +139,7 @@ class GroupResponse(GroupBase):
     subject_id: str
     program_id: str | None = None
     level_id: str | None = None
+    book_package_id: str | None = None
     created_at: datetime
     updated_at: datetime
     version: int = 1
@@ -180,6 +185,7 @@ def _to_response(dto: GroupDTO) -> GroupResponse:
         subject_id=dto.subject_id,
         program_id=dto.program_id,
         level_id=dto.level_id,
+        book_package_id=dto.book_package_id,
         created_at=dto.created_at or datetime.now(),
         updated_at=dto.updated_at or datetime.now(),
         version=dto.version,
@@ -412,6 +418,7 @@ def create_group(
             subject_id=data.subject_id,
             program_id=data.program_id,
             level_id=data.level_id,
+            book_package_id=data.book_package_id,
             code=code,
             segment=segment,
             legacy_source_code=legacy,

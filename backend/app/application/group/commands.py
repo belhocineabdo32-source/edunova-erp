@@ -15,6 +15,8 @@ class CreateGroupCommand(Command):
     # Program/Level; no fallback is invented.
     program_id: str | None = None
     level_id: str | None = None
+    # S4 (F-DP-03) — logical book package assigned by the group.
+    book_package_id: str | None = None
     # RATIFIED identifier system: canonical Educational Segment
     # (K/T/S/GA) + historical/source-system code preserved separately.
     segment: str | None = None

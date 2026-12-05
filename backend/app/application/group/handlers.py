@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from app.application.command import CommandHandler
 from app.application.event_publisher import EventPublisher
 from app.application.group.commands import (
@@ -25,6 +27,9 @@ from app.domains.group.exceptions import (
 from app.domains.group.repositories import GroupRepository
 from app.domains.group.value_objects.group_status import GroupStatus
 from app.domains.shared.result import Failure, Result
+from app.infrastructure.persistence.program.book_repositories import (
+    SqlAlchemyBookPackageRepository,
+)
 
 # Legacy relationship-validation parity (ADR-030 §4 invariant 3). The legacy
 # repositories are used read-only (same-tenant checks) — no business logic in
@@ -58,6 +63,7 @@ def _to_dto(group: Group) -> GroupDTO:
         subject_id=group.subject_id,
         program_id=group.program_id,
         level_id=group.level_id,
+        book_package_id=group.book_package_id,
         code=group.code,
         segment=group.segment,
         legacy_source_code=group.legacy_source_code,
@@ -144,7 +150,6 @@ class _ReferenceValidator:
                 code="VALIDATION",
                 message="Level requires a Program",
             )
-
         level = self._levels.get_by_id(level_id)
         if level is None or level.school_id != tenant_id:
             return Failure(
@@ -168,6 +173,49 @@ class _ReferenceValidator:
             )
         return None
 
+    def validate_book_package(
+        self,
+        tenant_id: str,
+        book_package_id: str | None,
+        level_id: str | None,
+    ) -> Failure | None:
+        """S4 (F-DP-03) — the assigned package must exist in the tenant.
+
+        When the group has a Level, the package's current version must
+        belong to that same Level (Q6/Q5 consistency). The assignment is
+        the logical package (``entity_id``), so any version row of that
+        entity proves existence.
+        """
+        if book_package_id is None:
+            return None
+        packages = SqlAlchemyBookPackageRepository(
+            self._db, tenant_id=tenant_id
+        )
+        versions = packages.list_versions(tenant_id, book_package_id)
+        if not versions:
+            return Failure(
+                code="VALIDATION",
+                message=(
+                    f"Book package {book_package_id} not found in tenant"
+                ),
+            )
+        if level_id is not None:
+            current = packages.get_current(
+                tenant_id, book_package_id, datetime.now().date()
+            )
+            reference = current or max(
+                versions, key=lambda v: v.effective_from
+            )
+            if reference.level_id != level_id:
+                return Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Book package {book_package_id} does not belong to "
+                        f"the group's level {level_id}"
+                    ),
+                )
+        return None
+
 
 class CreateGroupHandler(
     CommandHandler[CreateGroupCommand, Result[GroupDTO, Failure]]
@@ -189,6 +237,13 @@ class CreateGroupHandler(
             command.tenant_id,
             command.subject_id,
             command.program_id,
+            command.level_id,
+        )
+        if failure is not None:
+            return Result.failure(failure)
+        failure = self._validator.validate_book_package(
+            command.tenant_id,
+            command.book_package_id,
             command.level_id,
         )
         if failure is not None:
@@ -218,6 +273,7 @@ class CreateGroupHandler(
                 subject_id=command.subject_id,
                 program_id=command.program_id,
                 level_id=command.level_id,
+                book_package_id=command.book_package_id,
                 code=command.code,
                 segment=command.segment,
                 legacy_source_code=command.legacy_source_code,
@@ -307,6 +363,25 @@ class UpdateGroupHandler(
                 changes.get("subject_id", group.subject_id),
                 changes.get("program_id", group.program_id),
                 changes.get("level_id", group.level_id),
+            )
+            if failure is not None:
+                return Result.failure(failure)
+        if "book_package_id" in changes:
+            failure = self._validator.validate_book_package(
+                group.tenant_id,
+                changes["book_package_id"],
+                changes.get("level_id", group.level_id),
+            )
+            if failure is not None:
+                return Result.failure(failure)
+        elif "level_id" in changes and group.book_package_id is not None:
+            # S4 — a package belongs to one level: moving the group to a
+            # different level must clear or replace the assignment in the
+            # same update, never leave a stale cross-level package.
+            failure = self._validator.validate_book_package(
+                group.tenant_id,
+                group.book_package_id,
+                changes["level_id"],
             )
             if failure is not None:
                 return Result.failure(failure)

@@ -108,6 +108,13 @@ export const PERMISSION_PHRASES: Readonly<Record<string, PermissionPhrase>> = {
   'finance.payment_record': { action: 'record', object: 'payments' },
   'finance.refund_view': { action: 'view', object: 'refunds' },
   'finance.refund_create': { action: 'issue', object: 'refunds' },
+  'finance.book_sale_view': { action: 'view', object: 'book sales' },
+  'finance.book_sale_create': { action: 'record', object: 'book sales' },
+  'finance.billing_account_view': { action: 'view', object: 'billing accounts' },
+  'finance.billing_account_create': { action: 'manage', object: 'billing accounts' },
+  'finance.billing_account_close': { action: 'close', object: 'billing accounts' },
+  'finance.payment_allocate': { action: 'allocate', object: 'payments' },
+  'finance.allocation_view': { action: 'view', object: 'allocations' },
 
   'groups.view': { action: 'view', object: 'groups' },
   'groups.create': { action: 'create', object: 'groups' },

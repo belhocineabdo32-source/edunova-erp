@@ -888,6 +888,72 @@ export class ApiClient {
   listInvoiceRefunds(invoiceId: string): Promise<ApiResult<FinanceRefund[]>> {
     return this.get<FinanceRefund[]>(`/api/v1/finance/invoices/${invoiceId}/refunds`)
   }
+
+  // S5 (F-DP-04) — books sold on an existing enrollment contract. The sale
+  // becomes one BOOKS-only invoice; the unit price travels in the request.
+  recordBookSale(body: FinanceBookSalePayload): Promise<ApiResult<FinanceBookSale>> {
+    return this.post<FinanceBookSale>('/api/v1/finance/book-sales', body)
+  }
+
+  listBookSales(enrollmentId?: string): Promise<ApiResult<FinanceBookSale[]>> {
+    const qs = enrollmentId ? `?enrollment_id=${encodeURIComponent(enrollmentId)}` : ''
+    return this.get<FinanceBookSale[]>(`/api/v1/finance/book-sales${qs}`)
+  }
+
+  getBookSale(id: string): Promise<ApiResult<FinanceBookSale>> {
+    return this.get<FinanceBookSale>(`/api/v1/finance/book-sales/${id}`)
+  }
+
+  // ADR-049 / ADR-050 (S2 + S3) — billing accounts and payment allocation.
+  listBillingAccounts(): Promise<ApiResult<BillingAccount[]>> {
+    return this.get<BillingAccount[]>('/api/v1/finance/accounts')
+  }
+
+  createBillingAccount(body: BillingAccountPayload): Promise<ApiResult<BillingAccount>> {
+    return this.post<BillingAccount>('/api/v1/finance/accounts', body)
+  }
+
+  getBillingAccount(id: string): Promise<ApiResult<BillingAccount>> {
+    return this.get<BillingAccount>(`/api/v1/finance/accounts/${id}`)
+  }
+
+  addBillingAccountMember(accountId: string, studentId: string): Promise<ApiResult<BillingAccount>> {
+    return this.post<BillingAccount>(`/api/v1/finance/accounts/${accountId}/members`, {
+      student_id: studentId,
+    })
+  }
+
+  removeBillingAccountMember(accountId: string, studentId: string): Promise<ApiResult<undefined>> {
+    return this.delete(
+      `/api/v1/finance/accounts/${accountId}/members/${encodeURIComponent(studentId)}`,
+    )
+  }
+
+  closeBillingAccount(accountId: string): Promise<ApiResult<BillingAccount>> {
+    return this.post<BillingAccount>(`/api/v1/finance/accounts/${accountId}/close`)
+  }
+
+  recordAccountPayment(accountId: string, body: FinancePaymentPayload): Promise<ApiResult<FinancePayment>> {
+    return this.post<FinancePayment>(`/api/v1/finance/accounts/${accountId}/payments`, body)
+  }
+
+  getAllocationProposal(accountId: string): Promise<ApiResult<AllocationProposal>> {
+    return this.get<AllocationProposal>(`/api/v1/finance/accounts/${accountId}/allocation-proposal`)
+  }
+
+  allocateAccountPayment(accountId: string, body: PaymentAllocationPayload): Promise<ApiResult<PaymentAllocation>> {
+    return this.post<PaymentAllocation>(`/api/v1/finance/accounts/${accountId}/allocations`, body)
+  }
+
+  listAccountAllocations(accountId: string): Promise<ApiResult<PaymentAllocation[]>> {
+    return this.get<PaymentAllocation[]>(`/api/v1/finance/accounts/${accountId}/allocations`)
+  }
+
+  reverseAllocation(allocationId: string, reason: string): Promise<ApiResult<PaymentAllocation>> {
+    return this.post<PaymentAllocation>(`/api/v1/finance/allocations/${allocationId}/reverse`, {
+      reason,
+    })
+  }
 }
 
 export const api = new ApiClient()
@@ -1044,6 +1110,9 @@ export interface Group {
   subject_id?: string | null
   program_id?: string | null
   level_id?: string | null
+  // S4 (F-DP-03) — the assigned book package at this group's level (the
+  // logical entity id; null means no package assignment).
+  book_package_id?: string | null
   branch?: string | null
   segment?: string | null
   min_capacity?: number
@@ -1089,6 +1158,7 @@ export interface GroupPayload {
   subject_id?: string
   program_id?: string | null
   level_id?: string | null
+  book_package_id?: string | null
 }
 
 export interface Enrollment {
@@ -1502,6 +1572,9 @@ export interface BookPackageVersion {
   code: string
   description: string | null
   display_order: number
+  // S4 (F-DP-03) — the version price; null means configuration-only.
+  price_amount: number | string | null
+  currency: string | null
   effective_from: string
   status: string
   is_current: boolean
@@ -1516,6 +1589,10 @@ export interface BookPackagePayload {
   code: string
   description?: string | null
   display_order?: number
+  // Both omitted = configuration-only; a priced version always carries
+  // its currency (server-enforced).
+  price_amount?: number | null
+  currency?: string | null
   effective_from: string
   items?: PackageItemRequest[]
 }
@@ -1872,6 +1949,10 @@ export interface FinanceContract {
   base_amount: number | string
   discount_amount: number | string
   registration_fee: number | string
+  // S4 (F-DP-03) — the book-package fee captured at contracting time and
+  // the version it came from (null when the group had no priced package).
+  book_fee?: number | string | null
+  book_package_version_id?: string | null
   // ADR-048 — present means the contract is billed monthly; absent/null
   // keeps the legacy one-shot invoice.
   monthly_amount?: number | string | null
@@ -1911,10 +1992,82 @@ export interface FinanceRefund {
   payment_id?: string | null
   amount: number | string
   reason: string
+  // S7 — the closed-set cause token (null on rows recorded without one)
+  // and the API identity that recorded the refund.
+  reason_code?: RefundReasonCode | null
+  created_by?: string | null
   status: string
   return_method?: string | null
   external_reference?: string | null
   created_at?: string | null
+}
+
+// S7 — the closed set ratified with the completion act. Free-text
+// ``reason`` stays mandatory; this token is the reportable cause.
+export type RefundReasonCode =
+  | 'DUPLICATE'
+  | 'WITHDRAWAL'
+  | 'OVERPAYMENT'
+  | 'ERROR'
+  | 'GOODWILL'
+  | 'OTHER'
+
+// ADR-049 (S2) — a collection account. It stores no balance:
+// ``derived_credit`` is computed (payments in minus allocations out) and is
+// NOT an Accounts Receivable figure.
+export interface BillingAccount {
+  id: string
+  school_id?: string
+  currency: string
+  label: string
+  status: string
+  members: string[]
+  derived_credit: number | string
+  created_at?: string | null
+  closed_at?: string | null
+}
+
+export interface BillingAccountPayload {
+  label: string
+  currency?: string
+  members?: string[]
+}
+
+// ADR-050 (S3) — one account credit applied to one invoice, or the audited
+// reversal row (a new row that references the original; nothing is edited).
+export interface PaymentAllocation {
+  id: string
+  school_id?: string
+  billing_account_id: string
+  invoice_id: string
+  amount: number | string
+  actor_id: string
+  reason: string
+  created_at?: string | null
+  reversal_of_id?: string | null
+}
+
+export interface PaymentAllocationPayload {
+  invoice_id: string
+  amount: number
+  reason: string
+}
+
+// ADR-050 A-7 — the automatic FIFO proposal. Read-only: it writes nothing
+// and reserves nothing; confirmation is a separate POST.
+export interface AllocationProposalLine {
+  invoice_id: string
+  number: string
+  due_date: string
+  balance: number | string
+  proposed_amount: number | string
+}
+
+export interface AllocationProposal {
+  billing_account_id: string
+  available_credit: number | string
+  remaining_credit: number | string
+  lines: AllocationProposalLine[]
 }
 
 // POST /finance/contracts (extra=forbid; creates the contract + first
@@ -1969,8 +2122,51 @@ export interface FinanceRefundPayload {
   amount: number
   reason: string
   idempotency_key: string
+  // S7 — optional cause token, optional payment anchor (must belong to the
+  // invoice; the refundable ceiling is that payment minus its refunds).
+  reason_code?: RefundReasonCode | null
+  payment_id?: string | null
   return_method?: string | null
   external_reference?: string | null
+}
+
+// S5 (F-DP-04) — book sales. One sale is one financial obligation on the
+// enrollment's existing ACTIVE contract, expressed as a BOOKS-only invoice.
+// The unit price is captured per line from the request (never the
+// catalogue); there is no stock movement.
+export interface FinanceBookSaleItemPayload {
+  product_entity_id: string
+  quantity: number
+  unit_amount: number
+}
+
+export interface FinanceBookSalePayload {
+  enrollment_id: string
+  items: FinanceBookSaleItemPayload[]
+}
+
+export interface FinanceBookSaleItem {
+  product_entity_id: string
+  product_version_id?: string | null
+  product_name: string
+  quantity: number
+  unit_amount: number | string
+  line_amount: number | string
+}
+
+export interface FinanceBookSale {
+  id: string
+  school_id?: string
+  student_id: string
+  enrollment_id: string
+  contract_id: string
+  invoice_id: string
+  currency: string
+  total_amount: number | string
+  sold_at: string
+  sold_by?: string | null
+  created_at?: string | null
+  items: FinanceBookSaleItem[]
 }
 
 export interface Paginated<T> {

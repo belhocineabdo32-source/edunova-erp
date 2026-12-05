@@ -37,6 +37,9 @@ class ContractDTO:
     # P2 — the audited discount (GC-8, bounded). ``None`` on legacy rows.
     discount_reason: str | None = None
     discount_actor_id: str | None = None
+    # S4 (F-DP-03) — the captured book-package fee and version provenance.
+    book_fee: Decimal | None = None
+    book_package_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,8 @@ class RefundDTO:
     reason: str
     status: str
     payment_id: str | None = None
+    reason_code: str | None = None
+    created_by: str | None = None
     return_method: str | None = None
     external_reference: str | None = None
     created_at: datetime | None = None
@@ -147,6 +152,60 @@ class CreateRefundResult:
 
     dto: RefundDTO
     replayed: bool
+
+
+@dataclass(frozen=True)
+class GroupPackagePriceDTO:
+    """S4 — the package version effective for an enrollment at a date.
+
+    ``amount``/``currency`` are the captured values written onto the
+    contract; ``version_id`` is the provenance. ``None`` is returned by
+    the read model when no priced version applies."""
+
+    package_entity_id: str
+    version_id: str
+    amount: Decimal
+    currency: str
+
+
+@dataclass(frozen=True)
+class BookProductInfoDTO:
+    """S5 — the product version valid at sale time (reference-only)."""
+
+    product_entity_id: str
+    version_id: str
+    name: str
+    level_id: str
+
+
+@dataclass(frozen=True)
+class BookSaleItemDTO:
+    """S5 — one captured sale line (price frozen at sale time)."""
+
+    product_entity_id: str
+    product_name: str
+    quantity: int
+    unit_amount: Decimal
+    line_amount: Decimal
+    product_version_id: str | None = None
+
+
+@dataclass(frozen=True)
+class BookSaleDTO:
+    """S5 — one recorded sale plus its BOOKS invoice anchor."""
+
+    id: str
+    tenant_id: str
+    student_id: str
+    enrollment_id: str
+    contract_id: str
+    invoice_id: str
+    currency: str
+    total_amount: Decimal
+    sold_at: datetime
+    sold_by: str | None = None
+    created_at: datetime | None = None
+    items: tuple[BookSaleItemDTO, ...] = ()
 
 
 @dataclass(frozen=True)

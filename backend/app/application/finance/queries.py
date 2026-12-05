@@ -141,3 +141,19 @@ class ListAllocationsByAccountQuery(Query):
 
     tenant_id: str
     billing_account_id: str
+
+
+@dataclass(frozen=True)
+class GetBookSaleByIdQuery(Query):
+    """S5 — GET /finance/book-sales/{id}."""
+
+    tenant_id: str
+    book_sale_id: str
+
+
+@dataclass(frozen=True)
+class ListBookSalesQuery(Query):
+    """S5 — GET /finance/book-sales (optional enrollment filter)."""
+
+    tenant_id: str
+    enrollment_id: str | None = None

@@ -22,3 +22,7 @@ class ContractCreated(DomainEvent):
     discount_amount: Decimal
     registration_fee: Decimal
     status: str
+    # S4 (F-DP-03) — the captured book-package fee and its version
+    # provenance; both None on contracts without a priced package.
+    book_fee: Decimal | None = None
+    book_package_version_id: str | None = None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -22,6 +23,7 @@ from app.application.finance.commands import (
     CreateRefundCommand,
     IssuePeriodInvoicesCommand,
     RecordAccountPaymentCommand,
+    RecordBookSaleCommand,
     RecordPaymentCommand,
     RemoveBillingAccountMemberCommand,
     ReverseAllocationCommand,
@@ -32,6 +34,8 @@ from app.application.finance.dtos import (
     BillingAccountDTO,
     BillingPeriodPreviewDTO,
     BillingPeriodSummaryDTO,
+    BookSaleDTO,
+    BookSaleItemDTO,
     ContractDTO,
     CreateRefundResult,
     InvoiceDTO,
@@ -44,12 +48,14 @@ from app.application.finance.dtos import (
 from app.application.finance.queries import (
     GetAllocationProposalQuery,
     GetBillingAccountByIdQuery,
+    GetBookSaleByIdQuery,
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
     GetRefundByIdQuery,
     ListAllocationsByAccountQuery,
     ListBillingAccountsQuery,
+    ListBookSalesQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
@@ -60,12 +66,15 @@ from app.application.finance.queries import (
 )
 from app.application.finance.read_models import (
     AllocationProposalReadModel,
+    BookSaleCatalogReadModel,
+    GroupPackagePriceReadModel,
     StudentAccountReadModel,
     StudentReferenceProbe,
 )
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
 from app.domains.finance.entities.billing_account import BillingAccount
+from app.domains.finance.entities.book_sale import BookSale, BookSaleItem
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.invoice_line import InvoiceLineItem
@@ -78,6 +87,7 @@ from app.domains.finance.exceptions import (
 )
 from app.domains.finance.identifiers import (
     BillingAccountId,
+    BookSaleId,
     FinancialContractId,
     InvoiceId,
     PaymentAllocationId,
@@ -85,6 +95,7 @@ from app.domains.finance.identifiers import (
 )
 from app.domains.finance.repositories import (
     BillingAccountRepository,
+    BookSaleRepository,
     FinancialContractRepository,
     InvoiceRepository,
     PaymentAllocationRepository,
@@ -152,6 +163,8 @@ def _refund_dto(refund: Refund) -> RefundDTO:
         payment_id=refund.payment_id,
         amount=refund.amount,
         reason=refund.reason,
+        reason_code=refund.reason_code,
+        created_by=refund.created_by,
         status=refund.status,
         return_method=refund.return_method,
         external_reference=refund.external_reference,
@@ -160,25 +173,30 @@ def _refund_dto(refund: Refund) -> RefundDTO:
 
 
 def _invoice_line_items(
-    *, amount: Decimal, registration_fee: Decimal
+    *, amount: Decimal, registration_fee: Decimal,
+    book_fee: Decimal | None = None,
 ) -> tuple[InvoiceLineItem, ...]:
     """P2 — split an invoice amount into non-negative components.
 
-    The registration fee is charged first, capped at the invoice amount so
-    a contract whose discount wipes the total still sums exactly (the
-    ``Q9`` clamp can leave less than the fee). Everything left is the
-    tuition component; the discount has already reduced it. The invariant
+    The one-time book-package fee (S4) is charged first and exactly, then
+    the registration fee is charged, capped at what remains so a contract
+    whose discount wipes the rest still sums exactly (the ``Q9`` clamp can
+    leave less than the fees). Everything left is the tuition component;
+    the discount has already reduced it. The invariant
     ``SUM(lines.amount) == invoice.amount`` therefore holds by
     construction for every creation path (legacy, first period, period
     issuance).
     """
     total = amount if amount > 0 else Decimal("0")
+    books = book_fee if book_fee is not None and book_fee > 0 else Decimal("0")
+    if books > total:
+        books = total
     registration = (
         registration_fee if registration_fee > 0 else Decimal("0")
     )
-    if registration > total:
-        registration = total
-    tuition = total - registration
+    if registration > total - books:
+        registration = total - books
+    tuition = total - books - registration
     items: list[InvoiceLineItem] = []
     if tuition > 0:
         items.append(
@@ -191,6 +209,14 @@ def _invoice_line_items(
             InvoiceLineItem(
                 line_type=InvoiceLineType.REGISTRATION,
                 amount=registration,
+            )
+        )
+    if books > 0:
+        items.append(
+            InvoiceLineItem(
+                line_type=InvoiceLineType.BOOKS,
+                amount=books,
+                description="Book package",
             )
         )
     return tuple(items)
@@ -247,6 +273,8 @@ def _contract_dto(
         monthly_amount=contract.monthly_amount,
         discount_reason=contract.discount_reason,
         discount_actor_id=contract.discount_actor_id,
+        book_fee=contract.book_fee,
+        book_package_version_id=contract.book_package_version_id,
     )
 
 
@@ -276,14 +304,16 @@ def _contract_with_invoices(
 
 
 def _first_period_invoice(
-    contract: FinancialContract, command: CreateContractCommand
+    contract: FinancialContract,
+    command: CreateContractCommand,
+    book_fee: Decimal,
 ) -> Invoice:
-    """ADR-048 — the pro-rated first period plus the one-time fee.
+    """ADR-048 — the pro-rated first period plus the one-time fees.
 
-    ``Q6``/`Q9`: the registration fee is charged once, the discount is
-    pro-rated with the net. The creation month is billed here exactly
-    once; ``IssuePeriodInvoices`` later finds the row by
-    ``(contract_id, period_start)`` and skips it.
+    ``Q6``/`Q9`: the registration fee and the book-package fee (S4) are
+    charged once, the discount is pro-rated with the net. The creation
+    month is billed here exactly once; ``IssuePeriodInvoices`` later finds
+    the row by ``(contract_id, period_start)`` and skips it.
     """
     activation = (
         contract.created_at.date()
@@ -293,7 +323,11 @@ def _first_period_invoice(
     period_start, period_end = month_bounds(activation)
     net = (command.monthly_amount or Decimal("0")) - command.discount_amount
     prorated = prorated_amount(net, period_start, period_end, activation)
-    amount = clamp_money((prorated or Decimal("0")) + command.registration_fee)
+    amount = clamp_money(
+        (prorated or Decimal("0"))
+        + command.registration_fee
+        + (book_fee if book_fee > 0 else Decimal("0"))
+    )
     return Invoice.create(
         tenant_id=command.tenant_id,
         contract_id=str(contract.id),
@@ -303,7 +337,9 @@ def _first_period_invoice(
         period_start=period_start,
         period_end=period_end,
         line_items=_invoice_line_items(
-            amount=amount, registration_fee=command.registration_fee
+            amount=amount,
+            registration_fee=command.registration_fee,
+            book_fee=book_fee,
         ),
     )
 
@@ -347,6 +383,7 @@ class CreateContractHandler(
         event_publisher: EventPublisher,
         dispatcher: DomainEventDispatcher,
         validator: _FinanceReferenceValidator,
+        package_prices: GroupPackagePriceReadModel | None = None,
     ) -> None:
         self._contracts = contracts
         self._invoices = invoices
@@ -354,6 +391,7 @@ class CreateContractHandler(
         self._event_publisher = event_publisher
         self._dispatcher = dispatcher
         self._validator = validator
+        self._package_prices = package_prices
 
     def handle(
         self, command: CreateContractCommand
@@ -376,6 +414,34 @@ class CreateContractHandler(
                     ),
                 )
             )
+        # S4 (F-DP-03) — capture the group's package price at contracting
+        # time. The version id is the provenance; the amount is copied so
+        # later version changes never rewrite this contract.
+        book_fee = Decimal("0")
+        book_version_id: str | None = None
+        if self._package_prices is not None:
+            resolution = self._package_prices.resolve(
+                command.tenant_id,
+                command.enrollment_id,
+                datetime.now(UTC).date(),
+            )
+            if resolution is not None:
+                if (
+                    (resolution.currency or "").strip().upper()
+                    != command.currency.strip().upper()
+                ):
+                    return Result.failure(
+                        Failure(
+                            code="VALIDATION",
+                            message=(
+                                f"Book package currency "
+                                f"{resolution.currency} does not match the "
+                                f"contract currency {command.currency}"
+                            ),
+                        )
+                    )
+                book_fee = resolution.amount
+                book_version_id = resolution.version_id
         try:
             contract = FinancialContract.create(
                 tenant_id=command.tenant_id,
@@ -387,6 +453,8 @@ class CreateContractHandler(
                 monthly_amount=command.monthly_amount,
                 discount_reason=command.discount_reason,
                 discount_actor_id=command.discount_actor_id,
+                book_fee=book_fee if book_version_id else None,
+                book_package_version_id=book_version_id,
             )
             if command.monthly_amount is None:
                 # Legacy one-shot invoice — byte-for-byte prior behaviour
@@ -396,6 +464,7 @@ class CreateContractHandler(
                     command.base_amount
                     - command.discount_amount
                     + command.registration_fee
+                    + book_fee
                 )
                 invoice = Invoice.create(
                     tenant_id=command.tenant_id,
@@ -406,13 +475,14 @@ class CreateContractHandler(
                     line_items=_invoice_line_items(
                         amount=total,
                         registration_fee=command.registration_fee,
+                        book_fee=book_fee,
                     ),
                 )
             else:
                 # ADR-048 — the pro-rated first period plus the one-time
                 # registration fee; the creation month is never double-billed
                 # because IssuePeriodInvoices finds this row by period_start.
-                invoice = _first_period_invoice(contract, command)
+                invoice = _first_period_invoice(contract, command, book_fee)
         except (InvalidFinanceResultError, ValueError) as e:
             return Result.failure(_handle_domain_error(e))
         self._contracts.add(contract)
@@ -1080,6 +1150,35 @@ class CreateRefundHandler(
         prior_refunds = self._refunds.list_by_invoice(
             command.tenant_id, str(invoice.id)
         )
+        if command.payment_id is not None:
+            payment = next(
+                (
+                    p for p in payments
+                    if str(p.id) == command.payment_id
+                ),
+                None,
+            )
+            if payment is None:
+                return Result.failure(
+                    _not_found("Payment", command.payment_id)
+                )
+            payment_refunded = sum(
+                r.amount
+                for r in prior_refunds
+                if r.payment_id == command.payment_id
+            )
+            payment_refundable = payment.amount - payment_refunded
+            if command.amount > payment_refundable:
+                return Result.failure(
+                    Failure(
+                        code="VALIDATION",
+                        message=(
+                            f"Refund amount {command.amount} exceeds the "
+                            f"payment's refundable amount "
+                            f"{payment_refundable}"
+                        ),
+                    )
+                )
         paid_total = sum(p.amount for p in payments)
         refunded_total = sum(r.amount for r in prior_refunds)
         refundable = paid_total - refunded_total
@@ -1111,6 +1210,9 @@ class CreateRefundHandler(
                 invoice_id=str(invoice.id),
                 amount=command.amount,
                 reason=command.reason,
+                reason_code=command.reason_code,
+                created_by=command.created_by,
+                payment_id=command.payment_id,
                 idempotency_key=command.idempotency_key,
                 return_method=command.return_method,
                 external_reference=command.external_reference,
@@ -1855,3 +1957,232 @@ class ListAllocationsByAccountHandler(
             query.tenant_id, str(account.id)
         )
         return Result.success([_allocation_dto(r) for r in rows])
+
+
+# ---------------------------------------------------------------------------
+# S5 (F-DP-04) — book sales
+# ---------------------------------------------------------------------------
+
+
+def _book_sale_dto(sale: BookSale) -> BookSaleDTO:
+    return BookSaleDTO(
+        id=str(sale.id),
+        tenant_id=sale.tenant_id,
+        student_id=sale.student_id,
+        enrollment_id=sale.enrollment_id,
+        contract_id=sale.contract_id,
+        invoice_id=sale.invoice_id,
+        currency=sale.currency,
+        total_amount=sale.total_amount,
+        sold_at=sale.sold_at,
+        sold_by=sale.sold_by,
+        created_at=sale.created_at,
+        items=tuple(
+            BookSaleItemDTO(
+                product_entity_id=item.product_entity_id,
+                product_version_id=item.product_version_id,
+                product_name=item.product_name,
+                quantity=item.quantity,
+                unit_amount=item.unit_amount,
+                line_amount=item.line_amount,
+            )
+            for item in sale.items
+        ),
+    )
+
+
+class RecordBookSaleHandler(
+    CommandHandler[RecordBookSaleCommand, Result[BookSaleDTO, Failure]]
+):
+    """S5 (F-DP-04) — record books sold on an existing contract.
+
+    The sale is one financial obligation expressed as a BOOKS-only
+    invoice on the enrollment's ACTIVE contract. Each product must resolve
+    to a current version of the enrollment group's level (else 422); the
+    unit price comes from the request and is captured on the line. No
+    stock is moved and no catalogue price is read.
+    """
+
+    def __init__(
+        self,
+        contracts: FinancialContractRepository,
+        invoices: InvoiceRepository,
+        sales: BookSaleRepository,
+        enrollments: EnrollmentRepository,
+        catalog: BookSaleCatalogReadModel,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._contracts = contracts
+        self._invoices = invoices
+        self._sales = sales
+        self._enrollments = enrollments
+        self._catalog = catalog
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: RecordBookSaleCommand
+    ) -> Result[BookSaleDTO, Failure]:
+        enrollment = self._enrollments.get_by_id(command.enrollment_id)
+        if enrollment is None or enrollment.school_id != command.tenant_id:
+            return Result.failure(
+                _not_found("Enrollment", command.enrollment_id)
+            )
+        contract = self._contracts.find_by_enrollment(
+            command.tenant_id, command.enrollment_id
+        )
+        if contract is None:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Enrollment {command.enrollment_id} has no "
+                        f"financial contract"
+                    ),
+                )
+            )
+        if contract.status != ContractStatus.ACTIVE:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Book sales need an ACTIVE contract "
+                        f"(contract {contract.id} is {contract.status.value})"
+                    ),
+                )
+            )
+        if not command.items:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message="A book sale needs at least one item",
+                )
+            )
+        group_level = self._catalog.group_level(
+            command.tenant_id, command.enrollment_id
+        )
+        if group_level is None:
+            return Result.failure(
+                Failure(
+                    code="UNPROCESSABLE",
+                    message=(
+                        "The enrollment has no group level; a book sale "
+                        "needs a group with a level"
+                    ),
+                )
+            )
+        sale_items: list[BookSaleItem] = []
+        for requested in command.items:
+            product = self._catalog.resolve_product(
+                command.tenant_id,
+                requested.product_entity_id,
+                datetime.now(UTC).date(),
+            )
+            if product is None:
+                return Result.failure(
+                    Failure(
+                        code="UNPROCESSABLE",
+                        message=(
+                            f"Book product {requested.product_entity_id} "
+                            f"has no current version in this tenant"
+                        ),
+                    )
+                )
+            if product.level_id != group_level:
+                return Result.failure(
+                    Failure(
+                        code="UNPROCESSABLE",
+                        message=(
+                            f"Book product {requested.product_entity_id} "
+                            f"does not belong to the group's level "
+                            f"{group_level}"
+                        ),
+                    )
+                )
+            sale_items.append(
+                BookSaleItem(
+                    product_entity_id=product.product_entity_id,
+                    product_version_id=product.version_id,
+                    product_name=product.name,
+                    quantity=requested.quantity,
+                    unit_amount=requested.unit_amount,
+                )
+            )
+        sale_id = BookSaleId(str(uuid.uuid4()))
+        invoice_number = (
+            f"INV-{str(contract.id)[:8].upper()}-B{str(sale_id)[:12].upper()}"
+        )
+        try:
+            invoice = Invoice.create(
+                tenant_id=command.tenant_id,
+                contract_id=str(contract.id),
+                number=invoice_number,
+                due_date=datetime.now(UTC).date(),
+                amount=sum(
+                    (i.line_amount for i in sale_items), Decimal("0")
+                ).quantize(Decimal("0.01")),
+                line_items=tuple(
+                    InvoiceLineItem(
+                        line_type=InvoiceLineType.BOOKS,
+                        amount=i.line_amount,
+                        description=(
+                            f"{i.product_name} x{i.quantity}"
+                        )[:200],
+                    )
+                    for i in sale_items
+                ),
+            )
+            sale = BookSale.create(
+                tenant_id=command.tenant_id,
+                student_id=enrollment.student_id,
+                enrollment_id=command.enrollment_id,
+                contract_id=str(contract.id),
+                invoice_id=str(invoice.id),
+                currency=contract.currency,
+                items=tuple(sale_items),
+                sold_by=command.sold_by,
+                book_sale_id=sale_id,
+            )
+        except (InvalidFinanceResultError, ValueError) as e:
+            return Result.failure(_handle_domain_error(e))
+        self._sales.add(sale)
+        self._invoices.add(invoice)
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, sale, invoice
+        )
+        return Result.success(_book_sale_dto(sale))
+
+
+class GetBookSaleByIdHandler(
+    QueryHandler[GetBookSaleByIdQuery, Result[BookSaleDTO, Failure]]
+):
+    def __init__(self, sales: BookSaleRepository) -> None:
+        self._sales = sales
+
+    def handle(
+        self, query: GetBookSaleByIdQuery
+    ) -> Result[BookSaleDTO, Failure]:
+        sale = self._sales.get_by_id(BookSaleId(query.book_sale_id))
+        if sale is None or sale.tenant_id != query.tenant_id:
+            return Result.failure(
+                _not_found("BookSale", query.book_sale_id)
+            )
+        return Result.success(_book_sale_dto(sale))
+
+
+class ListBookSalesHandler(
+    QueryHandler[ListBookSalesQuery, Result[list[BookSaleDTO], Failure]]
+):
+    def __init__(self, sales: BookSaleRepository) -> None:
+        self._sales = sales
+
+    def handle(
+        self, query: ListBookSalesQuery
+    ) -> Result[list[BookSaleDTO], Failure]:
+        rows = self._sales.list_by_tenant(
+            query.tenant_id, query.enrollment_id
+        )
+        return Result.success([_book_sale_dto(r) for r in rows])

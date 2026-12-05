@@ -110,4 +110,4 @@ def test_books_migration_is_the_single_head() -> None:
     script = ScriptDirectory.from_config(_config())
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads == ["d8e4f2a6c1b9"]  # chain head moved by S2+S3 (billing accounts)
+    assert heads == ["e9f5a3c2b1d7"]  # chain head moved by S4+S5+S7 (books/refunds)

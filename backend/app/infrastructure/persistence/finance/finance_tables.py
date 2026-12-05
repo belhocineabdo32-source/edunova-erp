@@ -86,6 +86,16 @@ financial_contracts_table = Table(
     # P2 (GC-8, bounded) — audited discount; NULL on legacy rows.
     Column("discount_reason", String(300), nullable=True),
     Column("discount_actor_id", String(36), nullable=True),
+    # S4 (F-DP-03) — the book-package fee captured at contracting time and
+    # the package version it came from. NULL on contracts whose group has
+    # no priced package (and on legacy rows).
+    Column("book_fee", Numeric(12, 2), nullable=True),
+    Column("book_package_version_id", String(36), nullable=True),
+    CheckConstraint(
+        "book_fee IS NULL OR (book_fee >= 0 AND "
+        "book_package_version_id IS NOT NULL)",
+        name="ck_contract_book_fee_provenance",
+    ),
 )
 
 invoices_table = Table(
@@ -233,6 +243,11 @@ refunds_table = Table(
     Column("payment_id", String(36), nullable=True),
     Column("amount", Numeric(12, 2), nullable=False),
     Column("reason", String(500), nullable=False),
+    # S7 — the recorded cause token (CHECK-constrained) alongside the free
+    # text; NULL only on rows recorded before the code was introduced.
+    Column("reason_code", String(32), nullable=True),
+    # S7 — the API identity that recorded the refund; NULL on legacy rows.
+    Column("created_by", String(36), nullable=True),
     # Single ratified token (RT-2 single-step) — no enum, no status
     # machine (ADR-040 §15: status token deferred to implementation
     # review -> plain token column, server-default RECORDED).
@@ -251,4 +266,53 @@ refunds_table = Table(
     UniqueConstraint(
         "tenant_id", "idempotency_key", name="uq_refund_idempotency_per_tenant"
     ),
+    CheckConstraint(
+        "reason_code IS NULL OR reason_code IN "
+        "('DUPLICATE','WITHDRAWAL','OVERPAYMENT','ERROR','GOODWILL','OTHER')",
+        name="ck_refund_reason_code",
+    ),
+)
+
+
+book_sales_table = Table(
+    "book_sales",
+    metadata,
+    # S5 (F-DP-04) — books sold to a student on their existing enrollment
+    # contract. One financial obligation per sale; the unit price is
+    # captured here at sale time (never re-read from the catalogue).
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("student_id", String(36), nullable=False),
+    Column("enrollment_id", String(36), nullable=False),
+    Column("contract_id", String(36), nullable=False),
+    Column("invoice_id", String(36), nullable=False),
+    Column("currency", String(10), nullable=False),
+    Column("total_amount", Numeric(12, 2), nullable=False),
+    Column("sold_at", DateTime(timezone=True), nullable=False),
+    Column("sold_by", String(36), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("version", Integer, nullable=False),
+    CheckConstraint("total_amount >= 0", name="ck_book_sale_total_non_negative"),
+)
+
+book_sale_items_table = Table(
+    "book_sale_items",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("book_sale_id", String(36), nullable=False),
+    # Product identity (entity) + the version whose price was captured.
+    Column("product_entity_id", String(36), nullable=False),
+    Column("product_version_id", String(36), nullable=True),
+    Column("product_name", String(200), nullable=False),
+    Column("quantity", Integer, nullable=False),
+    Column("unit_amount", Numeric(12, 2), nullable=False),
+    Column("line_amount", Numeric(12, 2), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("quantity >= 1", name="ck_book_sale_item_quantity"),
+    CheckConstraint(
+        "unit_amount >= 0 AND line_amount >= 0",
+        name="ck_book_sale_item_amounts",
+    ),
+    Index("ix_book_sale_items_sale", "tenant_id", "book_sale_id"),
 )

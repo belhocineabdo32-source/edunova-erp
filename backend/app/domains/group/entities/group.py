@@ -29,6 +29,7 @@ _MUTABLE_DETAILS = frozenset(
         "min_capacity",
         "max_capacity",
         "is_active",
+        "book_package_id",
     }
 )
 
@@ -44,6 +45,11 @@ class Group(AggregateRoot[GroupId]):
     # D2 optional academic depth: Program/Level are absent, never placeholders.
     program_id: str | None = None
     level_id: str | None = None
+    # S4 (F-DP-03) — the logical book package this group assigns. It points
+    # at ``book_packages.entity_id`` (the logical package), never at a
+    # version: price resolution picks the version effective at contracting
+    # time. ``None`` means the group assigns no package.
+    book_package_id: str | None = None
     code: str
     name: str
     # RATIFIED identifier system: authoritative Educational Segment
@@ -78,6 +84,7 @@ class Group(AggregateRoot[GroupId]):
         name: str,
         program_id: str | None = None,
         level_id: str | None = None,
+        book_package_id: str | None = None,
         segment: str | None = None,
         legacy_source_code: str | None = None,
         branch: str | None = None,
@@ -92,6 +99,7 @@ class Group(AggregateRoot[GroupId]):
             subject_id=subject_id,
             program_id=program_id,
             level_id=level_id,
+            book_package_id=book_package_id,
             code=code,
             segment=segment,
             legacy_source_code=legacy_source_code,
@@ -111,6 +119,7 @@ class Group(AggregateRoot[GroupId]):
                 subject_id=subject_id,
                 program_id=program_id,
                 level_id=level_id,
+                book_package_id=book_package_id,
                 code=code,
                 segment=segment,
                 legacy_source_code=legacy_source_code,

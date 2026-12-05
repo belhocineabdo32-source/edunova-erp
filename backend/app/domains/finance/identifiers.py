@@ -54,3 +54,11 @@ class PaymentAllocationId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "PaymentAllocationId")
         super().__init__(value)
+
+
+class BookSaleId(Identifier[str]):
+    """Strongly typed book-sale identifier (S5 / F-DP-04)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "BookSaleId")
+        super().__init__(value)

@@ -16,6 +16,17 @@ from app.domains.shared.aggregate_root import AggregateRoot
 # not at all); the status column carries this token with a server default.
 REFUND_STATUS_RECORDED = "RECORDED"
 
+# S7 — the recorded cause token. A CHECK constraint in the database
+# carries the same closed set; the free-text ``reason`` stays required.
+REFUND_REASON_CODES = (
+    "DUPLICATE",
+    "WITHDRAWAL",
+    "OVERPAYMENT",
+    "ERROR",
+    "GOODWILL",
+    "OTHER",
+)
+
 
 @dataclass(kw_only=True)
 class Refund(AggregateRoot[RefundId]):
@@ -47,6 +58,11 @@ class Refund(AggregateRoot[RefundId]):
     payment_id: str | None = None
     amount: Decimal
     reason: str
+    # S7 — the recorded cause token alongside the free text; the actor is
+    # the API identity that recorded the fact. Both are NULL on rows
+    # written before this version (no actor is invented for history).
+    reason_code: str | None = None
+    created_by: str | None = None
     status: str = REFUND_STATUS_RECORDED
     return_method: str | None = None
     external_reference: str | None = None
@@ -62,6 +78,9 @@ class Refund(AggregateRoot[RefundId]):
         amount: Decimal,
         reason: str,
         idempotency_key: str,
+        reason_code: str | None = None,
+        created_by: str | None = None,
+        payment_id: str | None = None,
         return_method: str | None = None,
         external_reference: str | None = None,
         refund_id: RefundId | None = None,
@@ -70,9 +89,10 @@ class Refund(AggregateRoot[RefundId]):
 
         Domain-level guards (ADR-040 §8): A-1 amount > 0; RT-3 reason is
         required free text (audit-integrity — an auditable money-out
-        fact must carry its reason, A-9). The A-2 cap (amount <=
-        refundable) is enforced by the application handler against the
-        referenced payments and prior refunds."""
+        fact must carry its reason, A-9). S7 adds the optional closed-set
+        ``reason_code``; the A-2 cap (amount <= refundable) is enforced by
+        the application handler against the referenced payments and prior
+        refunds."""
         if amount <= 0:
             raise InvalidFinanceResultError(
                 "refund amount must be positive"
@@ -81,6 +101,10 @@ class Refund(AggregateRoot[RefundId]):
             raise InvalidFinanceResultError(
                 "refund reason is required"
             )
+        if reason_code is not None and reason_code not in REFUND_REASON_CODES:
+            raise InvalidFinanceResultError(
+                f"Unsupported refund reason code {reason_code!r}"
+            )
         final_id = refund_id or RefundId(str(uuid.uuid4()))
         now = datetime.now(UTC)
         refund = Refund(
@@ -88,9 +112,11 @@ class Refund(AggregateRoot[RefundId]):
             tenant_id=tenant_id,
             contract_id=contract_id,
             invoice_id=invoice_id,
-            payment_id=None,
+            payment_id=payment_id,
             amount=amount,
             reason=reason,
+            reason_code=reason_code,
+            created_by=created_by,
             status=REFUND_STATUS_RECORDED,
             return_method=return_method,
             external_reference=external_reference,
@@ -105,9 +131,11 @@ class Refund(AggregateRoot[RefundId]):
                 tenant_id=tenant_id,
                 contract_id=contract_id,
                 invoice_id=invoice_id,
-                payment_id=None,
+                payment_id=payment_id,
                 amount=amount,
                 reason=reason,
+                reason_code=reason_code,
+                created_by=created_by,
                 status=REFUND_STATUS_RECORDED,
                 return_method=return_method,
                 external_reference=external_reference,

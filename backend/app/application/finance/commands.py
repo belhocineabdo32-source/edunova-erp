@@ -94,15 +94,19 @@ class CreateRefundCommand(Command):
     the existing record (A-7); refunds only on ACTIVE contracts
     (ADR-040 §10 — post-cancel refunds NOT SUPPORTED).
 
-    ``payment_id`` is intentionally NOT part of the v1.1 command —
-    refunds are invoice-scoped in v1.1 (ADR-040 §7: payment_id OPTIONAL
-    nullable; the v1.1 surface never sets it)."""
+    ``payment_id`` is optional: when present it must name a payment of
+    the same invoice and narrows the cap to that payment's remaining
+    refundable (amount - its prior refunds). S7 adds the closed-set
+    ``reason_code`` and the ``created_by`` API identity."""
 
     tenant_id: str
     invoice_id: str
     amount: Decimal
     reason: str
     idempotency_key: str
+    reason_code: str | None = None
+    payment_id: str | None = None
+    created_by: str | None = None
     return_method: str | None = None
     external_reference: str | None = None
 
@@ -173,3 +177,29 @@ class ReverseAllocationCommand(Command):
     allocation_id: str
     actor_id: str
     reason: str
+
+
+@dataclass(frozen=True)
+class BookSaleItemInput:
+    """S5 — one sale line as submitted: the unit price is the sale price."""
+
+    product_entity_id: str
+    quantity: int
+    unit_amount: Decimal
+
+
+@dataclass(frozen=True)
+class RecordBookSaleCommand(Command):
+    """S5 (F-DP-04) — POST /finance/book-sales.
+
+    Records books sold to a student on their existing enrollment contract.
+    The enrollment must have an ACTIVE contract (else 409); every product
+    must resolve to a current version of the enrollment group's level
+    (else 422). The unit price comes from the request and is captured on
+    the sale; no catalogue price is read.
+    """
+
+    tenant_id: str
+    enrollment_id: str
+    items: tuple[BookSaleItemInput, ...]
+    sold_by: str | None = None

@@ -21,6 +21,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from app.domains.program.exceptions import InvalidBookConfigurationError
@@ -41,7 +42,15 @@ _MUTABLE_PRODUCT = frozenset(
     {"level_id", "name", "code", "display_order", "scope_id"}
 )
 _MUTABLE_PACKAGE = frozenset(
-    {"level_id", "name", "code", "description", "display_order"}
+    {
+        "level_id",
+        "name",
+        "code",
+        "description",
+        "display_order",
+        "price_amount",
+        "currency",
+    }
 )
 
 
@@ -250,6 +259,11 @@ class BookPackage(AggregateRoot[BookPackageId]):
     code: BookCode
     description: str | None = None
     display_order: int = 1
+    # S4 (F-DP-03) — the package price lives on the VERSION row so a new
+    # version can carry a new price without rewriting history. ``None``
+    # means "not priced"; a priced version always carries its currency.
+    price_amount: Decimal | None = None
+    currency: str | None = None
     effective_from: date
     status: str = ACTIVE
     created_at: datetime | None = None
@@ -272,6 +286,18 @@ class BookPackage(AggregateRoot[BookPackageId]):
             raise InvalidBookConfigurationError(
                 f"Unsupported package status {self.status!r}"
             )
+        if self.price_amount is not None and self.price_amount < 0:
+            raise InvalidBookConfigurationError(
+                "Package price cannot be negative"
+            )
+        if self.price_amount is not None and not (self.currency or "").strip():
+            raise InvalidBookConfigurationError(
+                "A priced package version must carry its currency"
+            )
+        if self.price_amount is None and self.currency is not None:
+            raise InvalidBookConfigurationError(
+                "Currency cannot be set without a package price"
+            )
 
     @staticmethod
     def create(
@@ -282,6 +308,8 @@ class BookPackage(AggregateRoot[BookPackageId]):
         code: str,
         description: str | None = None,
         display_order: int = 1,
+        price_amount: Decimal | None = None,
+        currency: str | None = None,
         effective_from: date,
         entity_id: str | None = None,
         package_id: BookPackageId | None = None,
@@ -299,6 +327,8 @@ class BookPackage(AggregateRoot[BookPackageId]):
             code=BookCode(code),
             description=description,
             display_order=display_order,
+            price_amount=price_amount,
+            currency=(currency.strip().upper() if currency else None),
             effective_from=effective_from,
             status=ACTIVE,
         )

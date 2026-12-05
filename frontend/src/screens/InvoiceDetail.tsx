@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type FinanceInvoice, type FinancePaymentPayload, type FinanceRefund, type FinanceRefundPayload, type ReceiptItem } from '../api/client'
+import { api, type FinanceInvoice, type FinancePaymentPayload, type FinanceRefund, type FinanceRefundPayload, type ReceiptItem, type RefundReasonCode } from '../api/client'
 import { DetailItem, ErrorState, LoadingState, StatusBadge } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
 import { fmtDA, invoiceStatusLabel, METHOD_LABEL, isInvoiceOverdue } from '../api/financeFormat'
@@ -11,8 +11,19 @@ import { fmtDA, invoiceStatusLabel, METHOD_LABEL, isInvoiceOverdue } from '../ap
 // reference optional. RefundCreate (extra=forbid): amount gt 0,
 // reason* (≤500), idempotency_key* (≤64), return_method?,
 // external_reference? — recording only (EduNova never moves money).
+// S7: an optional closed-set reason_code plus an optional payment anchor
+// (the refundable ceiling is that payment minus its earlier refunds).
 
 const PAYMENT_METHODS = ['CASH', 'CHEQUE', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'WALLET']
+
+const REFUND_REASON_CODES: RefundReasonCode[] = [
+  'DUPLICATE',
+  'WITHDRAWAL',
+  'OVERPAYMENT',
+  'ERROR',
+  'GOODWILL',
+  'OTHER',
+]
 
 // P2 — what an invoice is made of. The backend keeps one line per money
 // component and their sum equals the invoice amount.
@@ -56,6 +67,8 @@ export default function InvoiceDetail() {
   const [payReference, setPayReference] = useState('')
   const [refundAmount, setRefundAmount] = useState('')
   const [refundReason, setRefundReason] = useState('')
+  const [refundCode, setRefundCode] = useState<RefundReasonCode | ''>('')
+  const [refundPaymentId, setRefundPaymentId] = useState('')
   const [refundKey, setRefundKey] = useState('')
   const [refundMethod, setRefundMethod] = useState('')
   const [refundExt, setRefundExt] = useState('')
@@ -118,6 +131,8 @@ export default function InvoiceDetail() {
       amount,
       reason: refundReason.trim(),
       idempotency_key: refundKey.trim(),
+      reason_code: refundCode === '' ? null : refundCode,
+      payment_id: refundPaymentId === '' ? null : refundPaymentId,
       return_method: refundMethod.trim() === '' ? null : refundMethod.trim(),
       external_reference: refundExt.trim() === '' ? null : refundExt.trim(),
     }
@@ -126,7 +141,8 @@ export default function InvoiceDetail() {
     setBusy(false)
     if (!r.ok) { setError(r.error?.message ?? 'Refund failed'); return }
     setNotice('Refund recorded')
-    setRefundAmount(''); setRefundReason(''); setRefundKey(''); setRefundMethod(''); setRefundExt('')
+    setRefundAmount(''); setRefundReason(''); setRefundCode(''); setRefundPaymentId('')
+    setRefundKey(''); setRefundMethod(''); setRefundExt('')
     await load()
   }
 
@@ -232,12 +248,13 @@ export default function InvoiceDetail() {
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Amount</th><th>Reason</th><th>Status</th><th>Created</th></tr>
+              <tr><th>Amount</th><th>Cause</th><th>Reason</th><th>Status</th><th>Created</th></tr>
             </thead>
             <tbody>
               {refunds.map((r) => (
                 <tr key={r.id}>
                   <td>{fmtDA(r.amount)}</td>
+                  <td>{r.reason_code ?? '—'}</td>
                   <td>{r.reason}</td>
                   <td><StatusBadge status={r.status} /></td>
                   <td>{r.created_at ? new Date(r.created_at).toLocaleString() : '—'}</td>
@@ -259,6 +276,30 @@ export default function InvoiceDetail() {
               <div className="field">
                 <label className="label" htmlFor="refund_reason">Reason (required)</label>
                 <input id="refund_reason" className="input" style={{ width: '100%' }} maxLength={500} value={refundReason} onChange={(e) => setRefundReason(e.target.value)} />
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="refund_code">Cause (optional)</label>
+                <select id="refund_code" className="select" style={{ width: '100%' }} value={refundCode} onChange={(e) => setRefundCode(e.target.value as RefundReasonCode | '')}>
+                  <option value="">— Not specified —</option>
+                  {REFUND_REASON_CODES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="refund_payment">Payment (optional)</label>
+                <select id="refund_payment" className="select" style={{ width: '100%' }} value={refundPaymentId} onChange={(e) => setRefundPaymentId(e.target.value)}>
+                  <option value="">Any payment of this invoice</option>
+                  {invoice.payments.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {fmtDA(p.amount)} · {METHOD_LABEL[p.method] ?? p.method}
+                      {p.paid_at ? ` · ${new Date(p.paid_at).toLocaleDateString()}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                  Anchoring limits the refund to that payment minus its earlier refunds.
+                </p>
               </div>
               <div className="field">
                 <label className="label" htmlFor="refund_key">Idempotency key (required)</label>

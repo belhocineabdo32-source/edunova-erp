@@ -557,7 +557,7 @@ def test_guardian_migration_is_single_head() -> None:
     # nullable identity-only ``admission_requests.guardian_id`` — the FK
     # whose target this revision created. This one is no longer the tip; the
     # invariant it still guards is that there is exactly ONE.
-    assert heads == ["d8e4f2a6c1b9"]  # chain head moved by S2+S3 (billing accounts)
+    assert heads == ["e9f5a3c2b1d7"]  # chain head moved by S4+S5+S7 (books/refunds)
     assert script.get_revision("b8c9d0e1f2a3").down_revision == NEW_REVISION
 
 

@@ -6,6 +6,7 @@ Pydantic request/response models. NOTE: no ISBN field exists anywhere
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
@@ -69,6 +70,11 @@ class BookPackageCreate(BaseModel):
     code: str = Field(min_length=1, max_length=20)
     description: str | None = Field(default=None, max_length=255)
     display_order: int = Field(default=1, ge=1)
+    # S4 (F-DP-03) — the version price; both omitted = configuration only.
+    price_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    currency: str | None = Field(default=None, max_length=10)
     effective_from: date
     items: list[BookPackageItemCreate] = Field(default_factory=list)
 
@@ -93,6 +99,8 @@ class BookPackageVersionResponse(BaseModel):
     code: str
     description: str | None
     display_order: int
+    price_amount: Decimal | None = None
+    currency: str | None = None
     effective_from: date
     status: str
     is_current: bool

@@ -23,6 +23,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    Numeric,
     String,
     Table,
     UniqueConstraint,
@@ -102,6 +103,11 @@ book_packages_table = Table(
     Column("code", String(20), nullable=False),
     Column("description", String(255), nullable=True),
     Column("display_order", Integer, nullable=False),
+    # S4 (F-DP-03) — price carried by the package VERSION. NULL means "no
+    # price recorded" (legacy/configuration-only rows); a priced row always
+    # carries its currency. Numeric(12,2) matches the Finance money types.
+    Column("price_amount", Numeric(12, 2), nullable=True),
+    Column("currency", String(10), nullable=True),
     Column("effective_from", Date, nullable=False),
     Column("status", String(20), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),

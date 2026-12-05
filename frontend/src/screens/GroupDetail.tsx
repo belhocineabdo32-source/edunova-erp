@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, type Group, type Lesson, type Enrollment, type Student, type Subject, type Program, type LevelRef, type Curriculum, type GroupTeacherAssignment, type AssignmentRoleValue } from '../api/client'
+import { api, type BookPackageVersion, type Group, type Lesson, type Enrollment, type Student, type Subject, type Program, type LevelRef, type Curriculum, type GroupTeacherAssignment, type AssignmentRoleValue } from '../api/client'
 import { lessonDateLabel, lessonDay, minuteOfDay, timeRangeLabel } from '../api/lessonTime'
 import { DetailItem, EmptyState, ErrorState, LoadingState, StatusBadge, STATUS_LABELS, TEACHER_ASSIGNMENT_ROLE_LABELS, teacherRoleLabel } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
@@ -55,6 +55,9 @@ export default function GroupDetail() {
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
   const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
   const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  // S4 — the assigned book package is readable only under books.view; with
+  // no permission the row stays an honest em dash.
+  const canViewBooks = user?.permissions?.includes('books.view') ?? false
   const canViewStudents = user?.permissions?.includes('students.view') ?? false
   // ACT-28: gates NAME RESOLUTION only (P-06). The assignment surface itself is
   // `groups.*`; a coordinator without `teachers.view` still sees and manages
@@ -67,6 +70,7 @@ export default function GroupDetail() {
   const [programMap, setProgramMap] = useState<Map<string, string>>(new Map())
   const [curriculumMap, setCurriculumMap] = useState<Map<string, string>>(new Map())
   const [levelMap, setLevelMap] = useState<Map<string, string>>(new Map())
+  const [packageMap, setPackageMap] = useState<Map<string, string>>(new Map())
   const [levelsRef, setLevelsRef] = useState<LevelRef[]>([])
   const [studentMap, setStudentMap] = useState<Map<string, string>>(new Map())
   // ACT-28 — the Group-owned teacher assignment. `teacherMap` retains ONLY
@@ -187,6 +191,35 @@ export default function GroupDetail() {
     Promise.all(tasks).catch(() => { /* maps stay empty → raw-id fallback */ })
   }, [groupId, canViewSubjects, canViewPrograms, canViewCurricula, canViewLevels, canViewStudents, canViewTeachers])
 
+  // S4 — label the assigned book package from the level's current package
+  // list (the assignment is the logical entity_id). Failures leave the map
+  // empty; the row then reads honestly rather than guessing a name.
+  useEffect(() => {
+    const levelId = group?.level_id
+    if (!canViewBooks || !levelId) {
+      setPackageMap(new Map())
+      return
+    }
+    const loadPackages = async () => {
+      const r = await api.get<BookPackageVersion[]>(
+        `/api/v1/book-packages?level_id=${encodeURIComponent(levelId)}`,
+      )
+      if (r.ok && Array.isArray(r.data)) {
+        setPackageMap(
+          new Map(
+            r.data.map((p) => [
+              p.entity_id,
+              [codeName(p.code, p.name), p.price_amount != null ? `(${p.price_amount} ${p.currency ?? ''})` : '']
+                .filter(Boolean)
+                .join(' '),
+            ]),
+          ),
+        )
+      }
+    }
+    void loadPackages()
+  }, [group?.level_id, canViewBooks])
+
   const transition = async (target: string) => {
     if (!groupId) return
     if ((target === 'COMPLETED' || target === 'ARCHIVED') && !window.confirm(`Move this group to ${statusLabel(target)}? ${target === 'ARCHIVED' ? 'Archiving is final.' : ''}`)) {
@@ -262,6 +295,9 @@ export default function GroupDetail() {
   const levelLabel = refLabel(levelMap, group.level_id)
   const levelRef = group.level_id ? levelsRef.find((lv) => lv.id === group.level_id) : undefined
   const curriculum = refLabel(curriculumMap, levelRef?.curriculum_id)
+  const bookPackage = group.book_package_id
+    ? (packageMap.get(group.book_package_id) ?? 'Assigned package')
+    : '—'
 
   // Chronological by instant, so the schedule reads as a schedule. Undated and
   // untimed rows sort last rather than opening the table.
@@ -315,6 +351,7 @@ export default function GroupDetail() {
           <DetailItem label="Program" value={program} />
           <DetailItem label="Curriculum" value={curriculum} />
           <DetailItem label="Level" value={levelLabel} />
+          <DetailItem label="Book package" value={canViewBooks ? bookPackage : '—'} />
         </div>
         {canUpdate && (GROUP_TRANSITIONS[group.status ?? ''] ?? []).length > 0 ? (
           <div className="toolbar" style={{ marginTop: 12, padding: 0 }}>

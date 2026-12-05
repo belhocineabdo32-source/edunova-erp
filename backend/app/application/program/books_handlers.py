@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 
 from app.application.unit_of_work import UnitOfWork
 from app.domains.program.entities.books import (
@@ -442,6 +443,8 @@ class CreateBookPackageCommand:
     code: str
     description: str | None = None
     display_order: int = 1
+    price_amount: Decimal | None = None
+    currency: str | None = None
     effective_from: date = field(default_factory=_today)
     product_entity_ids: list[str] = field(default_factory=list)
     created_by: str | None = None
@@ -456,6 +459,8 @@ class PrepareBookPackageVersionCommand:
     code: str
     description: str | None = None
     display_order: int = 1
+    price_amount: Decimal | None = None
+    currency: str | None = None
     effective_from: date = field(default_factory=_today)
     product_entity_ids: list[str] = field(default_factory=list)
     created_by: str | None = None
@@ -564,6 +569,8 @@ class CreateBookPackageHandler:
                 code=command.code,
                 description=command.description,
                 display_order=command.display_order,
+                price_amount=command.price_amount,
+                currency=command.currency,
                 effective_from=command.effective_from,
             )
         except InvalidBookConfigurationError as exc:
@@ -649,6 +656,8 @@ class PrepareBookPackageVersionHandler:
                 code=command.code,
                 description=command.description,
                 display_order=command.display_order,
+                price_amount=command.price_amount,
+                currency=command.currency,
                 effective_from=command.effective_from,
             )
         except InvalidBookConfigurationError as exc:

@@ -81,6 +81,8 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/finance/accounts', label: 'Student Accounts', icon: '💳', permission: 'finance.contract_view' },
       { to: '/finance/contracts', label: 'Contracts', icon: '📄', permission: 'finance.contract_view' },
       { to: '/finance/invoices', label: 'Invoices', icon: '🧾', permission: 'finance.invoice_view' },
+      { to: '/finance/book-sales', label: 'Book Sales', icon: '📚', permission: 'finance.book_sale_view' },
+      { to: '/finance/billing-accounts', label: 'Billing Accounts', icon: '🏦', permission: 'finance.billing_account_view' },
       { to: '/receipts', label: 'Receipts', icon: '🧾', permission: 'receipt.view' },
     ],
   },

@@ -15,6 +15,8 @@ class GroupCreated(DomainEvent):
     # Program/Level; it is never replaced by a placeholder.
     program_id: str | None = None
     level_id: str | None = None
+    # S4 (F-DP-03) — additive: the assigned logical book package, if any.
+    book_package_id: str | None = None
     code: str
     # RATIFIED identifier system — additive defaults keep legacy
     # instantiations/consumers compatible.

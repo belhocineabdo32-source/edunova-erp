@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type Curriculum, type EducationalSegmentValue, type Group, type GroupPayload, type LevelRef, type Program, type Subject } from '../api/client'
+import { api, type BookPackageVersion, type Curriculum, type EducationalSegmentValue, type Group, type GroupPayload, type LevelRef, type Program, type Subject } from '../api/client'
 import { buildLevelContext, creatableOptions, programsForSubject, UNASSIGNED_SUBJECT_MARKER } from '../api/academicContext'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui'
 import { useAuth } from '../auth/AuthContext'
@@ -38,6 +38,7 @@ const EMPTY = {
   program_id: '',
   curriculum_id: '',
   level_id: '',
+  book_package_id: '',
 }
 
 export default function GroupForm() {
@@ -55,6 +56,9 @@ export default function GroupForm() {
   const canViewPrograms = user?.permissions?.includes('programs.view') ?? false
   const canViewCurricula = user?.permissions?.includes('curriculum.view') ?? false
   const canViewLevels = user?.permissions?.includes('levels.view') ?? false
+  // S4 — the optional package assignment is readable under books.view and
+  // saved through the group's own create/update permission.
+  const canViewBooks = user?.permissions?.includes('books.view') ?? false
   const canLoadRefs = canViewSubjects || canViewPrograms || canViewCurricula || canViewLevels
 
   const [form, setForm] = useState({ ...EMPTY })
@@ -67,6 +71,7 @@ export default function GroupForm() {
   const [programs, setPrograms] = useState<Program[] | null>(null)
   const [curricula, setCurricula] = useState<Curriculum[] | null>(null)
   const [levels, setLevels] = useState<LevelRef[] | null>(null)
+  const [packages, setPackages] = useState<BookPackageVersion[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -87,6 +92,20 @@ export default function GroupForm() {
     }
     void loadRefs()
   }, [canLoadRefs, canViewSubjects, canViewPrograms, canViewCurricula, canViewLevels])
+
+  useEffect(() => {
+    if (!canViewBooks || !form.level_id) {
+      setPackages([])
+      return
+    }
+    const loadPackages = async () => {
+      const r = await api.get<BookPackageVersion[]>(
+        `/api/v1/book-packages?level_id=${encodeURIComponent(form.level_id)}`,
+      )
+      setPackages(r.ok && Array.isArray(r.data) ? r.data : [])
+    }
+    void loadPackages()
+  }, [canViewBooks, form.level_id])
 
   useEffect(() => {
     if (!isEdit || !groupId) return
@@ -112,6 +131,7 @@ export default function GroupForm() {
         program_id: g.program_id ?? '',
         curriculum_id: '',
         level_id: g.level_id ?? '',
+        book_package_id: g.book_package_id ?? '',
       })
     }
     void load()
@@ -236,9 +256,16 @@ export default function GroupForm() {
       if (form.level_id) {
         payload.level_id = form.level_id
       }
+      if (form.book_package_id) {
+        payload.book_package_id = form.book_package_id
+      }
       if (form.segment) {
         payload.segment = form.segment as EducationalSegmentValue
       }
+    } else if (initial && form.book_package_id !== (initial.book_package_id ?? '')) {
+      // S4 — assigning, replacing or clearing the package is an explicit
+      // update; an untouched select sends nothing.
+      payload.book_package_id = form.book_package_id || null
     }
     const r = isEdit
       ? await api.put<Group>(`/api/v1/groups/${groupId}`, payload)
@@ -325,7 +352,7 @@ export default function GroupForm() {
                   // R-2.2: the Subject narrows the Program list, so the three
                   // downstream selections are cleared with it.
                   set('subject_id')(e)
-                  setForm((f) => ({ ...f, program_id: '', curriculum_id: '', level_id: '' }))
+                  setForm((f) => ({ ...f, program_id: '', curriculum_id: '', level_id: '', book_package_id: '' }))
                 }}>
                   <option value="">Select subject</option>
                   {subjectOptions.map((s) => (
@@ -343,7 +370,7 @@ export default function GroupForm() {
                   disabled={!form.subject_id || !canViewPrograms}
                   onChange={(e) => {
                     set('program_id')(e)
-                    setForm((f) => ({ ...f, curriculum_id: '', level_id: '' }))
+                    setForm((f) => ({ ...f, curriculum_id: '', level_id: '', book_package_id: '' }))
                   }}
                 >
                   <option value="">No program</option>
@@ -365,7 +392,7 @@ export default function GroupForm() {
                   disabled={!form.program_id || !canViewCurricula}
                   onChange={(e) => {
                     set('curriculum_id')(e)
-                    setForm((f) => ({ ...f, level_id: '' }))
+                    setForm((f) => ({ ...f, level_id: '', book_package_id: '' }))
                   }}
                 >
                   <option value="">No curriculum</option>
@@ -385,7 +412,11 @@ export default function GroupForm() {
                   style={{ width: '100%' }}
                   value={form.level_id}
                   disabled={!form.program_id || !form.curriculum_id || !canViewLevels}
-                  onChange={set('level_id')}
+                  onChange={(e) => {
+                    set('level_id')(e)
+                    // S4 — a package belongs to one level: a new level clears it.
+                    setForm((f) => ({ ...f, book_package_id: '' }))
+                  }}
                 >
                   <option value="">No level</option>
                   {levelOptions.map((l) => (
@@ -406,6 +437,35 @@ export default function GroupForm() {
                 </select>
               </div>
             </>
+          ) : null}
+          {canViewBooks && form.level_id ? (
+            <div className="field">
+              <label className="label" htmlFor="book_package_id">Book package</label>
+              <select
+                id="book_package_id"
+                className="select"
+                style={{ width: '100%' }}
+                value={form.book_package_id}
+                onChange={set('book_package_id')}
+              >
+                <option value="">No package</option>
+                {form.book_package_id &&
+                !packages.some((p) => p.entity_id === form.book_package_id) ? (
+                  <option value={form.book_package_id}>Currently assigned package</option>
+                ) : null}
+                {packages.map((p) => (
+                  <option key={p.entity_id} value={p.entity_id}>
+                    {p.code} · {p.name}
+                    {p.price_amount != null ? ` — ${p.price_amount} ${p.currency ?? ''}`.trimEnd() : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="text-muted" style={{ marginTop: 4, fontSize: 13 }}>
+                Optional — the priced package this group&apos;s contracts capture as the book fee.
+                The price is read when the contract is created; changing it later never rewrites
+                existing contracts.
+              </p>
+            </div>
           ) : null}
         </div>
         {!isEdit && form.segment ? (

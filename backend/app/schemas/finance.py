@@ -88,6 +88,11 @@ class RefundCreate(BaseModel):
     invoice_id: str
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     reason: str = Field(max_length=500)
+    # S7 — the optional closed-set cause token; the free text stays
+    # required. ``payment_id`` narrows the refund to one payment of the
+    # invoice; ``created_by`` is server-side (the API identity).
+    reason_code: str | None = Field(default=None, max_length=32)
+    payment_id: str | None = None
     idempotency_key: str = Field(max_length=64)
     return_method: str | None = Field(default=None, max_length=20)
     external_reference: str | None = Field(default=None, max_length=100)
@@ -103,15 +108,63 @@ class RefundResponse(BaseModel):
     payment_id: str | None = None
     amount: Decimal
     reason: str
+    reason_code: str | None = None
+    created_by: str | None = None
     status: str
     return_method: str | None = None
     external_reference: str | None = None
     created_at: datetime | None = None
 
 
+class BookSaleItemCreate(BaseModel):
+    """S5 — one line: the unit price is the sale price (not catalogue)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    product_entity_id: str
+    quantity: int = Field(ge=1)
+    unit_amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class BookSaleCreate(BaseModel):
+    """S5 (F-DP-04) — POST /finance/book-sales payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enrollment_id: str
+    items: list[BookSaleItemCreate] = Field(min_length=1)
+
+
+class BookSaleItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    product_entity_id: str
+    product_version_id: str | None = None
+    product_name: str
+    quantity: int
+    unit_amount: Decimal
+    line_amount: Decimal
+
+
+class BookSaleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    student_id: str
+    enrollment_id: str
+    contract_id: str
+    invoice_id: str
+    currency: str
+    total_amount: Decimal
+    sold_at: datetime
+    sold_by: str | None = None
+    created_at: datetime | None = None
+    items: list[BookSaleItemResponse] = []
+
+
 class InvoiceLineResponse(BaseModel):
     """P2 — one money component of an invoice (BR-FIN-007)."""
-
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -161,6 +214,9 @@ class ContractResponse(BaseModel):
     # P2 — the audited discount; null on legacy rows.
     discount_reason: str | None = None
     discount_actor_id: str | None = None
+    # S4 (F-DP-03) — the captured book-package fee and version provenance.
+    book_fee: Decimal | None = None
+    book_package_version_id: str | None = None
 
 
 class StudentAccountResponse(BaseModel):

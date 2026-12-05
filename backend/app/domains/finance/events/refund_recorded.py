@@ -28,6 +28,8 @@ class RefundRecorded(DomainEvent):
     amount: Decimal
     reason: str
     status: str
+    reason_code: str | None = None
+    created_by: str | None = None
     return_method: str | None
     external_reference: str | None
     idempotency_key: str

@@ -24,6 +24,8 @@ class GroupDTO:
     updated_by: str | None = None
     segment: str | None = None
     legacy_source_code: str | None = None
+    # S4 (F-DP-03) — assigned logical book package (``entity_id``).
+    book_package_id: str | None = None
 
 
 @dataclass(frozen=True)

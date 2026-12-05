@@ -413,6 +413,8 @@ def _package_response(
         name=package.name, code=package.code.value,
         description=package.description,
         display_order=package.display_order,
+        price_amount=package.price_amount,
+        currency=package.currency,
         effective_from=package.effective_from, status=package.status,
         is_current=(
             current is not None and str(current.id) == str(package.id)
@@ -493,6 +495,8 @@ def create_book_package(
             tenant_id=tenant_id, level_id=data.level_id, name=data.name,
             code=data.code, description=data.description,
             display_order=data.display_order,
+            price_amount=data.price_amount,
+            currency=data.currency,
             effective_from=data.effective_from,
             product_entity_ids=[i.product_entity_id for i in data.items],
         ),
@@ -527,6 +531,8 @@ def prepare_book_package_version(
             level_id=data.level_id, name=data.name, code=data.code,
             description=data.description,
             display_order=data.display_order,
+            price_amount=data.price_amount,
+            currency=data.currency,
             effective_from=data.effective_from,
             product_entity_ids=[i.product_entity_id for i in data.items],
         ),

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 from app.domains.finance.entities.billing_account import BillingAccount
+from app.domains.finance.entities.book_sale import BookSale, BookSaleItem
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.invoice_line import InvoiceLine
@@ -11,6 +13,7 @@ from app.domains.finance.entities.payment_allocation import PaymentAllocation
 from app.domains.finance.entities.refund import Refund
 from app.domains.finance.identifiers import (
     BillingAccountId,
+    BookSaleId,
     FinancialContractId,
     InvoiceId,
     PaymentAllocationId,
@@ -46,6 +49,8 @@ def row_to_contract(row) -> FinancialContract:
         monthly_amount=row["monthly_amount"],
         discount_reason=row["discount_reason"],
         discount_actor_id=row["discount_actor_id"],
+        book_fee=row["book_fee"],
+        book_package_version_id=row["book_package_version_id"],
     )
     contract._version = row["version"]
     contract._base_version = row["version"]
@@ -71,6 +76,8 @@ def contract_to_row(contract: FinancialContract, *, tenant_id: str) -> dict:
         "monthly_amount": contract.monthly_amount,
         "discount_reason": contract.discount_reason,
         "discount_actor_id": contract.discount_actor_id,
+        "book_fee": contract.book_fee,
+        "book_package_version_id": contract.book_package_version_id,
     }
 
 
@@ -180,6 +187,8 @@ def row_to_refund(row) -> Refund:
         payment_id=row["payment_id"],
         amount=row["amount"],
         reason=row["reason"],
+        reason_code=row["reason_code"],
+        created_by=row["created_by"],
         status=row["status"],
         return_method=row["return_method"],
         external_reference=row["external_reference"],
@@ -202,6 +211,8 @@ def refund_to_row(refund: Refund, *, tenant_id: str) -> dict:
         "payment_id": refund.payment_id,
         "amount": refund.amount,
         "reason": refund.reason,
+        "reason_code": refund.reason_code,
+        "created_by": refund.created_by,
         "status": refund.status,
         "return_method": refund.return_method,
         "external_reference": refund.external_reference,
@@ -277,4 +288,72 @@ def payment_allocation_to_row(
         "created_at": allocation.created_at or datetime.now(UTC),
         "reversal_of_id": allocation.reversal_of_id,
         "version": allocation.version,
+    }
+
+
+def row_to_book_sale(row, items) -> BookSale:
+    """S5 zero-translation mapper — the sale row plus its captured lines.
+
+    Restores version/base version (certified mapper precedent). Lines are
+    read separately and passed in; they have no lifecycle of their own.
+    """
+    sale = BookSale(
+        id=BookSaleId(row["id"]),
+        tenant_id=row["tenant_id"],
+        student_id=row["student_id"],
+        enrollment_id=row["enrollment_id"],
+        contract_id=row["contract_id"],
+        invoice_id=row["invoice_id"],
+        currency=row["currency"],
+        total_amount=row["total_amount"],
+        sold_at=row["sold_at"],
+        sold_by=row["sold_by"],
+        items=tuple(
+            BookSaleItem(
+                product_entity_id=item["product_entity_id"],
+                product_version_id=item["product_version_id"],
+                product_name=item["product_name"],
+                quantity=item["quantity"],
+                unit_amount=item["unit_amount"],
+            )
+            for item in items
+        ),
+        created_at=row["created_at"],
+    )
+    sale._version = row["version"]
+    sale._base_version = row["version"]
+    return sale
+
+
+def book_sale_to_row(sale: BookSale, *, tenant_id: str) -> dict:
+    return {
+        "id": str(sale.id),
+        "tenant_id": tenant_id,
+        "student_id": sale.student_id,
+        "enrollment_id": sale.enrollment_id,
+        "contract_id": sale.contract_id,
+        "invoice_id": sale.invoice_id,
+        "currency": sale.currency,
+        "total_amount": sale.total_amount,
+        "sold_at": sale.sold_at,
+        "sold_by": sale.sold_by,
+        "created_at": sale.created_at or datetime.now(UTC),
+        "version": sale.version,
+    }
+
+
+def book_sale_item_to_row(
+    item: BookSaleItem, *, tenant_id: str, book_sale_id: str
+) -> dict:
+    return {
+        "id": str(uuid.uuid4()),
+        "tenant_id": tenant_id,
+        "book_sale_id": book_sale_id,
+        "product_entity_id": item.product_entity_id,
+        "product_version_id": item.product_version_id,
+        "product_name": item.product_name,
+        "quantity": item.quantity,
+        "unit_amount": item.unit_amount,
+        "line_amount": item.line_amount,
+        "created_at": datetime.now(UTC),
     }

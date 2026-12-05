@@ -44,13 +44,14 @@ export default function BookPackagesList() {
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <table className="table">
             <thead>
-              <tr><th>Code</th><th>Name</th><th>Description</th><th>Effective from</th><th>Status</th><th></th></tr>
+              <tr><th>Code</th><th>Name</th><th>Price</th><th>Description</th><th>Effective from</th><th>Status</th><th></th></tr>
             </thead>
             <tbody>
               {packages.map((k) => (
                 <tr key={k.entity_id}>
                   <td>{k.code}</td>
                   <td>{k.name}</td>
+                  <td>{k.price_amount != null ? `${k.price_amount} ${k.currency ?? ''}`.trim() : '—'}</td>
                   <td>{k.description ?? '—'}</td>
                   <td>{k.effective_from}{k.is_current ? ' · Current' : ''}</td>
                   <td><StatusBadge status={k.status} /></td>

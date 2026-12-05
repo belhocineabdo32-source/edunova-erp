@@ -14,13 +14,25 @@ export function fmtDA(v: number | string | null | undefined): string {
   return `${grouped} DA`
 }
 
-/** Contract total. A legacy contract is `base − discount + fee`; a monthly
- * contract (ADR-048) has no single total, so it is what was invoiced. */
+/** Contract total. A legacy contract is `base − discount + fee + captured
+ * book-package fee`, plus any standalone book-sale invoice (S5 — those are
+ * separate BOOKS-only invoices on the same contract, recognized by their
+ * `INV-XXXXXXXX-B<token>` number). A monthly contract (ADR-048) has no single
+ * total, so it is what was invoiced. */
 export function contractTotal(c: FinanceContract): number {
   if (c.monthly_amount !== null && c.monthly_amount !== undefined) {
     return (c.invoices ?? []).reduce((sum, inv) => sum + Number(inv.amount ?? 0), 0)
   }
-  return Number(c.base_amount ?? 0) - Number(c.discount_amount ?? 0) + Number(c.registration_fee ?? 0)
+  const bookSales = (c.invoices ?? [])
+    .filter((inv) => /-B[A-Z0-9]{1,32}$/.test(inv.number ?? ''))
+    .reduce((sum, inv) => sum + Number(inv.amount ?? 0), 0)
+  return (
+    Number(c.base_amount ?? 0) -
+    Number(c.discount_amount ?? 0) +
+    Number(c.registration_fee ?? 0) +
+    Number(c.book_fee ?? 0) +
+    bookSales
+  )
 }
 
 /** Sum of invoice balances = the outstanding/remaining amount. */

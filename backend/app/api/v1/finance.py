@@ -80,6 +80,7 @@ from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.commands import (
     AddBillingAccountMemberCommand,
     AllocatePaymentCommand,
+    BookSaleItemInput,
     CancelContractCommand,
     CloseBillingAccountCommand,
     CreateBillingAccountCommand,
@@ -87,6 +88,7 @@ from app.application.finance.commands import (
     CreateRefundCommand,
     IssuePeriodInvoicesCommand,
     RecordAccountPaymentCommand,
+    RecordBookSaleCommand,
     RecordPaymentCommand,
     RemoveBillingAccountMemberCommand,
     ReverseAllocationCommand,
@@ -95,6 +97,7 @@ from app.application.finance.dtos import (
     AllocationProposalDTO,
     BillingAccountDTO,
     BillingPeriodSummaryDTO,
+    BookSaleDTO,
     ContractDTO,
     InvoiceDTO,
     PaymentAllocationDTO,
@@ -112,6 +115,7 @@ from app.application.finance.handlers import (
     CreateRefundHandler,
     GetBillingAccountByIdHandler,
     GetAllocationProposalHandler,
+    GetBookSaleByIdHandler,
     GetContractByEnrollmentHandler,
     GetContractByIdHandler,
     GetInvoiceByIdHandler,
@@ -119,6 +123,7 @@ from app.application.finance.handlers import (
     IssuePeriodInvoicesHandler,
     ListAllocationsByAccountHandler,
     ListBillingAccountsHandler,
+    ListBookSalesHandler,
     ListContractsHandler,
     ListInvoicesByContractHandler,
     ListInvoicesHandler,
@@ -127,6 +132,7 @@ from app.application.finance.handlers import (
     ListRefundsByInvoiceHandler,
     ListStudentAccountsHandler,
     RecordAccountPaymentHandler,
+    RecordBookSaleHandler,
     RecordPaymentHandler,
     RemoveBillingAccountMemberHandler,
     ReverseAllocationHandler,
@@ -135,12 +141,14 @@ from app.application.finance.handlers import (
 from app.application.finance.queries import (
     GetAllocationProposalQuery,
     GetBillingAccountByIdQuery,
+    GetBookSaleByIdQuery,
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
     GetRefundByIdQuery,
     ListAllocationsByAccountQuery,
     ListBillingAccountsQuery,
+    ListBookSalesQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
@@ -152,6 +160,7 @@ from app.application.finance.queries import (
 from app.db.session import get_db
 from app.domains.finance.identifiers import (
     BillingAccountId,
+    BookSaleId,
     FinancialContractId,
     InvoiceId,
     PaymentAllocationId,
@@ -168,8 +177,17 @@ from app.infrastructure.persistence.finance.allocation_proposal_read_model impor
 from app.infrastructure.persistence.finance.billing_account_repository import (
     SqlAlchemyBillingAccountRepository,
 )
+from app.infrastructure.persistence.finance.book_sale_catalog_read_model import (
+    SqlAlchemyBookSaleCatalogReadModel,
+)
+from app.infrastructure.persistence.finance.book_sale_repository import (
+    SqlAlchemyBookSaleRepository,
+)
 from app.infrastructure.persistence.finance.financial_contract_repository import (
     SqlAlchemyFinancialContractRepository,
+)
+from app.infrastructure.persistence.finance.group_package_price_read_model import (
+    SqlAlchemyGroupPackagePriceReadModel,
 )
 from app.infrastructure.persistence.finance.invoice_repository import (
     SqlAlchemyInvoiceRepository,
@@ -203,6 +221,9 @@ from app.schemas.finance import (
     BillingPeriodIssueRequest,
     BillingPeriodPreviewResponse,
     BillingPeriodResponse,
+    BookSaleCreate,
+    BookSaleItemResponse,
+    BookSaleResponse,
     ContractCreate,
     ContractResponse,
     InvoiceLineResponse,
@@ -305,10 +326,39 @@ def _to_refund_response(dto: RefundDTO) -> RefundResponse:
         payment_id=dto.payment_id,
         amount=dto.amount,
         reason=dto.reason,
+        reason_code=dto.reason_code,
+        created_by=dto.created_by,
         status=dto.status,
         return_method=dto.return_method,
         external_reference=dto.external_reference,
         created_at=dto.created_at,
+    )
+
+
+def _to_book_sale_response(dto: BookSaleDTO) -> BookSaleResponse:
+    return BookSaleResponse(
+        id=dto.id,
+        school_id=dto.tenant_id,
+        student_id=dto.student_id,
+        enrollment_id=dto.enrollment_id,
+        contract_id=dto.contract_id,
+        invoice_id=dto.invoice_id,
+        currency=dto.currency,
+        total_amount=dto.total_amount,
+        sold_at=dto.sold_at,
+        sold_by=dto.sold_by,
+        created_at=dto.created_at,
+        items=[
+            BookSaleItemResponse(
+                product_entity_id=i.product_entity_id,
+                product_version_id=i.product_version_id,
+                product_name=i.product_name,
+                quantity=i.quantity,
+                unit_amount=i.unit_amount,
+                line_amount=i.line_amount,
+            )
+            for i in dto.items
+        ],
     )
 
 
@@ -360,6 +410,8 @@ def _to_contract_response(dto: ContractDTO) -> ContractResponse:
         monthly_amount=dto.monthly_amount,
         discount_reason=dto.discount_reason,
         discount_actor_id=dto.discount_actor_id,
+        book_fee=dto.book_fee,
+        book_package_version_id=dto.book_package_version_id,
     )
 
 
@@ -429,6 +481,10 @@ def _refund_repo(db: Session, tenant_id: str):
     return SqlAlchemyRefundRepository(db, tenant_id=tenant_id)
 
 
+def _book_sale_repo(db: Session, tenant_id: str):
+    return SqlAlchemyBookSaleRepository(db, tenant_id=tenant_id)
+
+
 def _account_repo(db: Session, tenant_id: str):
     return SqlAlchemyBillingAccountRepository(db, tenant_id=tenant_id)
 
@@ -454,6 +510,11 @@ def _fail(result: Result[object, Failure]) -> HTTPException:
         return HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=detail)
     if code == "VALIDATION":
         return HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail=detail)
+    if code == "UNPROCESSABLE":
+        return HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=detail,
+        )
     return HTTPException(
         status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail,
     )
@@ -521,6 +582,22 @@ def _probe_refund_owned(
         )
     if refund.tenant_id != tenant_id:
         raise ForbiddenHTTP("You do not have access to this refund")
+
+
+def _probe_book_sale_owned(
+    db: Session, book_sale_id: str, tenant_id: str
+) -> None:
+    """ID-008A ownership probe (book-sale path, S5)."""
+    sale = SqlAlchemyBookSaleRepository(db).get_by_id(
+        BookSaleId(book_sale_id)
+    )
+    if sale is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="BookSale not found",
+        )
+    if sale.tenant_id != tenant_id:
+        raise ForbiddenHTTP("You do not have access to this book sale")
 
 
 def _probe_account_owned(
@@ -625,6 +702,7 @@ def create_contract(
                 publisher,
                 DomainEventDispatcher(),
                 _default_validator(db),
+                SqlAlchemyGroupPackagePriceReadModel(db),
             ),
             CreateContractCommand(
                 tenant_id=tenant_id,
@@ -977,6 +1055,9 @@ def create_refund(
             invoice_id=data.invoice_id,
             amount=data.amount,
             reason=data.reason,
+            reason_code=data.reason_code,
+            payment_id=data.payment_id,
+            created_by=_current_user_id(current_user),
             idempotency_key=data.idempotency_key,
             return_method=data.return_method,
             external_reference=data.external_reference,
@@ -1057,6 +1138,104 @@ def list_contract_refunds(
         ),
     )
     return [_to_refund_response(d) for d in dtos]
+
+
+# ---------------------------------------------------------------------------
+# S5 (F-DP-04) — book sales
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/finance/book-sales",
+    response_model=BookSaleResponse,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def record_book_sale(
+    data: BookSaleCreate,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.book_sale_create")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """S5 — record books sold on the enrollment's existing ACTIVE contract.
+
+    The sale is one financial obligation expressed as a BOOKS-only
+    invoice; the unit price is captured from the request, never read from
+    the catalogue. A product must be a current version of the enrollment
+    group's level (else 422); no ACTIVE contract -> 409."""
+    return _to_book_sale_response(
+        _run_command(
+            RecordBookSaleHandler(
+                _contract_repo(db, tenant_id),
+                _invoice_repo(db, tenant_id),
+                _book_sale_repo(db, tenant_id),
+                EnrollmentRepository(db),
+                SqlAlchemyBookSaleCatalogReadModel(db),
+                SessionUnitOfWork(db),
+                InMemoryEventPublisher(),
+                DomainEventDispatcher(),
+            ),
+            RecordBookSaleCommand(
+                tenant_id=tenant_id,
+                enrollment_id=data.enrollment_id,
+                items=tuple(
+                    BookSaleItemInput(
+                        product_entity_id=i.product_entity_id,
+                        quantity=i.quantity,
+                        unit_amount=i.unit_amount,
+                    )
+                    for i in data.items
+                ),
+                sold_by=_current_user_id(current_user),
+            ),
+        )
+    )
+
+
+@router.get(
+    "/finance/book-sales",
+    response_model=list[BookSaleResponse],
+)
+def list_book_sales(
+    enrollment_id: str | None = None,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.book_sale_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """S5 — tenant-scoped book-sale list (optional enrollment filter)."""
+    dtos = _run_query(
+        ListBookSalesHandler(_book_sale_repo(db, tenant_id)),
+        ListBookSalesQuery(
+            tenant_id=tenant_id, enrollment_id=enrollment_id
+        ),
+    )
+    return [_to_book_sale_response(d) for d in dtos]
+
+
+@router.get(
+    "/finance/book-sales/{book_sale_id}",
+    response_model=BookSaleResponse,
+)
+def get_book_sale(
+    book_sale_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.book_sale_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """S5 — one book sale with its captured lines."""
+    _probe_book_sale_owned(db, book_sale_id, tenant_id)
+    dto = _run_query(
+        GetBookSaleByIdHandler(_book_sale_repo(db, tenant_id)),
+        GetBookSaleByIdQuery(
+            tenant_id=tenant_id, book_sale_id=book_sale_id
+        ),
+    )
+    return _to_book_sale_response(dto)
 
 
 # ---------------------------------------------------------------------------

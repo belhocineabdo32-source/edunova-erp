@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.application.finance.dtos import StudentAccountDTO
 from app.infrastructure.persistence.finance.finance_tables import (
+    book_sales_table,
     financial_contracts_table,
     invoices_table,
 )
@@ -62,6 +63,21 @@ class SqlAlchemyStudentAccountReadModel:
         # account owes is what has actually been invoiced so far. Legacy
         # contracts keep the contract price (base - discount + fee) even
         # before anything is invoiced, exactly as before.
+        # S5 — book-sale invoices are separate BOOKS-only invoices on the
+        # same contract. For a monthly contract they are already inside
+        # SUM(invoices.amount); for a legacy one-shot contract they must be
+        # added explicitly, otherwise the total would omit them.
+        book_sale_total = (
+            select(func.coalesce(func.sum(book_sales_table.c.total_amount), 0))
+            .where(
+                book_sales_table.c.tenant_id
+                == financial_contracts_table.c.tenant_id,
+                book_sales_table.c.contract_id
+                == financial_contracts_table.c.id,
+            )
+            .correlate(financial_contracts_table)
+            .scalar_subquery()
+        )
         total_amount = case(
             (
                 financial_contracts_table.c.monthly_amount.is_not(None),
@@ -71,6 +87,8 @@ class SqlAlchemyStudentAccountReadModel:
                 financial_contracts_table.c.base_amount
                 - financial_contracts_table.c.discount_amount
                 + financial_contracts_table.c.registration_fee
+                + func.coalesce(financial_contracts_table.c.book_fee, 0)
+                + book_sale_total
             ),
         )
         # Paid is clamped per invoice, exactly as the client join clamped
@@ -93,6 +111,7 @@ class SqlAlchemyStudentAccountReadModel:
             financial_contracts_table.c.base_amount,
             financial_contracts_table.c.discount_amount,
             financial_contracts_table.c.registration_fee,
+            financial_contracts_table.c.book_fee,
             financial_contracts_table.c.monthly_amount,
         )
         stmt = (

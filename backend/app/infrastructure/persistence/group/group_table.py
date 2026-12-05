@@ -45,6 +45,9 @@ group_table = Table(
     # NULL when the real structure does not use them. No placeholder values.
     Column("program_id", String(36), nullable=True),
     Column("level_id", String(36), nullable=True),
+    # S4 (F-DP-03) — logical book package assignment (entity_id, no FK:
+    # the books table holds one row per version, not one per entity).
+    Column("book_package_id", String(36), nullable=True),
     Column("code", String(20), nullable=False),
     # RATIFIED identifier system (migration m8d3e5f7a9b1): canonical
     # Educational Segment (K/T/S/GA) + historical/source-system code.

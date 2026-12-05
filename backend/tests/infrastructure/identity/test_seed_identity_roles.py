@@ -74,6 +74,11 @@ ADR-049 / ADR-050 (2026-12-05): the five S2+S3 finance codes authorized by
 ``FINANCE-S2-S3-IMPLEMENTATION-AUTHORIZATION-BRIEF-2026-12-05`` §2.4 joined
 ``OPERATIONAL_CANONICAL_CODES`` — no new role. The canonical matrix moved from
 192 to **202 rows (98/98/6)**; Teacher still gets none of them.
+
+S4 + S5 (2026-12-05): the two book-sale codes (``finance.book_sale_view`` +
+``finance.book_sale_create``) joined ``OPERATIONAL_CANONICAL_CODES`` — no new
+role. The canonical matrix moved from 202 to **206 rows (100/100/6)**; Teacher
+still gets none of them.
 """
 
 from __future__ import annotations
@@ -96,8 +101,8 @@ from scripts.seed_identity_roles import (
     main,
 )
 
-TOTAL_CANONICAL = 202  # 98+98+6 (S2+S3 five finance codes added 2026-12-05)
-CANONICAL_BY_ROLE = {"super_admin": 98, "School Admin": 98, "Teacher": 6}
+TOTAL_CANONICAL = 206  # 100+100+6 (S4+S5 two book-sale codes added 2026-12-05)
+CANONICAL_BY_ROLE = {"super_admin": 100, "School Admin": 100, "Teacher": 6}
 
 
 
@@ -146,7 +151,7 @@ def _inject(session: Session, role_name: str, code: str) -> None:
 
 
 class TestSeedIdentityRolesConvergence:
-    def test_canonical_baseline_itself_is_202_assignments(self):
+    def test_canonical_baseline_itself_is_206_assignments(self):
         total = sum(len(spec["permissions"]) for spec in BASELINE_ROLES)
         assert total == TOTAL_CANONICAL
         for spec in BASELINE_ROLES:
@@ -172,7 +177,7 @@ class TestSeedIdentityRolesConvergence:
         )
         assert s2_s3_codes.isdisjoint(set(teacher["permissions"]))
 
-    def test_first_seed_creates_exactly_202_assignments(self, session):
+    def test_first_seed_creates_exactly_206_assignments(self, session):
         main(session)
 
         rows = _permission_rows(session)

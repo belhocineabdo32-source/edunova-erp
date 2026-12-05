@@ -103,6 +103,13 @@ class FinancialContract(Base):
     discount_actor_id: Mapped[str | None] = mapped_column(
         String(36), nullable=True
     )
+    # S4 (F-DP-03) — the captured book-package fee and version provenance.
+    book_fee: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2), nullable=True
+    )
+    book_package_version_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True
+    )
     enrollment = relationship("Enrollment", back_populates="financial_contract")
     invoices = relationship(
         "Invoice", back_populates="contract", cascade="all, delete-orphan"
@@ -255,6 +262,12 @@ class Refund(Base):
             "idempotency_key",
             name="uq_refund_idempotency_per_tenant",
         ),
+        CheckConstraint(
+            "reason_code IS NULL OR reason_code IN "
+            "('DUPLICATE','WITHDRAWAL','OVERPAYMENT','ERROR','GOODWILL',"
+            "'OTHER')",
+            name="ck_refund_reason_code",
+        ),
     )
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4())
@@ -273,6 +286,9 @@ class Refund(Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    # S7 — the recorded cause token and the API identity that recorded it.
+    reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), default="RECORDED", nullable=False
     )
@@ -400,3 +416,90 @@ class PaymentAllocation(Base):
         ForeignKey("payment_allocations.id"), nullable=True
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
+class BookSale(Base):
+    """S5 (F-DP-04) — books sold on an existing enrollment contract.
+
+    One sale is one financial obligation expressed as a BOOKS-only
+    invoice. No stock and no catalogue price: the unit price is captured
+    on the line. Additive ORM mirror for the shared sqlite/test schema.
+    """
+
+    __tablename__ = "book_sales"
+    __table_args__ = (
+        CheckConstraint(
+            "total_amount >= 0", name="ck_book_sale_total_non_negative"
+        ),
+    )
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True
+    )
+    student_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    enrollment_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    contract_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    invoice_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False
+    )
+    sold_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    sold_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    items = relationship(
+        "BookSaleItem", back_populates="sale", cascade="all, delete-orphan"
+    )
+
+
+class BookSaleItem(Base):
+    """S5 — one captured sale line (product name/version/price frozen)."""
+
+    __tablename__ = "book_sale_items"
+    __table_args__ = (
+        CheckConstraint("quantity >= 1", name="ck_book_sale_item_quantity"),
+        CheckConstraint(
+            "unit_amount >= 0 AND line_amount >= 0",
+            name="ck_book_sale_item_amounts",
+        ),
+    )
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True
+    )
+    book_sale_id: Mapped[str] = mapped_column(
+        ForeignKey("book_sales.id"), nullable=False, index=True
+    )
+    product_entity_id: Mapped[str] = mapped_column(
+        String(36), nullable=False
+    )
+    product_version_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True
+    )
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False
+    )
+    line_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    sale = relationship("BookSale", back_populates="items")

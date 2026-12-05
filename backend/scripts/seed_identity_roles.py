@@ -17,12 +17,12 @@ roles' permission sets (RELEASE HARDENING PHASE 2):
   (see migration b7e5c2a94d31);
 - idempotent: re-running against canonical state changes nothing.
 
-Baseline (canonical matrix 98/98/6 after ADR-049/ADR-050 added the five
-S2+S3 finance codes to the shared operational matrix; D-3B earlier added
-``teachers.compensation.view``):
-- super_admin — system role, full platform access (98 canonical codes;
+Baseline (canonical matrix 100/100/6 after ADR-049/ADR-050 added the five
+S2+S3 finance codes and S4+S5 added the two book-sale codes to the shared
+operational matrix; D-3B earlier added ``teachers.compensation.view``):
+- super_admin — system role, full platform access (100 canonical codes;
   informational rows only — BR-AUTHZ-07 bypass)
-- School Admin — full business module access (98 canonical codes)
+- School Admin — full business module access (100 canonical codes)
 - Teacher — student + attendance VIEW access (6 canonical codes; NO
   compensation — D-3B)
 
@@ -204,6 +204,9 @@ OPERATIONAL_CANONICAL_CODES: list[str] = [
     "finance.billing_account_close",
     "finance.payment_allocate",
     "finance.allocation_view",
+    # S5 (F-DP-04) — book sales: the only two new codes; no new role.
+    "finance.book_sale_create",
+    "finance.book_sale_view",
     # BCMP-001 (Teaching BC — lessons API)
     "teaching.view",
     "teaching.create",

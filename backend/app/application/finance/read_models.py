@@ -12,10 +12,13 @@ can write, and no implementation of these ports may.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Protocol
 
 from app.application.finance.dtos import (
     AllocationCandidateDTO,
+    BookProductInfoDTO,
+    GroupPackagePriceDTO,
     StudentAccountDTO,
 )
 
@@ -56,4 +59,36 @@ class StudentReferenceProbe(Protocol):
     reference-only; Finance reads no academic state from Students BC)."""
 
     def exists(self, tenant_id: str, student_id: str) -> bool:
+        ...
+
+
+class GroupPackagePriceReadModel(Protocol):
+    """S4 — resolves the book-package price assigned to an enrollment.
+
+    The group carries the logical package (``entity_id``); the price lives
+    on the version effective at contracting time. Returns ``None`` when
+    the enrollment has no group, the group assigns no package, or no
+    priced version is effective yet. Read-only."""
+
+    def resolve(
+        self, tenant_id: str, enrollment_id: str, as_of: date
+    ) -> GroupPackagePriceDTO | None:
+        ...
+
+
+class BookSaleCatalogReadModel(Protocol):
+    """S5 — the two reference lookups a book sale needs.
+
+    ``group_level`` yields the enrollment's group level (the product must
+    belong to it); ``resolve_product`` yields the product version valid at
+    sale time. Both are read-only and tenant-scoped."""
+
+    def group_level(
+        self, tenant_id: str, enrollment_id: str
+    ) -> str | None:
+        ...
+
+    def resolve_product(
+        self, tenant_id: str, product_entity_id: str, as_of: date
+    ) -> BookProductInfoDTO | None:
         ...

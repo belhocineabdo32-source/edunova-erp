@@ -31,6 +31,21 @@ describe('contractTotal', () => {
     })
     expect(contractTotal(monthly)).toBeCloseTo(5569.35, 2)
   })
+
+  it('adds the captured book-package fee (S4)', () => {
+    expect(contractTotal(contract({ book_fee: '1500.00' }))).toBe(2450)
+  })
+
+  it('adds standalone book-sale invoices exactly once (S5)', () => {
+    const withSale = contract({
+      book_fee: '1500.00',
+      invoices: [
+        { id: 'i1', contract_id: 'con-1', number: 'INV-CON1-0001', due_date: '2026-09-01', amount: '2450.00', balance: '2450.00', status: 'PENDING', payments: [] },
+        { id: 'i2', contract_id: 'con-1', number: 'INV-CON1-B0A1B2', due_date: '2026-10-01', amount: '800.00', balance: '800.00', status: 'PENDING', payments: [] },
+      ],
+    })
+    expect(contractTotal(withSale)).toBe(3250)
+  })
 })
 
 describe('isInvoiceOverdue', () => {
