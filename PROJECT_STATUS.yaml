@@ -853,3 +853,20 @@ finance_remaining_gaps_owner_signoff_2026_12_05:
   reversal: 'one owner instruction can reverse the S6/G2 status lines; the four items closed by existing decision need a Board decision plus an ADR'
   code_schema_api_data_changes: NONE
   deployment: NONE
+ratification_instruments_prepared_2026_12_05:
+  date: '2026-12-05'
+  status: PREPARED_UNSIGNED
+  instruments:
+    AB-01:
+      path: governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md
+      recommendation: 'OPTION B constrained by C-1..C-7 (read-only, application-layer port, S4 scope only, current version only, historical capture, no GroupPriceSet, no other shape)'
+      on_signature: 'AB-01 -> RATIFIED; the shipped S4 read becomes a ratified boundary'
+      current_register_state: 'PROPOSED — NOT RATIFIED (R1.6:544)'
+    F-DP-06:
+      path: governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md
+      recommendation: 'RATIFY A via D-1..D-6 (no 8-lesson rule; count from Group configuration; 1750=8 illustrative; no amount->sessions formula; boundary preserved; ADR-047 unchanged)'
+      on_signature: 'F-DP-06 -> RATIFIED; action #2 of OWNER-DECISION-INSTRUMENT-2026-12-04 closes; S6 stays CLOSED — DEFERRED BY OWNER (C); P2..P8 remain open'
+      current_register_state: 'DECIDED — A (Board ratification pending) (OWNER-DECISION-INSTRUMENT:55)'
+  register_status_change: NONE
+  code_schema_api_data_changes: NONE
+  deployment: NONE

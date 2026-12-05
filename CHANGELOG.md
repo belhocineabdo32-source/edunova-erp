@@ -112,6 +112,29 @@ Record: `governance/FINANCE-REMAINING-GAPS-OWNER-SIGNOFF-2026-12-05.md`.
   decision plus an ADR.
 - No code, schema, migration, API, permission, data, or deployment change.
 
+### RATIFICATION INSTRUMENTS PREPARED — `AB-01` AND `F-DP-06` (unsigned; no status change yet)
+
+Records: `governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md`,
+`governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md`.
+
+- **`AB-01` (Group→Finance boundary).** Unsigned instrument recommending
+  option **B constrained** by `C-1…C-7`: read-only, port in the application
+  layer implemented in infrastructure, narrow scope (S4 price resolution
+  only), current version only, historical capture on the contract, no
+  `GroupPriceSet`, and any other shape (A/C/D, events, integration contract)
+  needs a new decision. If signed, `AB-01` becomes `RATIFIED` and the shipped
+  S4 read (Finance reads `enrollments → groups → book_packages`, read-only)
+  becomes a ratified boundary instead of an unregistered practice.
+- **`F-DP-06` (entitlement slice).** Unsigned instrument ratifying the owner's
+  decision **A** through `D-1…D-6`: no 8-lesson rule, count from the Group
+  session configuration, `1750 DA = 8` illustrative only, no amount→sessions
+  formula, Finance/Enrollment/Group boundary preserved, `ADR-047` unchanged.
+  If signed, `F-DP-06` becomes `RATIFIED` and action #2 of the 2026-12-04
+  instrument closes; `S6` stays `CLOSED — DEFERRED BY OWNER (C)` and
+  `P2…P8` remain open.
+- **Both are `PREPARED — UNSIGNED`.** No register status changed, no gate
+  opened, no code/schema/API/permission/data/deployment change.
+
 
 ## [Unreleased] — 2026-12-04
 
