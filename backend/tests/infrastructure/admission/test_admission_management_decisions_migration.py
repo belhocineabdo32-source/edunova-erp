@@ -290,7 +290,7 @@ def test_management_decisions_migration_is_single_head() -> None:
     # Chain head moved by ACT-26 (``a7b8c9d0e1f2``) and then ACT-27
     # (``b8c9d0e1f2a3``). This revision is no longer the head; what this test
     # still guards is the single-head invariant, which every act must preserve.
-    assert heads == ["f1i2n3a4n5c6"]  # chain head moved by ADR-048 (monthly billing)
+    assert heads == ["p2i1n2l3i4n5"]  # chain head moved by P2 (invoice lines)
 
 
 def test_management_decisions_revision_follows_the_follow_up_projection() -> None:

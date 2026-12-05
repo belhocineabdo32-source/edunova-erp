@@ -42,6 +42,10 @@ class ContractCreate(BaseModel):
     monthly_amount: Decimal | None = Field(
         default=None, ge=0, max_digits=12, decimal_places=2
     )
+    # P2 (GC-8, bounded) — required when ``discount_amount > 0``. The
+    # actor is never accepted from the client: it is taken from the
+    # ambient identity (ADR-027).
+    discount_reason: str | None = Field(default=None, max_length=300)
 
 
 class PaymentCreate(BaseModel):
@@ -103,6 +107,20 @@ class RefundResponse(BaseModel):
     created_at: datetime | None = None
 
 
+class InvoiceLineResponse(BaseModel):
+    """P2 — one money component of an invoice (BR-FIN-007)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    invoice_id: str
+    line_type: str
+    description: str | None = None
+    amount: Decimal
+    created_at: datetime | None = None
+
+
 class InvoiceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -119,6 +137,8 @@ class InvoiceResponse(BaseModel):
     # ADR-048 — the billing period; both null on the legacy one-shot.
     period_start: date | None = None
     period_end: date | None = None
+    # P2 — the money components; their sum equals ``amount``.
+    lines: list[InvoiceLineResponse] = []
 
 
 class ContractResponse(BaseModel):
@@ -136,6 +156,9 @@ class ContractResponse(BaseModel):
     invoices: list[InvoiceResponse] = []
     # ADR-048 — the explicit monthly fee; null on legacy contracts.
     monthly_amount: Decimal | None = None
+    # P2 — the audited discount; null on legacy rows.
+    discount_reason: str | None = None
+    discount_actor_id: str | None = None
 
 
 class StudentAccountResponse(BaseModel):

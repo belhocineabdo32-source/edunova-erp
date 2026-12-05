@@ -60,6 +60,9 @@ export default function ContractForm() {
   const [currency, setCurrency] = useState('DZD')
   const [baseAmount, setBaseAmount] = useState('')
   const [discount, setDiscount] = useState('0')
+  // P2 — a discount is never silent: the reason is required when the
+  // amount is above zero (the backend rejects it with 422 otherwise).
+  const [discountReason, setDiscountReason] = useState('')
   const [fee, setFee] = useState('0')
   const [monthly, setMonthly] = useState('')
   const [dueDate, setDueDate] = useState('')
@@ -151,6 +154,10 @@ export default function ContractForm() {
       setError('Total (base − discount + fee) cannot be negative.')
       return
     }
+    if (disc > 0 && discountReason.trim() === '') {
+      setError('A discount needs a reason — say why it was granted.')
+      return
+    }
     if (!dueDate) { setError('Due date is required.'); return }
     const payload: FinanceContractPayload = {
       enrollment_id: enrollmentId,
@@ -160,6 +167,7 @@ export default function ContractForm() {
       registration_fee: regFee,
       due_date: dueDate,
     }
+    if (disc > 0) payload.discount_reason = discountReason.trim()
     if (monthlyValue !== null) payload.monthly_amount = monthlyValue
     setBusy(true)
     const r = await api.createContract(payload)
@@ -230,6 +238,12 @@ export default function ContractForm() {
           <div className="field">
             <label className="label" htmlFor="discount">Discount</label>
             <input id="discount" className="input" style={{ width: '100%' }} type="number" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="discount_reason">
+              Discount reason {discount && Number(discount) > 0 ? '(required)' : '(only if discounted)'}
+            </label>
+            <input id="discount_reason" className="input" style={{ width: '100%' }} maxLength={300} value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} placeholder="Why this discount was granted" />
           </div>
           <div className="field">
             <label className="label" htmlFor="fee">Registration fee</label>

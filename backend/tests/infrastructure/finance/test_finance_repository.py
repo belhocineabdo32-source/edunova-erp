@@ -18,6 +18,7 @@ from app.domains.finance.identifiers import (
     FinancialContractId,
 )
 from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.shared.exceptions import ConflictError
 from app.infrastructure.persistence.finance.finance_tables import (
@@ -108,6 +109,18 @@ class TestMailboxRoundTrip:
         assert invoice.contract_id == str(seeded["contract"].id)
         assert invoice.amount == invoice.balance
         assert invoice.status is InvoiceStatus.PENDING
+
+    def test_invoice_lines_round_trip(self, session, seed) -> None:
+        seeded = seed()
+        repo = SqlAlchemyInvoiceRepository(session, tenant_id="school-1")
+        loaded = repo.get_by_id(seeded["invoice"].id)
+        assert loaded is not None
+        assert len(loaded.lines) == 1
+        line = loaded.lines[0]
+        assert line.line_type is InvoiceLineType.TUITION
+        assert line.amount == loaded.amount
+        assert line.tenant_id == "school-1"
+        assert line.invoice_id == str(loaded.id)
 
     def test_payment_round_trip(self, session, seed) -> None:
         seeded = seed()

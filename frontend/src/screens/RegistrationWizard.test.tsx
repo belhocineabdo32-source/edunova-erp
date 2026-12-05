@@ -148,6 +148,38 @@ describe('RegistrationWizard — ACT-07 partial-failure reporting', () => {
     expect(screen.queryByTestId('wizard-failure-summary')).toBeNull()
   })
 
+  it('requires a discount reason before creating the contract (P2)', async () => {
+    const container = renderWizard(undefined)
+    await reachFinanceStep(container)
+    const inputs = financeInputs(container)
+    fireEvent.change(inputs[0], { target: { value: '1000' } })
+    fireEvent.change(inputs[1], { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Contract/ }))
+    await waitFor(() => expect(screen.getByText(/A discount needs a reason/)).toBeTruthy())
+    // No contract write while the reason is missing.
+    expect(
+      fetchCalls().filter(
+        ([u, init]) =>
+          String(u).endsWith('/finance/contracts') &&
+          (init?.method ?? 'GET').toUpperCase() === 'POST',
+      ),
+    ).toHaveLength(0)
+
+    fireEvent.change(inputs[2], { target: { value: 'Sibling discount' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create Contract/ }))
+    await waitFor(() => expect(screen.getByText(/Registration completed successfully/)).toBeTruthy())
+    const posts = fetchCalls().filter(
+      ([u, init]) =>
+        String(u).endsWith('/finance/contracts') &&
+        (init?.method ?? 'GET').toUpperCase() === 'POST',
+    )
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(String(posts[0][1]!.body))).toMatchObject({
+      discount_amount: 100,
+      discount_reason: 'Sibling discount',
+    })
+  })
+
   it('student create failure: nothing is reported as created; resume points at Student', async () => {
     const container = renderWizard('student')
     await completeStudentStep(container)
@@ -185,7 +217,7 @@ describe('RegistrationWizard — ACT-07 partial-failure reporting', () => {
     const container = renderWizard('payment')
     await reachFinanceStep(container)
     fireEvent.change(financeInputs(container)[0], { target: { value: '1000' } })
-    fireEvent.change(financeInputs(container)[4], { target: { value: '500' } })
+    fireEvent.change(financeInputs(container)[5], { target: { value: '500' } })
     fireEvent.click(screen.getByRole('button', { name: /Create Contract/ }))
     const summary = await screen.findByTestId('wizard-failure-summary')
     expect(summary.textContent).toContain('Contract — created')

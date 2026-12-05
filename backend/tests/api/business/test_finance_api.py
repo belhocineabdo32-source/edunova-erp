@@ -141,6 +141,7 @@ def _create_payload(**overrides) -> dict:
         "base_amount": "1000.00",
         "discount_amount": "100.00",
         "registration_fee": "50.00",
+        "discount_reason": "P2 test discount",
         "due_date": "2026-09-01",
     }
     payload.update(overrides)
@@ -243,6 +244,40 @@ class TestCreateContract:
         assert invoice["number"] == f"INV-{body['id'][:8].upper()}"
         assert invoice["school_id"] == SCHOOL_A
         assert "version" not in body
+
+    def test_invoice_lines_sum_to_amount(self, admin_ctx) -> None:
+        client, token, engine = admin_ctx
+        _seed_enrollment(engine)
+        body = _create_contract_api(client, token)
+        invoice = body["invoices"][0]
+        lines = invoice["lines"]
+        assert {line["line_type"] for line in lines} == {
+            "TUITION",
+            "REGISTRATION",
+        }
+        assert sum(Decimal(line["amount"]) for line in lines) == Decimal(
+            invoice["amount"]
+        )
+        assert all(line["school_id"] == SCHOOL_A for line in lines)
+
+    def test_discount_reason_and_actor_are_recorded(self, admin_ctx) -> None:
+        client, token, engine = admin_ctx
+        _seed_enrollment(engine)
+        body = _create_contract_api(
+            client, token, discount_reason="Sibling discount"
+        )
+        assert body["discount_reason"] == "Sibling discount"
+        assert body["discount_actor_id"]
+
+    def test_discount_without_reason_is_422(self, admin_ctx) -> None:
+        client, token, engine = admin_ctx
+        _seed_enrollment(engine)
+        payload = _create_payload()
+        payload.pop("discount_reason")
+        resp = client.post(
+            "/finance/contracts", json=payload, headers=_auth(token)
+        )
+        assert resp.status_code == 422, resp.text
 
     def test_missing_enrollment_404(self, admin_ctx) -> None:
         client, token, _ = admin_ctx

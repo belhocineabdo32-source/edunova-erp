@@ -5,6 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 
@@ -30,12 +31,29 @@ class ContractDTO:
     # ADR-048 (GC-1 = B) — the explicit monthly fee; ``None`` on legacy
     # contracts (never billed monthly).
     monthly_amount: Decimal | None = None
+    # P2 — the audited discount (GC-8, bounded). ``None`` on legacy rows.
+    discount_reason: str | None = None
+    discount_actor_id: str | None = None
+
+
+@dataclass(frozen=True)
+class InvoiceLineDTO:
+    """P2 — one money component of an invoice (BR-FIN-007)."""
+
+    id: str
+    tenant_id: str
+    invoice_id: str
+    line_type: InvoiceLineType
+    amount: Decimal
+    description: str | None = None
+    created_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class InvoiceDTO:
     """Ratified read model (ADR-035 §4) — carries the recorded payments
-    (``payments``) and, since ADR-048, the optional billing period."""
+    (``payments``) and, since ADR-048, the optional billing period. Since
+    P2 it also carries the invoice lines."""
 
     id: str
     tenant_id: str
@@ -50,6 +68,7 @@ class InvoiceDTO:
     payments: tuple["PaymentDTO", ...] = ()
     period_start: date | None = None
     period_end: date | None = None
+    lines: tuple[InvoiceLineDTO, ...] = ()
 
 
 @dataclass(frozen=True)

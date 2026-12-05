@@ -35,7 +35,7 @@ function contractRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function seedBackend(permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown> } = {}) {
+function seedBackend(permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown>; contract?: Record<string, unknown> } = {}) {
   const calls: FetchCall[] = []
   const fetchMock = vi.fn(async (url: RequestInfo, init?: RequestInit) => {
     const u = String(url)
@@ -48,20 +48,20 @@ function seedBackend(permissions: string[], opts: { contractForEnrollment?: bool
     // one under test rather than a permissive mock.
     if (u.includes('/finance/enrollments/') && u.endsWith('/contract')) {
       return opts.contractForEnrollment
-        ? { ok: true, status: 200, json: async () => contractRow() } as Response
+        ? { ok: true, status: 200, json: async () => contractRow(opts.contract) } as Response
         : { ok: false, status: 404, json: async () => ({ detail: { code: 'NOT_FOUND', message: 'No contract for this enrollment' } }) } as Response
     }
     if (u === '/finance/contracts' && init?.method === 'POST') {
-      return { ok: true, status: 201, json: async () => contractRow() } as Response
+      return { ok: true, status: 201, json: async () => contractRow(opts.contract) } as Response
     }
     if (u === '/finance/contracts') {
-      return { ok: true, status: 200, json: async () => ([contractRow({ invoices: [invoiceRow(opts.invoice)] })]) } as Response
+      return { ok: true, status: 200, json: async () => ([contractRow({ ...opts.contract, invoices: [invoiceRow(opts.invoice)] })]) } as Response
     }
     if (u.endsWith(`/finance/contracts/${CONTRACT}/cancel`)) {
-      return { ok: true, status: 200, json: async () => contractRow({ status: 'CANCELLED' }) } as Response
+      return { ok: true, status: 200, json: async () => contractRow({ ...opts.contract, status: 'CANCELLED' }) } as Response
     }
     if (u.endsWith(`/finance/contracts/${CONTRACT}`)) {
-      return { ok: true, status: 200, json: async () => contractRow({ invoices: [invoiceRow(opts.invoice)] }) } as Response
+      return { ok: true, status: 200, json: async () => contractRow({ ...opts.contract, invoices: [invoiceRow(opts.invoice)] }) } as Response
     }
     if (u === '/finance/invoices') {
       return { ok: true, status: 200, json: async () => ([invoiceRow(opts.invoice)]) } as Response
@@ -117,7 +117,7 @@ function Harness({ children }: { children: React.ReactNode }) {
   )
 }
 
-function renderAt(path: string, _element: React.ReactNode, permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown> } = {}) {
+function renderAt(path: string, _element: React.ReactNode, permissions: string[], opts: { contractForEnrollment?: boolean; enrollmentInList?: boolean; invoice?: Record<string, unknown>; contract?: Record<string, unknown> } = {}) {
   const calls = seedBackend(permissions, opts)
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -200,6 +200,35 @@ describe('Contracts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create contract' }))
     await waitFor(() => expect(screen.getByText(/Total \(base − discount \+ fee\) cannot be negative/)).toBeTruthy())
     expect(calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST').length).toBe(0)
+  })
+
+  it('requires a reason before sending a discount and carries it in the payload (P2)', async () => {
+    const calls = renderAt('/finance/contracts/new', <ContractForm />, FULL)
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Enrollment · Active' })).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Enrollment'), { target: { value: ENROLLMENT } })
+    fireEvent.change(screen.getByLabelText('Base amount'), { target: { value: '1000' } })
+    fireEvent.change(screen.getByLabelText('Discount'), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText('Due date'), { target: { value: '2026-10-01' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create contract' }))
+    await waitFor(() => expect(screen.getByText(/A discount needs a reason/)).toBeTruthy())
+    // No write while the reason is missing.
+    expect(calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST').length).toBe(0)
+
+    fireEvent.change(screen.getByLabelText(/Discount reason/), { target: { value: 'Sibling discount' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create contract' }))
+    await waitFor(() => expect(screen.getByText('Active')).toBeTruthy())
+    const post = calls.filter((c) => c.url === '/finance/contracts' && c.init?.method === 'POST')
+    expect(post.length).toBe(1)
+    const body = JSON.parse(String(post[0].init!.body))
+    expect(body).toMatchObject({ discount_amount: 100, discount_reason: 'Sibling discount' })
+    expect(body).not.toHaveProperty('discount_actor_id')
+  })
+
+  it('shows the recorded discount reason on the contract detail (P2)', async () => {
+    renderAt(`/finance/contracts/${CONTRACT}`, <ContractDetail />, FULL, { contract: { discount_amount: '100.00', discount_reason: 'Sibling discount' } })
+    await waitFor(() => expect(screen.getByText('INV-0001')).toBeTruthy())
+    expect(screen.getByText('Discount reason')).toBeTruthy()
+    expect(screen.getByText('Sibling discount')).toBeTruthy()
   })
 
   it('shows invoices on detail and cancels ACTIVE contracts with confirmation', async () => {
@@ -318,6 +347,25 @@ describe('Invoices + Payments + Refunds', () => {
     fireEvent.change(screen.getByLabelText('Idempotency key (required)'), { target: { value: 'idem-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Record refund' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/finance/refunds' && c.init?.method === 'POST')).toBe(true))
+  })
+
+  it('renders the invoice lines and totals them to the amount (P2)', async () => {
+    renderAt(`/finance/invoices/${INVOICE}`, <InvoiceDetail />, FULL, {
+      invoice: {
+        amount: '950.00', balance: '950.00',
+        lines: [
+          { id: 'ln-1', invoice_id: INVOICE, line_type: 'TUITION', amount: '900.00', description: null },
+          { id: 'ln-2', invoice_id: INVOICE, line_type: 'REGISTRATION', amount: '50.00', description: null },
+        ],
+      },
+    })
+    await waitFor(() => expect(screen.getByText('Invoice INV-0001')).toBeTruthy())
+    expect(screen.getByText('Lines')).toBeTruthy()
+    expect(screen.getByText('Tuition')).toBeTruthy()
+    expect(screen.getByText('Registration')).toBeTruthy()
+    // One "Total" row, reading the invoice's own amount.
+    expect(screen.getByText('Total')).toBeTruthy()
+    expect(screen.getAllByText('950 DA').length).toBeGreaterThan(0)
   })
 
   it('hides payment/refund forms without the permissions', async () => {

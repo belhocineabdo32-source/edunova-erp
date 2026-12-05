@@ -23,6 +23,7 @@ import pytest
 
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.invoice_line import InvoiceLineItem
 from app.domains.finance.entities.payment import Payment
 from app.domains.finance.events.contract_cancelled import ContractCancelled
 from app.domains.finance.events.contract_created import ContractCreated
@@ -35,6 +36,7 @@ from app.domains.finance.exceptions import (
 )
 from app.domains.finance.identifiers import FinancialContractId
 from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 
@@ -49,6 +51,7 @@ def _contract(**kw) -> FinancialContract:
         "base_amount": Decimal("1000.00"),
         "discount_amount": Decimal("100.00"),
         "registration_fee": Decimal("50.00"),
+        "discount_reason": "P2 test discount",
     }
     base.update(kw)
     return FinancialContract.create(**base)
@@ -128,6 +131,30 @@ class TestContractCreate:
         other = _contract(contract_id=cid, enrollment_id="enr-2")
         assert other.id == cid
 
+
+class TestContractDiscountAudit:
+    def test_discount_requires_a_reason(self) -> None:
+        with pytest.raises(InvalidFinanceResultError):
+            _contract(discount_reason=None)
+
+    def test_blank_reason_is_rejected(self) -> None:
+        with pytest.raises(InvalidFinanceResultError):
+            _contract(discount_reason="   ")
+
+    def test_reason_and_actor_are_recorded(self) -> None:
+        contract = _contract(
+            discount_reason="  Sibling discount  ",
+            discount_actor_id="user-42",
+        )
+        assert contract.discount_reason == "Sibling discount"
+        assert contract.discount_actor_id == "user-42"
+
+    def test_zero_discount_allows_no_reason(self) -> None:
+        contract = _contract(
+            discount_amount=Decimal("0.00"), discount_reason=None
+        )
+        assert contract.discount_reason is None
+
 class TestContractCancel:
     def test_active_cancelled_terminal(self) -> None:
         contract = _contract()
@@ -168,6 +195,61 @@ class TestInvoiceIssuance:
         assert events[0].tenant_id == TENANT
         assert events[0].due_date == date(2026, 9, 1)
         assert events[0].balance == invoice.amount
+
+
+class TestInvoiceLines:
+    def test_default_aggregate_tuition_line_matches_amount(self) -> None:
+        invoice = _invoice()
+        assert len(invoice.lines) == 1
+        line = invoice.lines[0]
+        assert line.line_type is InvoiceLineType.TUITION
+        assert line.amount == invoice.amount
+
+    def test_explicit_items_split_tuition_and_registration(self) -> None:
+        invoice = _invoice(
+            amount=Decimal("950.00"),
+            line_items=(
+                InvoiceLineItem(
+                    line_type=InvoiceLineType.TUITION,
+                    amount=Decimal("900.00"),
+                ),
+                InvoiceLineItem(
+                    line_type=InvoiceLineType.REGISTRATION,
+                    amount=Decimal("50.00"),
+                ),
+            ),
+        )
+        assert sum(line.amount for line in invoice.lines) == invoice.amount
+        assert {line.line_type for line in invoice.lines} == {
+            InvoiceLineType.TUITION,
+            InvoiceLineType.REGISTRATION,
+        }
+
+    def test_line_sum_must_equal_amount(self) -> None:
+        with pytest.raises(InvalidFinanceResultError):
+            _invoice(
+                line_items=(
+                    InvoiceLineItem(
+                        line_type=InvoiceLineType.TUITION,
+                        amount=Decimal("900.00"),
+                    ),
+                )
+            )
+
+    def test_negative_line_rejected(self) -> None:
+        with pytest.raises(InvalidFinanceResultError):
+            _invoice(
+                line_items=(
+                    InvoiceLineItem(
+                        line_type=InvoiceLineType.TUITION,
+                        amount=Decimal("-1.00"),
+                    ),
+                    InvoiceLineItem(
+                        line_type=InvoiceLineType.REGISTRATION,
+                        amount=Decimal("951.00"),
+                    ),
+                )
+            )
 
 
 class TestPaymentApplication:

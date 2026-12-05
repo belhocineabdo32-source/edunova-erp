@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.invoice_line import InvoiceLine
 from app.domains.finance.entities.payment import Payment
 from app.domains.finance.entities.refund import Refund
 from app.domains.finance.identifiers import (
@@ -13,6 +14,7 @@ from app.domains.finance.identifiers import (
     RefundId,
 )
 from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 
@@ -35,6 +37,8 @@ def row_to_contract(row) -> FinancialContract:
         status=ContractStatus(row["status"]),
         created_at=row["created_at"],
         monthly_amount=row["monthly_amount"],
+        discount_reason=row["discount_reason"],
+        discount_actor_id=row["discount_actor_id"],
     )
     contract._version = row["version"]
     contract._base_version = row["version"]
@@ -58,6 +62,8 @@ def contract_to_row(contract: FinancialContract, *, tenant_id: str) -> dict:
         "tenant_id": tenant_id,
         "version": contract.version,
         "monthly_amount": contract.monthly_amount,
+        "discount_reason": contract.discount_reason,
+        "discount_actor_id": contract.discount_actor_id,
     }
 
 
@@ -95,6 +101,31 @@ def invoice_to_row(invoice: Invoice, *, tenant_id: str) -> dict:
         "version": invoice.version,
         "period_start": invoice.period_start,
         "period_end": invoice.period_end,
+    }
+
+
+def row_to_invoice_line(row) -> InvoiceLine:
+    """P2 — zero-translation line mapper (BR-FIN-007)."""
+    return InvoiceLine(
+        id=row["id"],
+        tenant_id=row["tenant_id"],
+        invoice_id=row["invoice_id"],
+        line_type=InvoiceLineType(row["line_type"]),
+        description=row["description"],
+        amount=row["amount"],
+        created_at=row["created_at"],
+    )
+
+
+def invoice_line_to_row(line: InvoiceLine, *, tenant_id: str) -> dict:
+    return {
+        "id": line.id,
+        "tenant_id": tenant_id,
+        "invoice_id": line.invoice_id,
+        "line_type": line.line_type.value,
+        "description": line.description,
+        "amount": line.amount,
+        "created_at": line.created_at or datetime.now(UTC),
     }
 
 

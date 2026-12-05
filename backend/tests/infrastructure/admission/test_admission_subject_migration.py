@@ -99,4 +99,4 @@ def test_admission_subject_migration_is_single_head() -> None:
     script = ScriptDirectory.from_config(_config("sqlite://"))
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads == ["f1i2n3a4n5c6"]  # chain head moved by ADR-048 (monthly billing)
+    assert heads == ["p2i1n2l3i4n5"]  # chain head moved by P2 (invoice lines)

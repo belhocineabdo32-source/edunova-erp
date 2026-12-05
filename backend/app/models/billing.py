@@ -4,6 +4,7 @@ from decimal import Decimal
 from enum import Enum
 
 from sqlalchemy import (
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -45,6 +46,16 @@ class PaymentMethod(str, Enum):
     CHEQUE = "cheque"
 
 
+class InvoiceLineType(str, Enum):
+    """P2 — invoice line-item categories (BR-FIN-007), production tokens."""
+
+    TUITION = "TUITION"
+    REGISTRATION = "REGISTRATION"
+    BOOKS = "BOOKS"
+    MATERIALS = "MATERIALS"
+    ACTIVITIES = "ACTIVITIES"
+
+
 class FinancialContract(Base):
     __tablename__ = "financial_contracts"
     id: Mapped[str] = mapped_column(
@@ -77,6 +88,13 @@ class FinancialContract(Base):
     # ADR-048 (GC-1 = B) — the explicit monthly fee; NULL on legacy rows.
     monthly_amount: Mapped[Decimal | None] = mapped_column(
         Numeric(12, 2), nullable=True
+    )
+    # P2 (GC-8, bounded) — audited discount; NULL on legacy rows.
+    discount_reason: Mapped[str | None] = mapped_column(
+        String(300), nullable=True
+    )
+    discount_actor_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True
     )
     enrollment = relationship("Enrollment", back_populates="financial_contract")
     invoices = relationship(
@@ -132,6 +150,48 @@ class Invoice(Base):
     payments = relationship(
         "Payment", back_populates="invoice", cascade="all, delete-orphan"
     )
+    lines = relationship(
+        "InvoiceLine", back_populates="invoice", cascade="all, delete-orphan"
+    )
+
+
+class InvoiceLine(Base):
+    """P2 — one money component of an invoice (BR-FIN-007).
+
+    ``SUM(amount)`` per invoice equals ``invoices.amount``; the
+    application enforces it at creation and the migration backfills one
+    ``TUITION`` line for every pre-P2 invoice.
+    """
+
+    __tablename__ = "invoice_lines"
+    __table_args__ = (
+        CheckConstraint(
+            "amount >= 0", name="ck_invoice_line_amount_non_negative"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True
+    )
+    invoice_id: Mapped[str] = mapped_column(
+        ForeignKey("invoices.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    line_type: Mapped[InvoiceLineType] = mapped_column(
+        SqlEnum(InvoiceLineType, name="invoicelinetype"), nullable=False
+    )
+    description: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    invoice = relationship("Invoice", back_populates="lines")
 
 
 class Payment(Base):

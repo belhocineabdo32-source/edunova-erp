@@ -29,6 +29,10 @@ class CreateContractCommand(Command):
     # command issues the pro-rated first period instead of the legacy
     # one-shot invoice; when absent the legacy behaviour is unchanged.
     monthly_amount: Decimal | None = None
+    # P2 (GC-8, bounded) — recorded when a discount is applied; the actor
+    # comes from the ambient identity, never from the client.
+    discount_reason: str | None = None
+    discount_actor_id: str | None = None
 
 
 @dataclass(frozen=True)

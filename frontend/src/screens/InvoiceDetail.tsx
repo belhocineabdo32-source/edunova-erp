@@ -14,6 +14,16 @@ import { fmtDA, invoiceStatusLabel, METHOD_LABEL, isInvoiceOverdue } from '../ap
 
 const PAYMENT_METHODS = ['CASH', 'CHEQUE', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'WALLET']
 
+// P2 — what an invoice is made of. The backend keeps one line per money
+// component and their sum equals the invoice amount.
+const LINE_TYPE_LABEL: Record<string, string> = {
+  TUITION: 'Tuition',
+  REGISTRATION: 'Registration',
+  BOOKS: 'Books',
+  MATERIALS: 'Materials',
+  ACTIVITIES: 'Activities',
+}
+
 export default function InvoiceDetail() {
   const { invoiceId } = useParams<{ invoiceId: string }>()
   const { user } = useAuth()
@@ -138,6 +148,31 @@ export default function InvoiceDetail() {
           <DetailItem label="Balance" value={fmtDA(invoice.balance)} />
           <DetailItem label="Contract" value={<Link to={`/finance/contracts/${invoice.contract_id}`}>View contract</Link>} />
         </div>
+      </div>
+      <h2 style={{ marginTop: 24 }}>Lines</h2>
+      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+        {!invoice.lines || invoice.lines.length === 0 ? (
+          <p className="text-muted" style={{ padding: 16 }}>No lines recorded.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr><th>Type</th><th>Description</th><th style={{ textAlign: 'right' }}>Amount</th></tr>
+            </thead>
+            <tbody>
+              {invoice.lines.map((line) => (
+                <tr key={line.id}>
+                  <td>{LINE_TYPE_LABEL[line.line_type] ?? line.line_type}</td>
+                  <td>{line.description ?? '—'}</td>
+                  <td style={{ textAlign: 'right' }}>{fmtDA(line.amount)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td colSpan={2} style={{ fontWeight: 600 }}>Total</td>
+                <td style={{ textAlign: 'right', fontWeight: 600 }}>{fmtDA(invoice.amount)}</td>
+              </tr>
+            </tbody>
+          </table>
+        )}
       </div>
       <h2 style={{ marginTop: 24 }}>Payments</h2>
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>

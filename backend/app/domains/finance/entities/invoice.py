@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, date
 from decimal import Decimal
 
+from app.domains.finance.entities.invoice_line import InvoiceLine, InvoiceLineItem
 from app.domains.finance.events.invoice_issued import InvoiceIssued
 from app.domains.finance.events.invoice_settled import InvoiceSettled
 from app.domains.finance.exceptions import (
@@ -12,6 +13,7 @@ from app.domains.finance.exceptions import (
     InvalidFinanceStateError,
 )
 from app.domains.finance.identifiers import InvoiceId
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.shared.aggregate_root import AggregateRoot
 
@@ -49,6 +51,10 @@ class Invoice(AggregateRoot[InvoiceId]):
     # per (contract, period_start) the database-level idempotency rule.
     period_start: date | None = None
     period_end: date | None = None
+    # P2 — the money components. Empty on read models that did not load
+    # them; every newly issued invoice is built from items that must sum
+    # to ``amount`` exactly.
+    lines: tuple[InvoiceLine, ...] = ()
 
     @staticmethod
     def create(
@@ -61,9 +67,29 @@ class Invoice(AggregateRoot[InvoiceId]):
         invoice_id: InvoiceId | None = None,
         period_start: date | None = None,
         period_end: date | None = None,
+        line_items: tuple[InvoiceLineItem, ...] = (),
     ) -> "Invoice":
         """Issue an invoice (InvoiceIssued — emitted by the CreateContract
-        and IssuePeriodInvoices handlers)."""
+        and IssuePeriodInvoices handlers).
+
+        P2: ``line_items`` are the money components. Their sum must equal
+        ``amount`` exactly (the invoice-level accounting invariant), and
+        each component is non-negative — a discount reduces the tuition
+        component before it is passed here. Callers that do not model
+        components explicitly get the legacy aggregate ``TUITION`` line
+        (D4 backfill semantics), so the invariant holds on every path.
+        """
+        if not line_items and amount > 0:
+            line_items = (
+                InvoiceLineItem(
+                    line_type=InvoiceLineType.TUITION, amount=amount
+                ),
+            )
+        line_total = sum((item.amount for item in line_items), Decimal("0"))
+        if line_total != amount:
+            raise InvalidFinanceResultError(
+                "invoice line items must sum to the invoice amount"
+            )
         final_id = invoice_id or InvoiceId(str(uuid.uuid4()))
         invoice = Invoice(
             id=final_id,
@@ -76,6 +102,14 @@ class Invoice(AggregateRoot[InvoiceId]):
             created_at=datetime.now(UTC),
             period_start=period_start,
             period_end=period_end,
+            lines=tuple(
+                InvoiceLine.create(
+                    tenant_id=tenant_id,
+                    invoice_id=str(final_id),
+                    item=item,
+                )
+                for item in line_items
+            ),
         )
         invoice.record_event(
             InvoiceIssued(

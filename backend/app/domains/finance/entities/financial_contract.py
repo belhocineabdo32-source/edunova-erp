@@ -49,6 +49,10 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
     # billed monthly (Q8 — no retroactive billing). ``base_amount`` keeps
     # its legacy meaning (Q7 — the contract total, unchanged).
     monthly_amount: Decimal | None = None
+    # P2 (GC-8, bounded) — every applied discount records who authorised it
+    # and why. Legacy rows keep NULL: no actor is invented for history.
+    discount_reason: str | None = None
+    discount_actor_id: str | None = None
 
     @staticmethod
     def create(
@@ -61,16 +65,24 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
         registration_fee: Decimal,
         contract_id: FinancialContractId | None = None,
         monthly_amount: Decimal | None = None,
+        discount_reason: str | None = None,
+        discount_actor_id: str | None = None,
     ) -> "FinancialContract":
         """Create a contract (CreateContract) — lands ACTIVE (legacy
         production truth). The contract total must be >= 0 (legacy
         ``PaymentAmountException`` parity -> InvalidFinanceResultError ->
-        VALIDATION 400)."""
+        VALIDATION 400). A non-zero discount must carry a reason (P2 /
+        BR-FIN-032)."""
 
         total = base_amount - discount_amount + registration_fee
         if total < 0:
             raise InvalidFinanceResultError(
                 "contract total (base - discount + fee) cannot be negative"
+            )
+        reason = (discount_reason or "").strip() or None
+        if discount_amount > 0 and reason is None:
+            raise InvalidFinanceResultError(
+                "discount reason is required when a discount is applied"
             )
         final_id = contract_id or FinancialContractId(str(uuid.uuid4()))
         contract = FinancialContract(
@@ -84,6 +96,8 @@ class FinancialContract(AggregateRoot[FinancialContractId]):
             status=ContractStatus.ACTIVE,
             created_at=datetime.now(UTC),
             monthly_amount=monthly_amount,
+            discount_reason=reason,
+            discount_actor_id=discount_actor_id,
         )
         contract.record_event(
             ContractCreated(

@@ -95,6 +95,7 @@ def _create_command(**kw) -> CreateContractCommand:
         discount_amount=Decimal("100.00"),
         registration_fee=Decimal("50.00"),
         due_date=date(2026, 9, 1),
+        discount_reason="P2 test discount",
     )
     base.update(kw)
     return CreateContractCommand(**base)

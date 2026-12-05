@@ -66,6 +66,7 @@ from app.domains.finance.repositories import (
     PaymentRepository,
     RefundRepository,
 )
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 
 TENANT_A = "school-a"
 TENANT_B = "school-b"
@@ -302,6 +303,7 @@ def _create_command(**kw) -> CreateContractCommand:
         discount_amount=Decimal("100.00"),
         registration_fee=Decimal("50.00"),
         due_date=date(2026, 9, 1),
+        discount_reason="P2 test discount",
     )
     base.update(kw)
     return CreateContractCommand(**base)
@@ -335,6 +337,48 @@ class TestCreateContract:
         assert all(
             getattr(e, "tenant_id", None) == TENANT_A for e in events
         )
+
+    def test_legacy_invoice_has_tuition_and_registration_lines(
+        self, ctx
+    ) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
+        ).handle(_create_command())
+        assert result.is_failure is False
+        invoice = result.unwrap().invoices[0]
+        by_type = {line.line_type: line.amount for line in invoice.lines}
+        assert by_type == {
+            InvoiceLineType.TUITION: Decimal("900.00"),
+            InvoiceLineType.REGISTRATION: Decimal("50.00"),
+        }
+        assert sum(line.amount for line in invoice.lines) == invoice.amount
+
+    def test_discount_reason_and_actor_are_carried_on_the_contract(
+        self, ctx
+    ) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
+        ).handle(
+            _create_command(
+                discount_reason="Sibling discount",
+                discount_actor_id="user-99",
+            )
+        )
+        assert result.is_failure is False
+        contract = result.unwrap()
+        assert contract.discount_reason == "Sibling discount"
+        assert contract.discount_actor_id == "user-99"
+
+    def test_discount_without_reason_fails_validation(self, ctx) -> None:
+        result = CreateContractHandler(
+            ctx["contracts"], ctx["invoices"], ctx["uow"],
+            ctx["publisher"], DomainEventDispatcher(), ctx["validator"],
+        ).handle(_create_command(discount_reason=None))
+        assert result.is_failure is True
+        error = result.error_or_none()
+        assert error is not None and error.code == "VALIDATION"
 
     def test_missing_enrollment_404(self, ctx) -> None:
         result = CreateContractHandler(

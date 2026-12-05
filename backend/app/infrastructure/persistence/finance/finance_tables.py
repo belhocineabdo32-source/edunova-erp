@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -47,6 +48,12 @@ payment_method_type = PgEnum(
     create_type=False,
 )
 
+invoice_line_type = PgEnum(
+    "TUITION", "REGISTRATION", "BOOKS", "MATERIALS", "ACTIVITIES",
+    name="invoicelinetype",
+    create_type=False,
+)
+
 financial_contracts_table = Table(
     "financial_contracts",
     metadata,
@@ -69,6 +76,9 @@ financial_contracts_table = Table(
     # ADR-048 (GC-1 = B) — the explicit monthly fee; NULL on legacy
     # contracts (never billed monthly, Q8).
     Column("monthly_amount", Numeric(12, 2), nullable=True),
+    # P2 (GC-8, bounded) — audited discount; NULL on legacy rows.
+    Column("discount_reason", String(300), nullable=True),
+    Column("discount_actor_id", String(36), nullable=True),
 )
 
 invoices_table = Table(
@@ -104,6 +114,23 @@ invoices_table = Table(
         postgresql_where=text("period_start IS NOT NULL"),
     ),
 )
+
+invoice_lines_table = Table(
+    "invoice_lines",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("invoice_id", String(36), nullable=False),
+    Column("line_type", invoice_line_type, nullable=False),
+    Column("description", String(200), nullable=True),
+    Column("amount", Numeric(12, 2), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # P2 invariant at the storage boundary: no negative components.
+    CheckConstraint(
+        "amount >= 0", name="ck_invoice_line_amount_non_negative"
+    ),
+)
+
 
 payments_table = Table(
     "payments",

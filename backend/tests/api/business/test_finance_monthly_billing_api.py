@@ -148,6 +148,7 @@ def _create_payload(**overrides) -> dict:
         "base_amount": "12000.00",
         "discount_amount": "100.00",
         "registration_fee": "50.00",
+        "discount_reason": "P2 test discount",
         "due_date": "2026-09-01",
     }
     payload.update(overrides)
@@ -241,6 +242,13 @@ class TestCreateMonthlyContract:
         assert invoice["number"] == (
             f"INV-{body['id'][:8].upper()}-{start:%Y%m}"
         )
+        by_type = {
+            line["line_type"]: Decimal(line["amount"])
+            for line in invoice["lines"]
+        }
+        assert by_type["REGISTRATION"] == Decimal("50.00")
+        assert by_type["TUITION"] == expected - Decimal("50.00")
+        assert sum(by_type.values()) == expected
 
     def test_legacy_contract_keeps_one_shot_invoice(self, admin_ctx) -> None:
         client, token, engine = admin_ctx
@@ -280,6 +288,14 @@ class TestIssuePeriodInvoices:
         )
         expected_due = date.today() + timedelta(days=15)
         assert invoice["due_date"] == expected_due.isoformat()
+        # No registration fee on the second period — a single TUITION
+        # line carries the whole amount.
+        assert [line["line_type"] for line in invoice["lines"]] == [
+            "TUITION"
+        ]
+        assert sum(
+            Decimal(line["amount"]) for line in invoice["lines"]
+        ) == Decimal("900.00")
 
         invoices = _contract_invoices(client, token, contract["id"])
         assert len(invoices) == 2

@@ -81,6 +81,9 @@ export default function ContractDetail() {
           <DetailItem label="Currency" value={contract.currency} />
           <DetailItem label="Course price (base)" value={fmtDA(contract.base_amount)} />
           <DetailItem label="Discount" value={fmtDA(contract.discount_amount)} />
+          {contract.discount_reason ? (
+            <DetailItem label="Discount reason" value={contract.discount_reason} />
+          ) : null}
           <DetailItem label="Registration fee" value={fmtDA(contract.registration_fee)} />
           {contract.monthly_amount !== null && contract.monthly_amount !== undefined ? (
             <DetailItem label="Monthly amount" value={fmtDA(contract.monthly_amount)} />

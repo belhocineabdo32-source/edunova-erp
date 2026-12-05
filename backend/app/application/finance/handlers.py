@@ -25,6 +25,7 @@ from app.application.finance.dtos import (
     ContractDTO,
     CreateRefundResult,
     InvoiceDTO,
+    InvoiceLineDTO,
     PaymentDTO,
     RefundDTO,
     StudentAccountDTO,
@@ -47,6 +48,7 @@ from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
+from app.domains.finance.entities.invoice_line import InvoiceLineItem
 from app.domains.finance.entities.payment import Payment
 from app.domains.finance.entities.refund import Refund
 from app.domains.finance.exceptions import (
@@ -65,6 +67,7 @@ from app.domains.finance.repositories import (
     RefundRepository,
 )
 from app.domains.finance.value_objects.contract_status import ContractStatus
+from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.domains.shared.result import Failure, Result
 from app.models.enrollment import EnrollmentStatus
@@ -126,6 +129,55 @@ def _refund_dto(refund: Refund) -> RefundDTO:
     )
 
 
+def _invoice_line_items(
+    *, amount: Decimal, registration_fee: Decimal
+) -> tuple[InvoiceLineItem, ...]:
+    """P2 — split an invoice amount into non-negative components.
+
+    The registration fee is charged first, capped at the invoice amount so
+    a contract whose discount wipes the total still sums exactly (the
+    ``Q9`` clamp can leave less than the fee). Everything left is the
+    tuition component; the discount has already reduced it. The invariant
+    ``SUM(lines.amount) == invoice.amount`` therefore holds by
+    construction for every creation path (legacy, first period, period
+    issuance).
+    """
+    total = amount if amount > 0 else Decimal("0")
+    registration = (
+        registration_fee if registration_fee > 0 else Decimal("0")
+    )
+    if registration > total:
+        registration = total
+    tuition = total - registration
+    items: list[InvoiceLineItem] = []
+    if tuition > 0:
+        items.append(
+            InvoiceLineItem(
+                line_type=InvoiceLineType.TUITION, amount=tuition
+            )
+        )
+    if registration > 0:
+        items.append(
+            InvoiceLineItem(
+                line_type=InvoiceLineType.REGISTRATION,
+                amount=registration,
+            )
+        )
+    return tuple(items)
+
+
+def _invoice_line_dto(line) -> InvoiceLineDTO:
+    return InvoiceLineDTO(
+        id=line.id,
+        tenant_id=line.tenant_id,
+        invoice_id=line.invoice_id,
+        line_type=line.line_type,
+        amount=line.amount,
+        description=line.description,
+        created_at=line.created_at,
+    )
+
+
 def _invoice_dto(
     invoice: Invoice, payments: tuple[PaymentDTO, ...] = ()
 ) -> InvoiceDTO:
@@ -143,6 +195,7 @@ def _invoice_dto(
         payments=payments,
         period_start=invoice.period_start,
         period_end=invoice.period_end,
+        lines=tuple(_invoice_line_dto(line) for line in invoice.lines),
     )
 
 
@@ -162,6 +215,8 @@ def _contract_dto(
         version=contract.version,
         invoices=invoices,
         monthly_amount=contract.monthly_amount,
+        discount_reason=contract.discount_reason,
+        discount_actor_id=contract.discount_actor_id,
     )
 
 
@@ -217,6 +272,9 @@ def _first_period_invoice(
         amount=amount,
         period_start=period_start,
         period_end=period_end,
+        line_items=_invoice_line_items(
+            amount=amount, registration_fee=command.registration_fee
+        ),
     )
 
 
@@ -297,6 +355,8 @@ class CreateContractHandler(
                 discount_amount=command.discount_amount,
                 registration_fee=command.registration_fee,
                 monthly_amount=command.monthly_amount,
+                discount_reason=command.discount_reason,
+                discount_actor_id=command.discount_actor_id,
             )
             if command.monthly_amount is None:
                 # Legacy one-shot invoice — byte-for-byte prior behaviour
@@ -313,6 +373,10 @@ class CreateContractHandler(
                     number=f"INV-{str(contract.id)[:8].upper()}",
                     due_date=command.due_date,
                     amount=total,
+                    line_items=_invoice_line_items(
+                        amount=total,
+                        registration_fee=command.registration_fee,
+                    ),
                 )
             else:
                 # ADR-048 — the pro-rated first period plus the one-time
@@ -450,6 +514,9 @@ class IssuePeriodInvoicesHandler(
                 amount=amount,
                 period_start=period_start,
                 period_end=period_end,
+                line_items=_invoice_line_items(
+                    amount=amount, registration_fee=fee
+                ),
             )
             self._invoices.add(invoice)
             created.append(invoice)

@@ -33,6 +33,7 @@ from app.domains.finance.entities.refund import (
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.infrastructure.persistence.finance.finance_tables import (
     financial_contracts_table,
+    invoice_lines_table,
     invoices_table,
     payments_table,
     refunds_table,
@@ -49,11 +50,13 @@ def engine():
     # certified tables (single-writer anchors; sqlite FK-less mirror).
     financial_contracts_table.create(engine)
     invoices_table.create(engine)
+    invoice_lines_table.create(engine)
     payments_table.create(engine)
     refunds_table.create(engine)
     yield engine
     refunds_table.drop(engine)
     payments_table.drop(engine)
+    invoice_lines_table.drop(engine)
     invoices_table.drop(engine)
     financial_contracts_table.drop(engine)
 
@@ -100,6 +103,7 @@ def _seed_refund(
         base_amount=Decimal("1000.00"),
         discount_amount=Decimal("100.00"),
         registration_fee=Decimal("50.00"),
+        discount_reason="P2 test discount",
     )
     invoice = Invoice.create(
         tenant_id=tenant_id,

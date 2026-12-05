@@ -155,6 +155,7 @@ from app.schemas.finance import (
     BillingPeriodResponse,
     ContractCreate,
     ContractResponse,
+    InvoiceLineResponse,
     InvoiceResponse,
     PaymentCreate,
     PaymentResponse,
@@ -202,6 +203,18 @@ def _to_refund_response(dto: RefundDTO) -> RefundResponse:
     )
 
 
+def _to_invoice_line_response(dto) -> InvoiceLineResponse:
+    return InvoiceLineResponse(
+        id=dto.id,
+        school_id=dto.tenant_id,
+        invoice_id=dto.invoice_id,
+        line_type=dto.line_type.value,
+        description=dto.description,
+        amount=dto.amount,
+        created_at=dto.created_at,
+    )
+
+
 def _to_invoice_response(dto: InvoiceDTO) -> InvoiceResponse:
     return InvoiceResponse(
         id=dto.id,
@@ -216,6 +229,7 @@ def _to_invoice_response(dto: InvoiceDTO) -> InvoiceResponse:
         payments=[_to_payment_response(p) for p in dto.payments],
         period_start=dto.period_start,
         period_end=dto.period_end,
+        lines=[_to_invoice_line_response(line) for line in dto.lines],
     )
 
 
@@ -235,6 +249,8 @@ def _to_contract_response(dto: ContractDTO) -> ContractResponse:
         created_at=dto.created_at,
         invoices=[_to_invoice_response(i) for i in dto.invoices],
         monthly_amount=dto.monthly_amount,
+        discount_reason=dto.discount_reason,
+        discount_actor_id=dto.discount_actor_id,
     )
 
 
@@ -436,6 +452,13 @@ def create_contract(
     the invoice pair in one operation. Gated by BOTH ``finance.
     contract_create`` and ``finance.invoice_create`` (the command IS the
     invoice issuance — ADR-035 §10)."""
+    if data.discount_amount > 0 and not (data.discount_reason or "").strip():
+        # P2 (GC-8, bounded) — a discount is never silent; 422 at the
+        # boundary, before any write.
+        raise HTTPException(
+            status_code=http_status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="discount_reason is required when discount_amount > 0",
+        )
     repo_contracts = _contract_repo(db, tenant_id)
     repo_invoices = _invoice_repo(db, tenant_id)
     uow = SessionUnitOfWork(db)
@@ -459,6 +482,8 @@ def create_contract(
                 registration_fee=data.registration_fee,
                 due_date=data.due_date,
                 monthly_amount=data.monthly_amount,
+                discount_reason=data.discount_reason,
+                discount_actor_id=_current_user_id(current_user),
             ),
         )
     )

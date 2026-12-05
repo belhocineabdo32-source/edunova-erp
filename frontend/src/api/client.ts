@@ -1836,6 +1836,16 @@ export interface FinancePayment {
   paid_at?: string | null
 }
 
+export interface FinanceInvoiceLine {
+  id: string
+  school_id?: string
+  invoice_id: string
+  line_type: string
+  description?: string | null
+  amount: number | string
+  created_at?: string | null
+}
+
 export interface FinanceInvoice {
   id: string
   school_id?: string
@@ -1850,6 +1860,8 @@ export interface FinanceInvoice {
   period_start?: string | null
   period_end?: string | null
   payments: FinancePayment[]
+  // P2 — the invoice's money components; their sum equals ``amount``.
+  lines?: FinanceInvoiceLine[]
 }
 
 export interface FinanceContract {
@@ -1863,6 +1875,9 @@ export interface FinanceContract {
   // ADR-048 — present means the contract is billed monthly; absent/null
   // keeps the legacy one-shot invoice.
   monthly_amount?: number | string | null
+  // P2 — the audited discount (null on legacy rows).
+  discount_reason?: string | null
+  discount_actor_id?: string | null
   status: string
   created_at?: string | null
   invoices: FinanceInvoice[]
@@ -1909,6 +1924,8 @@ export interface FinanceContractPayload {
   currency?: string
   base_amount: number
   discount_amount?: number
+  // P2 — required by the backend when discount_amount > 0.
+  discount_reason?: string
   registration_fee?: number
   monthly_amount?: number
   due_date: string

@@ -73,7 +73,7 @@ interface WizardState {
   // Step 3 — Group
   groupId: string
   // Step 4 — Finance
-  baseAmount: string; discountAmount: string; registrationFee: string; dueDate: string
+  baseAmount: string; discountAmount: string; discountReason: string; registrationFee: string; dueDate: string
   paidAmount: string; paymentMethod: string
   // Results (filled as steps complete) - written ONLY from a confirmed call
   // outcome, never from intent (ACT-07).
@@ -112,7 +112,7 @@ export default function RegistrationWizard() {
     birthDate: '', gender: '', phone: '', email: '', address: '',
     subjectId: '', programId: '', curriculumId: '', levelId: '',
     groupId: '',
-    baseAmount: '', discountAmount: '', registrationFee: '', dueDate: '',
+    baseAmount: '', discountAmount: '', discountReason: '', registrationFee: '', dueDate: '',
     paidAmount: '', paymentMethod: 'CASH',
     student: null, enrollment: null, contract: null,
     groupAssigned: false, paymentRecorded: false,
@@ -312,6 +312,7 @@ export default function RegistrationWizard() {
     const discount = Number(s.discountAmount || 0)
     const fee = Number(s.registrationFee || 0)
     if (!(base - discount + fee >= 0)) { setError('Course price must at least equal the discount.'); return false }
+    if (discount > 0 && s.discountReason.trim() === '') { setError('A discount needs a reason — say why it was granted.'); return false }
     const due = s.dueDate || new Date().toISOString().slice(0, 10)
     const payload: FinanceContractPayload = {
       enrollment_id: s.enrollment.id,
@@ -321,6 +322,7 @@ export default function RegistrationWizard() {
       registration_fee: fee || undefined,
       due_date: due,
     }
+    if (discount > 0) payload.discount_reason = s.discountReason.trim()
     setBusy(true)
     const r = await api.createContract(payload)
     if (!r.ok || !r.data) {
@@ -564,6 +566,7 @@ export default function RegistrationWizard() {
           <div className="detail-grid">
             {field('Course price (DA)', <input className="input" type="number" min={0} value={s.baseAmount} onChange={setInput('baseAmount')} />, true)}
             {field('Discount (DA)', <input className="input" type="number" min={0} value={s.discountAmount} onChange={setInput('discountAmount')} />)}
+            {field('Discount reason', <input className="input" maxLength={300} value={s.discountReason} onChange={setInput('discountReason')} placeholder="Required when a discount is applied" />)}
             {field('Registration fee (DA)', <input className="input" type="number" min={0} value={s.registrationFee} onChange={setInput('registrationFee')} />)}
             {field('Due date', <input className="input" type="date" value={s.dueDate} onChange={setInput('dueDate')} />)}
             {field('Amount paid now (DA)', <input className="input" type="number" min={0} value={s.paidAmount} onChange={setInput('paidAmount')} />)}
