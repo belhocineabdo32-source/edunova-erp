@@ -151,3 +151,7 @@
 ---
 
 **النهاية. `P3 — NOT DECIDED — awaiting P3-D1…D4`**
+
+---
+
+**تحديث 2026-12-05 (إضافة لاحقة، النص أعلاه محفوظ):** وُقّع `P3-D1…D4 = (أ)` في `governance/FINANCE-P3-POLICY-CLOSURE-OWNER-DECISION-INSTRUMENT-2026-12-05.md`. `Finance V1` أصبح **٤/٤ حوكمياً**. بوابة الإنتاج ما زالت `PENDING`.
