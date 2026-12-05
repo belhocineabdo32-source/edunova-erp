@@ -6,9 +6,10 @@ assignment and the package version's price, then captures both onto its
 own contract row; it never writes the Books or Group tables.
 
 The group carries the logical package (``book_packages.entity_id``); the
-price lives on the version effective at contracting time. A version with
-no price (configuration-only) is skipped — the most recent effective
-priced version wins. If none applies, there is no book fee.
+price lives on the version effective at contracting time. The CURRENT
+version is the price source: a version with no price
+(configuration-only) means no book fee — the previous version's price is
+never charged silently.
 """
 
 from __future__ import annotations
@@ -68,12 +69,14 @@ class SqlAlchemyGroupPackagePriceReadModel(GroupPackagePriceReadModel):
             .where(group_table.c.book_package_id.is_not(None))
             .where(book_packages_table.c.status == "ACTIVE")
             .where(book_packages_table.c.effective_from <= as_of)
-            .where(book_packages_table.c.price_amount.is_not(None))
             .order_by(book_packages_table.c.effective_from.desc())
             .limit(1)
         )
         row = self._session.execute(stmt).mappings().first()
-        if row is None:
+        if row is None or row["price_amount"] is None:
+            # The CURRENT version is the price source (F-DP-03 §3/4): a
+            # version without a price means "no fee", never "charge the
+            # previous version's price".
             return None
         return GroupPackagePriceDTO(
             package_entity_id=row["book_package_id"],

@@ -27,7 +27,7 @@
 - `groups.book_package_id` (entity/table/mapper/DTO/commands/handlers/API).
 - `validate_book_package` في `GroupHandlers`: الحزمة موجودة، سارية، ومستواها يطابق مستوى المجموعة.
 - `financial_contracts.book_fee` + `book_package_version_id` (`ContractCreated` + DTO/schema/API).
-- `GroupPackagePriceReadModel` — قارئ قراءة فقط يحلّ النسخة السارية ويختار أحدث نسخة **مسعّرة**؛ لا كتابة في Books/Group.
+- `GroupPackagePriceReadModel` — قارئ قراءة فقط يحلّ النسخة السارية ويستخدم سعرها؛ نسخة سارية بلا سعر = بلا رسم (لا يرث سعر نسخة أقدم). لا كتابة في Books/Group.
 - `CreateContractHandler`: يحلّ السعر عند الإنشاء، يتحقق من تطابق العملة، وينسخ السعر + نسخته؛ `_invoice_line_items` و`_first_period_invoice` يضيفان بند `BOOKS` في الفاتورة الأولى فقط.
 - `StudentAccountReadModel`: يضم `book_fee` في مجموع العقود غير الشهرية.
 
@@ -85,14 +85,14 @@
 ## 4. الاختبارات
 
 ### الخلفية
-- اختبارات API للشريحة: `backend/tests/api/business/test_finance_s4_s5_s7_api.py` — **9 passed** (سعر الحزمة/بند `BOOKS`، حزمة بلا سعر، بيع كتب + فاتورة `BOOKS`، 409، 422، رفض بيع بمجموع صفر 400، رمز/فاعل المرتجع، رفض رمز غير معروف 400، سقف الدفعة 400).
+- اختبارات API للشريحة: `backend/tests/api/business/test_finance_s4_s5_s7_api.py` — **10 passed** (سعر الحزمة/بند `BOOKS`، حزمة بلا سعر، نسخة سارية بلا سعر لا ترث سعراً قديماً، بيع كتب + فاتورة `BOOKS`، 409، 422، رفض بيع بمجموع صفر 400، رمز/فاعل المرتجع، رفض رمز غير معروف 400، سقف الدفعة 400).
 - تحديثات الاختبارات المتأثرة بتقدّم رأس الهجرة ومصفوفة الصلاحيات:
   - 20 تأكيد `single head` من `d8e4f2a6c1b9` إلى `e9f5a3c2b1d7`.
   - `tests/infrastructure/identity/test_seed_identity_roles.py`: المصفوفة القانونية من `202 (98/98/6)` إلى **`206 (100/100/6)`** بسبب كودي بيع الكتب.
   - `tests/api/identity/test_seed_super_admin_enumeration.py`: من 98 إلى 100.
   - استبدال `HTTP_422_UNPROCESSABLE_ENTITY` المهجور بـ`HTTP_422_UNPROCESSABLE_CONTENT` في `_fail` (Finance) — كما هو مطلوب لمسار S5 الجديد.
 - **الحزمة الكاملة للخلفية (`python -m pytest tests -q`):** **4,989 passed · 4 skipped · 0 failed** (1,506.63s). المرجع السابق للشريحة: 4,978 passed · 4 skipped · 0 failed.
-  - بعد بدء هذه الحزمة عُدِّلت أربعة ملفات تعديلات صغيرة (طول ذيل رقم فاتورة بيع الكتب · حارس مجموع بيع > 0 في الكيان · تحقق إخلاء/تغيير الحزمة عند تغيير مستوى المجموعة · إضافة اختبارات)، وأُعيد تشغيل الاختبارات المستهدفة لها بعد التعديل: `tests/api/business/test_finance_s4_s5_s7_api.py` = **9 passed** · `tests/domains/finance tests/application/finance` = **118 passed** · `tests/api/business/test_groups_api.py tests/application/group tests/domains/group` = **93 passed**.
+  - بعد بدء هذه الحزمة عُدِّلت ملفات صغيرة (طول ذيل رقم فاتورة بيع الكتب · حارس مجموع بيع > 0 في الكيان · تحقق إخلاء/تغيير الحزمة عند تغيير مستوى المجموعة · **قارئ سعر الحزمة يقرأ سعر النسخة السارية وحدها** · إضافة اختبارات)، وأُعيد تشغيل الاختبارات المستهدفة لها بعد التعديل: `tests/api/business/test_finance_s4_s5_s7_api.py` = **10 passed** · `tests/domains/finance tests/application/finance` = **118 passed** · `tests/api/business/test_groups_api.py tests/application/group tests/domains/group` = **93 passed**.
 
 ### الواجهة الأمامية
 - `npx tsc --noEmit` — نظيف.
@@ -155,5 +155,7 @@
 2. تراجع الهجرة على قاعدة التطوير مُتعذِّر عمداً بعد أول بيع كتب/دفعة حساب (بلا حذف مال)؛ الـroundtrip مُتحقَّق على SQLite مؤقت وPostgreSQL مؤقت (قاعدة منفصلة أُسقطت بعد الفحص).
 3. `edunova_test` ما زالت غير قابلة للاستخدام (كلمة مرور `TEST_DATABASE_URL` غير صالحة) — لم تُمَس.
 4. فشل `Schedule.act08` في الواجهة فشل مُسبق قائم خارج نطاق هذه الشريحة.
+5. `F-DP-04/4` يذكر «مستوى البرنامج when group has no level»؛ لا يوجد في النموذج **مستوى واحد للبرنامج** (المستويات تُقرأ عبر المنهج)، لذلك مجموعة بلا مستوى تُرفض بـ422 صريح بدل تخمين مستوى. لا تسعير بلا مستوى.
+6. السعر يُقرأ من **النسخة السارية وقت التعاقد** (لا من نسخة أقدم مسعّرة): نسخة سارية بلا سعر = `book_fee` فارغ وبلا بند `BOOKS`، ولا يُفرض سعر قديم بصمت. هذا مطابق لـ`F-DP-03 §3/4` ومغطّى باختبار مستقل.
 
 **النهاية. `S4 + S5 + S7 + UI IMPLEMENTED — MIGRATION e9f5a3c2b1d7 APPLIED TO DEV DB — SQLITE+PG SCRATCH ROUNDTRIP OK — SMOKE READ-ONLY PASSED — FRONTEND 982 PASSED / 1 PRE-EXISTING FAILURE — 2026-12-05`**

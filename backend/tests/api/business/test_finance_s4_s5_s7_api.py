@@ -168,6 +168,9 @@ def _seed_package(
     entity_id="pkg-ent-1",
     price="1500.00",
     currency="DZD",
+    effective_from: date = date(2026, 1, 1),
+    code: str | None = None,
+    status: str = "ACTIVE",
 ) -> str:
     version_id = str(uuid.uuid4())
     with engine.begin() as conn:
@@ -179,13 +182,13 @@ def _seed_package(
                 tenant_id=SCHOOL_A,
                 level_id=LEVEL,
                 name="Grade 1 package",
-                code=f"PKG-{version_id[:6]}",
+                code=code or f"PKG-{version_id[:6]}",
                 description=None,
                 display_order=1,
                 price_amount=price,
                 currency=currency,
-                effective_from=date(2026, 1, 1),
-                status="ACTIVE",
+                effective_from=effective_from,
+                status=status,
                 created_at=_now(),
                 created_by=None,
                 updated_at=_now(),
@@ -291,6 +294,32 @@ class TestS4PackagePrice:
         assert contract["book_fee"] is None
         assert contract["book_package_version_id"] is None
         assert contract["invoices"][0]["amount"] == "10500.00"
+        assert all(
+            l["line_type"] != "BOOKS"
+            for l in contract["invoices"][0]["lines"]
+        )
+
+    def test_current_unpriced_version_does_not_inherit_old_price(
+        self, admin_ctx
+    ) -> None:
+        # F-DP-03 §3/4: the CURRENT version is the price source. A newer
+        # configuration-only version (no price) must mean "no fee", never a
+        # silent charge of the older version's price.
+        client, token, engine = admin_ctx
+        _seed_enrollment(engine)
+        _seed_group(engine, book_package_id="pkg-ent-1")
+        _assign_enrollment_group(engine)
+        _seed_package(
+            engine, price="1500.00",
+            effective_from=date(2026, 1, 1), code="PKG-OLD",
+        )
+        _seed_package(
+            engine, price=None,
+            effective_from=date(2026, 6, 1), code="PKG-NEW",
+        )
+        contract = _create_contract(client, token)
+        assert contract["book_fee"] is None
+        assert contract["book_package_version_id"] is None
         assert all(
             l["line_type"] != "BOOKS"
             for l in contract["invoices"][0]["lines"]
