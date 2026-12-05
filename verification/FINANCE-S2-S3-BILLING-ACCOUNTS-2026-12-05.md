@@ -1,6 +1,6 @@
 # Finance `S2 + S3` — الحساب العائلي وتخصيص الدفعات — التحقق (2026-12-05)
 
-**الحالة:** `IMPLEMENTED · TESTED (SQLITE + PG SCRATCH) · COMMITTED LOCALLY (not pushed) · LIVE DB NOT MIGRATED`
+**الحالة:** `PUSHED 6006b20 · DEV DB MIGRATED TO d8e4f2a6c1b9 · VERIFIED · SMOKE PASSED`
 **النطاق:** `S2 + S3` — Backend فقط، بموجب `governance/FINANCE-S2-S3-AUTHORIZATION-2026-12-05.md`.
 **الأساس المعماري:** `ADR-049` (حساب الفوترة العائلي) · `ADR-050` (تخصيص الدفعات) — كلاهما `RATIFIED`، مع `F-DP-01 = D` و`F-DP-02 = C`.
 **فحص الأثر السابق للكود:** `governance/FINANCE-S2-S3-PAYMENTS-INVOICE-ID-NULLABLE-IMPACT-CHECK-2026-12-05.md` (11 موضعاً، الخلاصة: لا كسر).
@@ -85,7 +85,7 @@
 | Full backend suite — تشغيل 3 (نهائي) | **4,978 passed · 4 skipped · 0 failed** (16:51) |
 | هجرة `S2 + S3` — SQLite roundtrip | **2 passed** (`test_finance_s2_s3_migration.py`) |
 | هجرة `S2 + S3` — PostgreSQL scratch | **PASS** — `p2i1n2l3i4n5 → d8e4f2a6c1b9`، الجداول + XOR، الصف القديم بلا تغيير، FK الوارد من `refunds.payment_id` سليم، downgrade/re-upgrade، ثم downgrade مرفوض بعد أول دفعة حساب |
-| قاعدة `edunova` الحيّة | **لم تُلمس** — قراءة حالة فقط: `p2i1n2l3i4n5` |
+| قاعدة `edunova` الحيّة | وقت كتابة §3: **لم تُلمس** (قراءة حالة فقط). **تحديث §7:** نُسخت احتياطياً ثم هُجِّرت إلى `d8e4f2a6c1b9` بموافقة المالك |
 
 **الاختبارات الجديدة (33):**
 
@@ -110,7 +110,7 @@
 
 ## 5. قيود معروفة
 
-1. **قاعدة `edunova` الحيّة ما زالت على `p2i1n2l3i4n5`** — تشغيل الكود الجديد قبل الهجرة يفشل عند أول قراءة للحسابات/العمود الجديد. التطبيق يحتاج موافقة تشغيلية منفصلة بعد نسخة احتياطية.
+1. ~~**قاعدة `edunova` الحيّة ما زالت على `p2i1n2l3i4n5`**~~ — **أُبطلت في §7:** الهجرة طُبِّقت في 2026-12-05 والقاعدة الآن على `d8e4f2a6c1b9`.
 2. **`refunds` بلا تغيير** — دفعة الحساب لا تظهر في قائمة دفعات الفاتورة، والإيصال يرفضها بـ`InvalidBindingError` (ADR-049 Q6).
 3. **`StudentAccountDTO.invoice_id`** لم يتغيّر — إشارات الاختبارات القائمة إليه ليست إلى `payments.invoice_id`.
 4. **الرصيد المشتق** بلا عمود وبلا قفل عند القراءة؛ العمليات الكاتبة تقفل صف الحساب، والقراءة قد ترى لحظة انتقال — سلوك مقبول وموثَّق في ADR-049.
@@ -118,18 +118,43 @@
 
 ---
 
-## 6. بوابة التطبيق على قاعدة التطوير (لم تُنفَّذ)
+## 6. بوابة التطبيق على قاعدة التطوير (مغلقة — §7)
 
 | الخطوة | الأمر | الحالة |
 |---|---|---|
-| 1. تأكيد الحالة | `alembic current` = `p2i1n2l3i4n5` | ✅ مقروء |
-| 2. نسخة احتياطية JSON | 82 جدولاً (كما في P2) قبل الهجرة | ⏸ بانتظار الموافقة التشغيلية |
-| 3. الترقية | `alembic upgrade head` → `d8e4f2a6c1b9` | ⏸ |
-| 4. التحقق | الجداول الثلاثة · XOR · صفوف الدفعات بلا تغيير | ⏸ |
+| 1. تأكيد الحالة | `alembic current` = `p2i1n2l3i4n5` | ✅ |
+| 2. نسخة احتياطية JSON | 82 جدولاً / 2,630 صفاً — §7 | ✅ |
+| 3. الترقية | `alembic upgrade head` → `d8e4f2a6c1b9` | ✅ |
+| 4. التحقق | الجداول الثلاثة · XOR · صفوف الدفعات بلا تغيير | ✅ |
 | 5. التراجع | `alembic downgrade p2i1n2l3i4n5` — يفشل بعد أول دفعة حساب (مقصود) | موثَّق |
-
-**سبب التوقف:** قاعدة `edunova` هي القاعدة الحيّة في هذه البيئة، والتعليمات تقضي بعدم لمسها دون تصريح تشغيلي. الهجرة نفسها متحقَّقة على SQLite وPostgreSQL scratch.
 
 **النتيجة الكاملة للاختبارات الخلفية:** **4,978 passed · 4 skipped · 0 failed** (16:51).
 
-**النهاية. `S2 + S3 IMPLEMENTED — BACKEND ONLY — 33 NEW TESTS GREEN — FULL BACKEND 4,978 PASSED / 0 FAILED — PG SCRATCH ROUNDTRIP PASS — COMMITTED LOCALLY (NOT PUSHED) — LIVE DB UNTOUCHED — AWAITING OPERATIONAL GATE`**
+**النهاية. `S2 + S3 IMPLEMENTED — BACKEND ONLY — 33 NEW TESTS GREEN — FULL BACKEND 4,978 PASSED / 0 FAILED — PUSHED 6006b20 — DEV DB MIGRATED TO d8e4f2a6c1b9 — VERIFIED`**
+
+---
+
+## 7. إغلاق تشغيلي — 2026-12-05 (إضافة لاحقة، النص أعلاه محفوظ)
+
+**الحالة الجديدة:** `PUSHED · DEV DB MIGRATED · VERIFIED · SMOKE PASSED`
+
+| الخطوة | النتيجة |
+|---|---|
+| الدفع | `cbaf124..6006b20` → `origin/release/pilot-sprint1-task2-metadata-fix` (64 ملفاً، +4,660 / −74) |
+| نسخة احتياطية | JSON كامل خارج المستودع: **82 جدولاً / 2,630 صفاً** عند `p2i1n2l3i4n5` — `C:\Users\abdos\AppData\Local\Temp\opencode\edunova_pre_s2s3_20261205.json` (2,077,924 بايت) — SHA-256: `06E3AAC36D4FC70D42656B5BFC81851C7C8BE5233A63A2BF696AC41F2689D253` |
+| الهجرة | `p2i1n2l3i4n5 → d8e4f2a6c1b9` على قاعدة التطوير `edunova` — نجحت (مصدر الاتصال: settings) |
+| الجداول | `public` من 82 إلى 85؛ `billing_accounts` / `billing_account_members` / `payment_allocations` موجودة وكلها 0 صف |
+| القيد `ck_payment_single_anchor` | `invoice_id IS NOT NULL AND billing_account_id IS NULL OR invoice_id IS NULL AND billing_account_id IS NOT NULL` |
+| FK `fk_payments_billing_account` | `payments.billing_account_id → billing_accounts.id` |
+| الفهارس/القيود الفريدة | `uq_billing_account_member (tenant_id, billing_account_id, student_id)` · `uq_payment_allocation_reversal (reversal_of_id)` · فهارس `tenant_id`/`billing_account_id`/`invoice_id` |
+| enum `billingaccountstatus` | `OPEN` ثم `CLOSED` |
+| مقارنة البيانات | كل الجداول الـ82 السابقة مطابقة للنسخة الاحتياطية صفاً بصف وحقلاً بحقل؛ الفرق الوحيد `alembic_version` (`p2i1n2l3i4n5 → d8e4f2a6c1b9`) |
+| الأرصدة | `payments=4` (`invoice_id` غير فارغ في الأربعة، `billing_account_id` فارغ في الأربعة) · `invoices=5` · `invoice_lines=5` · `refunds=1` |
+| فحص الدخان (قراءة فقط) | `GET /finance/accounts` → 200 `[]`؛ حساب عشوائي → 404؛ اقتراح تخصيص لحساب عشوائي → 404؛ `GET /finance/invoices` → 200؛ دفعات فاتورة → 200 مع `billing_account_id` في المخطط؛ `GET /finance/student-accounts` → 200. لم تُكتب أي بيانات (كل الاستعلامات انتهت بـROLLBACK) |
+| قاعدة `edunova_test` | ما زالت غير قابلة للاستخدام (كلمة مرور `TEST_DATABASE_URL` غير صالحة) — لم تُمَس |
+
+**ما يُبطله هذا الملحق:** البند §5/1 والبند §6 («لم تُنفَّذ») — الهجرة نُفِّذت بالكامل بعد نسخة احتياطية متحقَّقة. ما عدا ذلك في هذا السجل يبقى كما هو.
+
+**ما لا يزال غير مغطّى:** التراجع مُتعذِّر عمداً بعد أول دفعة حساب (بلا حذف مال أو اختلاق مرسى فاتورة)؛ لا واجهة أمامية؛ لا إيصال لدفعة الحساب؛ بوابة الإنتاج غير منفَّذة (لا بيئة إنتاج محددة).
+
+**النهاية (الملحق). `S2 + S3 OPERATIONALLY CLOSED ON DEV — PUSHED 6006b20 — DEV DB AT d8e4f2a6c1b9 — 4,978 BACKEND TESTS PASSED — 2026-12-05`**
