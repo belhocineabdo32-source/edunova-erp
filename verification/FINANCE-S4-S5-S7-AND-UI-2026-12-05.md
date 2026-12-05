@@ -59,6 +59,15 @@
 
 **Roundtrip على SQLite مؤقت** (`%TEMP%\opencode\edunova_s4s5s7_migration_scratch.db`): `upgrade head` = `e9f5a3c2b1d7` بكل الأعمدة/الجداول، ثم `downgrade -1` عاد إلى `d8e4f2a6c1b9` وحُذفت الجداول/الأعمدة.
 
+**Roundtrip على PostgreSQL مؤقت** (استكمالاً لبند الصك §8 — قاعدة `edunova_s4s5s7_roundtrip` على PostgreSQL 17.10، بُنيت من الصفر ثم أُسقطت):
+| الخطوة | النتيجة |
+|---|---|
+| `CREATE DATABASE` (فارغة) + `alembic upgrade head` | السلسلة الكاملة قابلة لإعادة التشغيل من الصفر → **`e9f5a3c2b1d7` · 87 جدولاً** |
+| فحص كائنات S4/S5/S7 بعد الترقية | الأعمدة السبعة حاضرة · `book_sales`/`book_sale_items` موجودان (0 صف) · القيود الستة موجودة |
+| `alembic downgrade -1` | **`d8e4f2a6c1b9` · 85 جدولاً** · الأعمدة والجداول والقيود **اختفت كلها** |
+| `alembic upgrade head` (ثانية) | عاد **`e9f5a3c2b1d7` · 87 جدولاً** بنفس الأعمدة/القيود |
+| الحذف | `DROP DATABASE` — القاعدة المؤقتة أُسقطت، وقاعدة التطوير `edunova` لم تُمَس (بقيت `e9f5a3c2b1d7`، 87 جدولاً، وعدّادات الصفوف 5/5/4/1/0 كما هي) |
+
 **التطبيق على قاعدة التطوير `edunova`:**
 | الخطوة | النتيجة |
 |---|---|
@@ -143,8 +152,8 @@
 ## 8. قيود معروفة
 
 1. `groups.book_package_id` بلا FK (يجمّع إصدارات الحزمة) — التحقق تطبيقي في `GroupHandlers`.
-2. تراجع الهجرة على قاعدة التطوير مُتعذِّر عمداً بعد أول بيع كتب/دفعة حساب (بلا حذف مال)؛ الـroundtrip مُتحقَّق على SQLite مؤقت فقط.
+2. تراجع الهجرة على قاعدة التطوير مُتعذِّر عمداً بعد أول بيع كتب/دفعة حساب (بلا حذف مال)؛ الـroundtrip مُتحقَّق على SQLite مؤقت وPostgreSQL مؤقت (قاعدة منفصلة أُسقطت بعد الفحص).
 3. `edunova_test` ما زالت غير قابلة للاستخدام (كلمة مرور `TEST_DATABASE_URL` غير صالحة) — لم تُمَس.
 4. فشل `Schedule.act08` في الواجهة فشل مُسبق قائم خارج نطاق هذه الشريحة.
 
-**النهاية. `S4 + S5 + S7 + UI IMPLEMENTED — MIGRATION e9f5a3c2b1d7 APPLIED TO DEV DB — SMOKE READ-ONLY PASSED — FRONTEND 982 PASSED / 1 PRE-EXISTING FAILURE — 2026-12-05`**
+**النهاية. `S4 + S5 + S7 + UI IMPLEMENTED — MIGRATION e9f5a3c2b1d7 APPLIED TO DEV DB — SQLITE+PG SCRATCH ROUNDTRIP OK — SMOKE READ-ONLY PASSED — FRONTEND 982 PASSED / 1 PRE-EXISTING FAILURE — 2026-12-05`**
