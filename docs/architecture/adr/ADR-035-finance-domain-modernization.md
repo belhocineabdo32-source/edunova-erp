@@ -419,3 +419,21 @@ Next: **BCMP-008 implementation** per this ADR (Execution Standard).
 **Not changed:** the 3-table AR core (`financial_contracts` → `invoices` → `payments`), the single-writer rule, the lifecycle, the events v1, the zero-translation/no-ACL decision, and the 7 existing permission codes.
 
 **No implementation is authorized by this amendment.** Schema, migration, API, permission seeding and tests require a separate implementation authorization.
+
+---
+
+## Amendment A2 — ADR-050 (2026-12-05) — payment allocation
+
+**Status:** ratified 2026-12-05. Full text: `docs/architecture/adr/ADR-050-payment-allocation.md`.
+
+| § | Change |
+|---|---|
+| §3 | `PaymentAllocation` leaves the rejected list. Still rejected: `PaymentRequest`, `CreditTransfer`, `LedgerEntry`, `CashSession`, `General Ledger`, `Accounting`. |
+| §4 | `payment_allocations` joins the catalog — Finance-owned, **no `payment_id`** (it consumes account credit, not a specific payment). |
+| §7 | Two events added to the v1 extension: `PaymentAllocated` and `PaymentAllocationReversed`. The stale `PaymentAllocated` in `governance/DOMAIN_EVENT_CATALOG.md:150` is **not** reused. |
+| §10 | Two codes added by separate authorization: `finance.payment_allocate` · `finance.allocation_view`. No new role. |
+| §11 | `payment allocation` is released in its narrow sense (account credit → invoice). Still rejected: `payment request`, `credit transfer`, `ledger entry`, `cash session`. |
+
+**Not changed:** the 3-table AR core, the single-writer rule, `invoices.contract_id`, `invoices.amount`, `invoice_lines`, and the "Finance = AR + collection account" boundary from A1.
+
+**No implementation is authorized by this amendment.**

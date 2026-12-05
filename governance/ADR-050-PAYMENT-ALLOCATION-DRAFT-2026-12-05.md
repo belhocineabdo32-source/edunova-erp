@@ -1,13 +1,14 @@
-# ADR-050 — تخصيص الدفعات (`PaymentAllocation`) — مسودة للاعتماد
+# ADR-050 — تخصيص الدفعات (`PaymentAllocation`)
 
-**الحالة:** `PROPOSED — NOT RATIFIED — NO AUTHORITY — NO CODE — NO SCHEMA — NO MIGRATION`
+**الحالة:** `RATIFIED — EFFECTIVE 2026-12-05 — ARCHITECTURE ONLY — NO IMPLEMENTATION AUTHORIZED`
 **التاريخ:** 2026-12-05
+**التصديق:** تعليم مالك صريح في جلسة العمل 2026-12-05: «أعتمد ADR-050» (منقول في §12)
 **الجهة المخوّلة:** Project Owner
 **الصك المصدر:** `governance/FINANCE-F-DP-02-OWNER-DECISION-INSTRUMENT-2026-12-05.md` (`F-DP-02 = C`)
-**الموقع المقترح بعد الاعتماد:** `docs/architecture/adr/ADR-050-payment-allocation.md`
+**سجل التصديق:** §12 أدناه (تعليم المالك الحرفي: «أعتمد ADR-050»).
 **يعدّل:** `ADR-035` (§3 · §4 · §10 · §11) · `ADR-037` (§18.7 · §18.8)
 **لا يعدّل:** `ADR-049` · `ADR-040` · `ADR-045` · `ADR-047` · `ADR-048` · `R1.6`
-**ملاحظة:** مسودة حوكمية في `governance/` — لا تُنقل إلى `docs/architecture/adr/` قبل التوقيع.
+**ملاحظة:** هذا الملف نُقل إلى `docs/architecture/adr/ADR-050-payment-allocation.md` بعد التصديق؛ ويبقى هذا الأصل في `governance/` كسجل إصدار.
 
 ---
 
@@ -194,12 +195,16 @@ available_credit(account) =
 
 | الفعل | الاسم | التاريخ |
 |---|---|---|
-| ☐ أعتمد `ADR-050` كما هو | ______ | ______ |
+| ☑ **أعتمد `ADR-050` كما هو** | Project Owner | 2026-12-05 |
 | ☐ أعتمد مع تعديل (ملحق) | ______ | ______ |
 | ☐ أؤجل | ______ | ______ |
 
-**لا يُنقل هذا الملف إلى `docs/architecture/adr/` ولا يُشار إليه كـ`ADR` نافذ قبل توقيع هذا القسم.**
+**نص التعليم الحرفي:** «أعتمد ADR-050».
+
+**الأثر:** `ADR-050` نافذ من 2026-12-05. يعدّل `ADR-035 §3/§4/§7/§10/§11` و`ADR-037 §18.7/§18.8` في الحدود المذكورة في §9 فقط.
+
+**لا يصرّح هذا التوقيع بـ:** كود · schema · migration · API · صلاحية · بذر · تنفيذ `S2` أو `S3`.
 
 ---
 
-**النهاية. `ADR-050 — PROPOSED — AWAITING OWNER SIGNATURE — 2026-12-05`**
+**النهاية. `ADR-050 — RATIFIED 2026-12-05 — AMENDS ADR-035 §3/§4/§7/§10/§11 AND ADR-037 §18.7/§18.8 — NO IMPLEMENTATION AUTHORIZED`**

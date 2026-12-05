@@ -151,3 +151,15 @@
 ---
 
 **النهاية. `AUDIT — PO-08 PROVENANCE GAP (UNRESOLVED) — LEDGER CATALOG STALE (NOT A DESIGN CONFLICT) — NO CHANGE — 2026-12-05`**
+
+---
+
+## 7. تحديث 2026-12-05 — أُغلقت فجوة `PO-08` (إضافة لاحقة، النص أعلاه محفوظ)
+
+أقرّ المالك في 2026-12-05 أن `PO-08` اعتُمد في جلسة 2026-11-18.
+
+- **الإقرار:** `governance/PO-08-PROVENANCE-OWNER-ATTESTATION-2026-12-05.md`.
+- **أثر التدقيق:** تصنيف §2.4 (`PROVENANCE GAP — UNRESOLVED`) أصبح **`CLOSED — OWNER ATTESTATION`**.
+- **ما لم يتغيّر:** `R1.6` كما هو؛ محتوى `PO-08` كما هو؛ التصميم التقني ما زال `NOT APPROVED`؛ والكتالوج القديم في §3 ما زال `STALE GOVERNANCE DOCUMENT`.
+
+**النهاية (الملحق). `PO-08 GAP CLOSED BY ATTESTATION — LEDGER CATALOG STILL STALE — 2026-12-05`**

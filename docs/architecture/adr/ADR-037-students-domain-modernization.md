@@ -838,6 +838,23 @@ state, a new admission state, or a new permission code.**
 
 **What this amendment does not do:** no payer on the party model, no family invoice, no sibling discount, no allocation, no ledger, no cash session, no guardian portal.
 
+---
+
+## Amendment A3 — ADR-050 (2026-12-05) — payment allocation
+
+**Status:** ratified 2026-12-05. Full text: `docs/architecture/adr/ADR-050-payment-allocation.md`.
+
+| § | Change |
+|---|---|
+| §18.7 | The prohibition "No `payment_allocations`" is **lifted** — one Finance table only. |
+| §18.7 | **"No family invoice" stands.** `invoices.contract_id` remains a single FK. |
+| §18.7 | **No financial field on guardians** stands (`Amendment A2` narrowed nothing there, and this amendment narrows nothing further). |
+| §18.7 | **No sibling or family discount** stands. |
+| §18.8 | `payment_allocations` is released as Finance vocabulary only. All other forbidden tokens stand. |
+| §18.10 | The guardian financial-surface guard test **stands unchanged**. |
+
+**Boundary:** allocation is `billing_account → invoice`. It creates no payment request, no credit transfer, no ledger entry, and no family obligation.
+
 
 
 

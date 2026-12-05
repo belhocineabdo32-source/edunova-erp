@@ -1,6 +1,7 @@
 # صك قرار — `F-DP-02`: تخصيص الدفعات (2026-12-05)
 
 **الحالة:** `SIGNED BY DELEGATION — BUSINESS DECISION ONLY — NO CODE — NO SCHEMA — NO MIGRATION`
+**حالة `ADR-050`:** `RATIFIED — 2026-12-05` — `docs/architecture/adr/ADR-050-payment-allocation.md`.
 **الجهة:** Project Owner — Operative Architecture Authority
 **وسيط التوقيع:** تفويض مكتوب صريح في جلسة العمل 2026-12-05 (منقول حرفياً في §1)
 **المستند المصدر:** `governance/FINANCE-F-DP-02-ALLOCATION-DECISION-BRIEF-2026-12-05.md`
@@ -54,9 +55,9 @@
 
 | البند | قبل | بعد |
 |---|---|---|
-| `F-DP-02` | `OPEN` | **`DECIDED — C`** |
-| `FIN-EXP-04` | `OPEN` | **`DIRECTION SET`** — يُغلق تنفيذياً بـ`ADR-050` |
-| `S3` | محجوب | مؤهَّل **حوكمياً** بعد `ADR-050` |
+| `F-DP-02` | `OPEN` | **`RATIFIED — ARCHITECTURE`** عبر `ADR-050` (2026-12-05) |
+| `FIN-EXP-04` | `OPEN` | **`DIRECTION SET`** — يُغلق تنفيذياً بتصريح التنفيذ |
+| `S3` | محجوب | مؤهَّل **حوكمياً** — لا تنفيذ |
 
 ---
 
@@ -73,11 +74,11 @@
 ## 6. التبعية
 
 ```
-F-DP-02 = C  (هذا الصك)
+F-DP-02 = C  (هذا الصك)                          ✅ 2026-12-05
       ↓
-ADR-050 — Payment Allocation  (PROPOSED — يعدّل ADR-035 §3/§4/§11 + ADR-037 §18.7)
+ADR-050 — Payment Allocation                     ✅ RATIFIED 2026-12-05
       ↓
-تصريح تنفيذ منفصل
+تصريح تنفيذ منفصل                                 ⬜ NOT AUTHORIZED
 ```
 
 ---
