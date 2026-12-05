@@ -90,6 +90,28 @@ Records: `governance/FINANCE-REMAINING-GAPS-CLOSURE-DOSSIER-2026-12-05.md`,
   `DOMAIN_EVENT_CATALOG`, and all historical records; no code, schema, API,
   permission, data, or deployment change.
 
+### FINANCE REMAINING GAPS — OWNER SIGN-OFF OF THE RECOMMENDED CLOSURE (documentation only)
+
+Record: `governance/FINANCE-REMAINING-GAPS-OWNER-SIGNOFF-2026-12-05.md`.
+
+- The owner answered the presented recommendations with **«موافق اكمل»**
+  (2026-12-05). Recorded with a narrow reading: agree with the recommended
+  path and finalize the closure records as-is. It is **not** Board
+  ratification of `F-DP-06=A`, **not** a decision to open `S6`, **not** a
+  `TD-07-A G2` approval, and **not** an implementation authorization.
+- Status effect: the four items stay `CLOSED` by their existing decisions;
+  the production gate stays `DEFINED—NOT EXECUTED`; `S6` moves from
+  `PREPARED` to **`CLOSED — DEFERRED BY OWNER (OPTION C)`** (stays inactive);
+  `TD-07-A G2` is **`CLOSED FOR NOW BY OWNER`** with the gate itself still
+  `NOT APPROVED`.
+- Recorded as still open (not changed by this sign-off): Board ratification of
+  `F-DP-06=A`; `F-01 / AB-01` (`NOT RATIFIED`); `GOC-Q1` (operational-period
+  identity, `OPEN`); `G1…G5` for `GroupSessionPlan`; and `D-07-04/07/08`.
+- One owner instruction can reverse the `S6`/`G2` status lines; the four
+  items closed by existing decisions cannot be reopened without a Board
+  decision plus an ADR.
+- No code, schema, migration, API, permission, data, or deployment change.
+
 
 ## [Unreleased] — 2026-12-04
 

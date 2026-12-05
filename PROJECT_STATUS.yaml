@@ -829,3 +829,27 @@ finance_remaining_gaps_2026_12_05:
   - governance/PRODUCTION-DEPLOYMENT-GATE-DEFINITION-2026-12-05.md
   - governance/FINANCE-S6-ENTITLEMENT-ACTIVATION-BRIEF-2026-12-05.md
   - governance/TD-07-A-G1-TECHNICAL-DESIGN-REVIEW-2026-12-05.md
+finance_remaining_gaps_owner_signoff_2026_12_05:
+  date: '2026-12-05'
+  status: SIGNED_OWNER_SIGNOFF_DOCUMENTATION_ONLY
+  instrument: governance/FINANCE-REMAINING-GAPS-OWNER-SIGNOFF-2026-12-05.md
+  owner_instruction: 'موافق اكمل'
+  interpretation: 'agreement with the recommended closure path; finalize the records as-is — NOT Board ratification, NOT an S6/G2 approval, NOT an implementation authorization'
+  unchanged:
+  - 'GroupPriceSet CLOSED — SUPERSEDED'
+  - 'LedgerEntry CLOSED — REJECTED'
+  - 'CashSession CLOSED — WITHDRAWN'
+  - 'PaymentRequest CLOSED — REJECTED'
+  - 'production gate DEFINED — NOT EXECUTED'
+  changed:
+    s6: 'CLOSED — DEFERRED BY OWNER (OPTION C); consumer stays inactive'
+    td07a: 'G2 CLOSED FOR NOW BY OWNER; gate itself remains NOT APPROVED'
+  still_open:
+  - 'F-DP-06=A Board ratification'
+  - 'F-01 / AB-01 NOT RATIFIED'
+  - 'GOC-Q1 operational-period identity OPEN'
+  - 'G1…G5 for GroupSessionPlan'
+  - 'D-07-04 / D-07-07 / D-07-08'
+  reversal: 'one owner instruction can reverse the S6/G2 status lines; the four items closed by existing decision need a Board decision plus an ADR'
+  code_schema_api_data_changes: NONE
+  deployment: NONE
