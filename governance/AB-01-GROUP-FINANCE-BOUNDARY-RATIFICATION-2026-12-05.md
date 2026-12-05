@@ -1,15 +1,21 @@
 # صك ratification المجلس — `AB-01` حدود Group→Finance
 
-**الحالة:** `PREPARED — UNSIGNED — AWAITING ARCHITECTURE BOARD (PROJECT OWNER) — NOT RATIFIED`
+**الحالة:** `RATIFIED — ARCHITECTURE BOARD (PROJECT OWNER) — 2026-12-05`
 **النوع:** صك قرار مجلس — وثيقة حاكمة، ليست كوداً ولا تصريح تنفيذ.
 **الأساس:** `GROUP_PRICING_GOVERNANCE_DECISION_REGISTER_REVISION_1.6.md` §6 `AB-01` · `governance/FINANCE-COMPLETION-AUTHORIZATION-2026-12-05.md` §3 (`F-DP-03` Q4/Q7) · الكود المنفّذ في `S4`.
-**الأثر عند التوقيع:** بند `AB-01` يصبح **`RATIFIED — OPTION B (CONSTRAINED)`**، ويكون الشكل المنفّذ للقراءة حدّاً معتمداً. **لا شيء غير ذلك.**
+**الأثر النافذ:** بند `AB-01` صار **`RATIFIED — OPTION B (CONSTRAINED)`**، والشكل المنفّذ للقراءة حدّ معتمد. **لا شيء غير ذلك.**
+
+**التوقيع المنقول (2026-12-05):**
+
+> **«أعتمد AB-01 = B مقيَّداً وF-DP-06 = A»**
+
+**القراءة المسجَّلة:** اعتماد `AB-01 = B` مقيَّداً بـ`C-1…C-7` (§2)، بصفة Architecture Board — PROJECT OWNER، وفق السابقة `FINANCE-GC-1-BOARD-RATIFICATION-2026-12-04.md`. أُعدّ الصك غير موقَّع (commit `7eab5f1`) ثم وُقّع بالتعليم أعلاه في اليوم نفسه. **لا يدّعي توقيع جهة ثالثة.**
 
 ---
 
 ## 1. الوقائع (أدلة الشجرة، 2026-12-05)
 
-1. **البند غير محسوم في السجل.** `AB-01 — F-01: Group-to-Finance Integration Boundary`: `Authority: Architecture Board`، `Status: ARCHITECTURE BOARD DECISION REQUIRED`، والخيارات `A–D` معروضة حيادياً، ثم `PROPOSED — NOT RATIFIED` و`Decision: NOT RATIFIED` (`R1.6:538–555`).
+1. **كان البند غير محسوم في السجل.** `AB-01 — F-01: Group-to-Finance Integration Boundary`: `Authority: Architecture Board`، `Status: ARCHITECTURE BOARD DECISION REQUIRED`، والخيارات `A–D` معروضة حيادياً، ثم `PROPOSED — NOT RATIFIED` و`Decision: NOT RATIFIED` (`R1.6:538–555`).
 2. **درجة إلحاح البند محدودة بنصّه نفسه.** «`F-01` does not block existing authorized Finance V1 operations. It is a prerequisite for a new Group-to-Finance integration» (`R1.6:553`). أي أنه لا يوقف ما نُفِّذ، لكن إبقاءه مفتوحاً يجعل **كل** اعتماد على القراءة القائمة بلا سند في السجل.
 3. **الشكل المنفّذ معروف ومحدَّد.** قرّر المالك في `F-DP-03` Q7: استهلاك Finance للسعر «عبر **قارئ قراءة فقط** (`GroupPackagePriceReadModel`)؛ لا `GroupPriceSet`، ولا كتابة من Finance في Group/Program، ولا مصدر تسعير ثانٍ» (`FINANCE-COMPLETION-AUTHORIZATION-2026-12-05.md:41`)، والالتقاط عند التعاقد بخاصيتَي `book_fee` و`book_package_version_id` (المرجع نفسه `:38`).
 4. **التنفيذ مطابق لذلك حرفياً.** الوحدة `group_package_price_read_model.py` تعلن: «Read-only by construction… no `insert`, `update` or `delete`… never writes the Books or Group tables» (`:1–9`)، وتقرأ `enrollments → groups → book_packages` بالنسخة السارية وحدها: `status = 'ACTIVE'` و`effective_from <= as_of` والأحدث أولاً (`:44–74`)، وسعر `NULL` يعني «لا رسم» لا «السعر السابق» (`:76–80`).
@@ -20,9 +26,9 @@
 
 ---
 
-## 2. القرار المطلوب
+## 2. القرار المعتمد
 
-**اعتماد `AB-01 = B` — «Finance directly reads Group data» — مقيَّداً بالقيود السبعة التالية:**
+**اعتُمد `AB-01 = B` — «Finance directly reads Group data» — مقيَّداً بالقيود السبعة التالية:**
 
 | # | القيد |
 |---|---|
@@ -34,7 +40,7 @@
 | `C-6` | **لا عودة إلى المرفوض.** لا `GroupPriceSet`، ولا مصدر تسعير ثانٍ، ولا كتابة من Finance تُغيّر تسعير Group. |
 | `C-7` | **أي شكل آخر يحتاج قراراً جديداً.** الانتقال إلى `A` (محوّل من جهة Group بعقد تكامل)، أو إدخال أحداث/عقود تكامل بين السياقين، أو إدخال العميل للمبلغ (`C`)، أو الإدخال اليدوي (`D`) — كلها خارج هذا التصديق. |
 
-**صيغة القرار عند التوقيع:** «`AB-01 = B` مقيَّداً بـ`C-1…C-7`» — ويُقرأ معنى `B` هنا كـ**قراءة مباشرة عبر منفذ قراءة معزول**، لا كوصول حرّ إلى جداول Group.
+**صيغة القرار المعتمد:** «`AB-01 = B` مقيَّداً بـ`C-1…C-7`» — ويُقرأ معنى `B` هنا كـ**قراءة مباشرة عبر منفذ قراءة معزول**، لا كوصول حرّ إلى جداول Group.
 
 ---
 
@@ -62,7 +68,7 @@
 
 ---
 
-## 5. الأثر عند التوقيع
+## 5. الأثر النافذ
 
 | السجل | قبل | بعد |
 |---|---|---|
@@ -71,27 +77,23 @@
 | أي تكامل جديد Group→Finance | يحتاج قرار AB | **يحتاج قرار AB** (لم يتغيّر) |
 | `S6` · `TD-07-A` · المرفوضة الأربعة | كما هي | **كما هي** |
 
-**ملاحظة:** إن كان المطلوب تاريخياً تفضيل `A` كاتجاه طويل الأمد، فالصك يقبل تعديلاً نصياً قبل التوقيع؛ الافتراضي الموصى به أعلاه هو تثبيت المطابقة القائمة، لا إعادة بناء مكوّن بلا حاجة.
+**ملاحظة:** لم يُطلب تفضيل `A`؛ التصديق يثبّت المطابقة القائمة (`B` مقيَّداً). الانتقال إلى `A` (محوّل من جهة Group بعقد تكامل) يبقى بنداً جديداً بموجب `C-7`.
 
 ---
 
 ## 6. التوقيع
 
-| البند | الاختيار |
-|---|---|
-| ☐ أُصدّق `AB-01 = B` مقيَّداً بـ`C-1…C-7` كما في §2 | ______ |
-| ☐ أرفض وأعيد البند للمراجعة | ______ |
-| ☐ أُصدّق بصيغة معدَّلة: __________________ | ______ |
-
 | الحقل | القيمة |
 |---|---|
 | الجهة | Architecture Board — المشروع ممثلاً بالمالك (السابقة: `FINANCE-GC-1-BOARD-RATIFICATION-2026-12-04.md`) |
 | الفاعل | Project Owner |
-| التاريخ | ______ |
-| الملاحظات | ______ |
+| القرار | **RATIFIED — `AB-01 = B` مقيَّداً بـ`C-1…C-7` كما في §2** |
+| الوسيط | تعليم مكتوب في جلسة العمل: «أعتمد AB-01 = B مقيَّداً وF-DP-06 = A» |
+| التاريخ | 2026-12-05 |
+| الملاحظات | أُعدّ الصك غير موقَّع في `7eab5f1` ثم وُقّع في اليوم نفسه؛ النص المقبول هو §2 دون تعديل |
 
-**بلا توقيع هذا الصك:** يبقى `AB-01` على حاله `PROPOSED — NOT RATIFIED`، ويبقى الشكل المنفّذ ممارسة معتمدة بالتصريح السابق فقط، لا حدّاً مصادقاً في السجل.
+**أثر التوقيع:** `AB-01` صار `RATIFIED — OPTION B (CONSTRAINED)`؛ وكل ما هو خارج `C-1…C-7` يبقى بحاجة إلى قرار مجلس جديد.
 
 ---
 
-**النهاية. `AB-01 — PREPARED, UNSIGNED — OPTION B (CONSTRAINED) RECOMMENDED — NOT RATIFIED UNTIL SIGNED — NO IMPLEMENTATION — 2026-12-05`**
+**النهاية. `AB-01 — RATIFIED — OPTION B (CONSTRAINED BY C-1…C-7) — ARCHITECTURE BOARD (PROJECT OWNER) — 2026-12-05`**

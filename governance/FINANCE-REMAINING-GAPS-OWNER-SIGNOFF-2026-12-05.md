@@ -82,3 +82,11 @@
 ---
 
 **النهاية. `FINANCE REMAINING GAPS — OWNER SIGN-OFF — 4 CLOSED · PRODUCTION GATE DEFINED · S6 DEFERRED (C) · G2 CLOSED — NO IMPLEMENTATION — 2026-12-05`**
+
+---
+
+## ملحق مؤرَّخ — 2026-12-05 (بعد هذا الصك)
+
+- صادق المالك لاحقاً في اليوم نفسه على **`F-DP-06 = A`** (`governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md`) و**`AB-01 = B` مقيَّداً** (`governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md`).
+- **لا تغيير على §2:** `S6` يبقى **`CLOSED — DEFERRED BY OWNER (OPTION C)`**؛ التصديق استوفى الشرط `P1` فقط، و`P2…P8` مفتوحة. `G2` يبقى مغلقاً.
+- الفهرس: `governance/GOVERNANCE-REGISTER-STATUS-ENTRY-2026-12-05.md`.

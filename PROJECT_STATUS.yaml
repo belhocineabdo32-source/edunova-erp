@@ -870,3 +870,31 @@ ratification_instruments_prepared_2026_12_05:
   register_status_change: NONE
   code_schema_api_data_changes: NONE
   deployment: NONE
+ratification_signed_2026_12_05:
+  date: '2026-12-05'
+  status: RATIFIED_SIGNED
+  supersedes: ratification_instruments_prepared_2026_12_05
+  authority: 'owner written instruction 2026-12-05 (quoted in the instruments) — recorded as Architecture Board — PROJECT OWNER per the GC-1 precedent; no third-party signature claimed'
+  register_entry: governance/GOVERNANCE-REGISTER-STATUS-ENTRY-2026-12-05.md
+  items:
+    AB-01:
+      instrument: governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md
+      status: 'RATIFIED — OPTION B (CONSTRAINED BY C-1…C-7)'
+      effect: 'the shipped S4 read (enrollments -> groups -> book_packages, read-only, application-layer port) is a ratified boundary'
+      outside_scope_needs_new_decision: ['option A', 'option C', 'option D', 'events', 'integration contract']
+    F-DP-06:
+      instrument: governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md
+      status: 'RATIFIED — A (D-1…D-6)'
+      effect: 'action #2 of OWNER-DECISION-INSTRUMENT-2026-12-04 closes; S6 condition P1 satisfied'
+  s6_status: CLOSED_DEFERRED_BY_OWNER_OPTION_C
+  s6_open_conditions: ['P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8']
+  registers_rewritten: NONE
+  register_texts_unchanged:
+  - GROUP_PRICING_GOVERNANCE_DECISION_REGISTER_REVISION_1.6.md
+  - governance/OWNER-DECISION-INSTRUMENT-2026-12-04.md
+  addenda_appended:
+  - governance/FINANCE-REMAINING-GAPS-CLOSURE-DOSSIER-2026-12-05.md
+  - governance/FINANCE-REMAINING-GAPS-OWNER-SIGNOFF-2026-12-05.md
+  - governance/FINANCE-S6-ENTITLEMENT-ACTIVATION-BRIEF-2026-12-05.md
+  code_schema_api_data_changes: NONE
+  deployment: NONE

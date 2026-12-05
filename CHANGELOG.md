@@ -135,6 +135,32 @@ Records: `governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md`,
 - **Both are `PREPARED — UNSIGNED`.** No register status changed, no gate
   opened, no code/schema/API/permission/data/deployment change.
 
+### RATIFICATION — `AB-01` AND `F-DP-06` SIGNED (Architecture Board, owner as project representative) — documentation only
+
+Records: the two signed instruments (updated in place) and
+`governance/GOVERNANCE-REGISTER-STATUS-ENTRY-2026-12-05.md`.
+
+- The owner ratified the two prepared instruments with
+  **«أعتمد AB-01 = B مقيَّداً وF-DP-06 = A»** (2026-12-05), recorded under the
+  same precedent as `GC-1` (`Architecture Board — PROJECT OWNER`,
+  `FINANCE-GC-1-BOARD-RATIFICATION-2026-12-04.md`). Both were prepared
+  unsigned (`7eab5f1`) and signed the same day; **no third-party signature is
+  claimed**.
+- **`AB-01` → `RATIFIED — OPTION B (CONSTRAINED BY C-1…C-7)`.** The shipped S4
+  read (Finance reads `enrollments → groups → book_packages`, read-only,
+  through an application-layer port) is now a ratified boundary. Anything
+  outside the constraints — option `A`, `C`, `D`, events, or an integration
+  contract — still needs a new Board decision.
+- **`F-DP-06` → `RATIFIED — A (D-1…D-6)`.** Action #2 of the 2026-12-04
+  instrument closes and `S6` condition `P1` is satisfied. **`S6` stays
+  `CLOSED — DEFERRED BY OWNER (OPTION C)`**; `P2…P8` remain open; no consumer
+  is activated.
+- The dated register entry records both statuses **without rewriting**
+  `R1.6` or `OWNER-DECISION-INSTRUMENT-2026-12-04`, which remain as published;
+  any future `R1.6` revision must carry the statuses forward. Addenda were
+  appended to the gaps dossier, the sign-off instrument, and the `S6` brief.
+- No code, schema, migration, API, permission, data, or deployment change.
+
 
 ## [Unreleased] — 2026-12-04
 

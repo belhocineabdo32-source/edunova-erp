@@ -145,3 +145,11 @@
 ---
 
 **النهاية. `S6 — CONSUMER INACTIVE — F-DP-06=A AWAITS BOARD — ND-1/3/9/14/15 OPEN — NO ACTIVATION — 2026-12-05`**
+
+---
+
+## ملحق مؤرَّخ — 2026-12-05 (تحديث حالة `F-DP-06`)
+
+- صادق المالك بصفة Architecture Board على **`F-DP-06 = A`** (`governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md`)، فصار الشرط **`P1` في §5 مستوفى**، وأُغلق الفعل رقم 2 في صك 2026-12-04 (`governance/GOVERNANCE-REGISTER-STATUS-ENTRY-2026-12-05.md`).
+- **لا تغيير على التفعيل:** `S6` يبقى **`CLOSED — DEFERRED BY OWNER (OPTION C)`** (`governance/FINANCE-REMAINING-GAPS-OWNER-SIGNOFF-2026-12-05.md`)، و`P2…P8` تبقى مفتوحة كما هي. المذكرة تبقى صحيحة عدا سطر `P1` هذا.
+- لا تعديل على أي محتوى آخر.

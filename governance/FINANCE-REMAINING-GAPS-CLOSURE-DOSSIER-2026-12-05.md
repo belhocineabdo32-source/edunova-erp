@@ -167,3 +167,11 @@
 5. لا كود، ولا schema، ولا migration، ولا API، ولا صلاحية، ولا بيانات، ولا نشر تغيّر في هذا الملف.
 
 **النهاية. `FINANCE REMAINING GAPS — 4 CLOSED BY EXISTING DECISION · PRODUCTION GATE DEFINED · S6 & TD-07-A G2 DECISION-READY — NO IMPLEMENTATION — 2026-12-05`**
+
+---
+
+## ملحق مؤرَّخ — 2026-12-05 (ratification `AB-01` و`F-DP-06`)
+
+- بعد إصدار هذا الملف في اليوم نفسه، صادق المالك بصفة Architecture Board على **`AB-01 = B` مقيَّداً بـ`C-1…C-7`** وعلى **`F-DP-06 = A` بالبنود `D-1…D-6`** — الصكان الموقَّعان: `governance/AB-01-GROUP-FINANCE-BOUNDARY-RATIFICATION-2026-12-05.md` و`governance/F-DP-06-ENTITLEMENT-SLICE-RATIFICATION-2026-12-05.md`؛ والفهرس المؤرَّخ: `governance/GOVERNANCE-REGISTER-STATUS-ENTRY-2026-12-05.md`.
+- أثره على هذا الملف: ما ورد في §4 عن `F-DP-06` («موقَّع مالكياً لكن ratification المجلس معلّق») صار **مُصادَقاً**، والشرط `P1` في مذكرة `S6` صار مستوفى. **`S6` يبقى `CLOSED — DEFERRED BY OWNER (OPTION C)`**، و`P2…P8` تبقى مفتوحة، و`TD-07-A G2` لم يتغيّر.
+- لا تعديل على أي بند آخر في هذا الملف.
