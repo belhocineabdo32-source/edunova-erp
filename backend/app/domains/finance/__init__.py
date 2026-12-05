@@ -1,4 +1,4 @@
-"""Finance domain package (ADR-035).
+"""Finance domain package (ADR-035; ADR-049; ADR-050).
 
 Production-aligned Accounts Receivable catalog — FinancialContract +
 Invoice + Payment aggregates, 1:1 with the live ``financial_contracts`` /
@@ -12,17 +12,32 @@ ContractCancelled / InvoiceIssued / PaymentRecorded / InvoiceSettled —
 (ADR-027); Enrollment reference-only identity anchor (``enrollment_id`` —
 ADR-035 §6; Finance never writes enrollments).
 
-Rejected island concepts are intentionally absent (ADR-035 §3/§11): no
-BillingAccount, no CashSession, no ledger, no general ledger, no
-accounting, no refund workflow, no payment requests, no credit
-transfers, no discounts, no receipts, no session accounting, no
-``GroupPriceGateway`` coupling — zero production evidence.
+ADR-049 adds the collection-side aggregates: ``BillingAccount`` (no stored
+balance; derived credit only; members are students) and the account
+payment anchor on ``Payment`` (invoice XOR billing account). ADR-050 adds
+``PaymentAllocation`` (account credit → one invoice, append-only, reversal
+by a new audited row). Events added: BillingAccountOpened /
+BillingAccountClosed / BillingAccountPaymentRecorded / PaymentAllocated /
+PaymentAllocationReversed.
+
+Still rejected (ADR-035 §3/§11 as amended): no CashSession, no ledger, no
+general ledger, no accounting, no payment requests, no credit transfers,
+no family invoice, no guardian financial field, no receipts for account
+payments, no account refunds (out of scope, ADR-049 §3.5).
 """
 
 from app.domains.finance.identifiers import (
+    BillingAccountId,
     FinancialContractId,
     InvoiceId,
+    PaymentAllocationId,
     PaymentId,
 )
 
-__all__ = ["FinancialContractId", "InvoiceId", "PaymentId"]
+__all__ = [
+    "BillingAccountId",
+    "FinancialContractId",
+    "InvoiceId",
+    "PaymentAllocationId",
+    "PaymentId",
+]

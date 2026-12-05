@@ -38,3 +38,19 @@ class RefundId(Identifier[str]):
     def __init__(self, value: str) -> None:
         Guard.against_empty(value, "RefundId")
         super().__init__(value)
+
+
+class BillingAccountId(Identifier[str]):
+    """Strongly typed billing-account identifier (ADR-049 §3.1)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "BillingAccountId")
+        super().__init__(value)
+
+
+class PaymentAllocationId(Identifier[str]):
+    """Strongly typed payment-allocation identifier (ADR-050 §3.1)."""
+
+    def __init__(self, value: str) -> None:
+        Guard.against_empty(value, "PaymentAllocationId")
+        super().__init__(value)

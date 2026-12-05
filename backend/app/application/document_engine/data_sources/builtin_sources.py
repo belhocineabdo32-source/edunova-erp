@@ -340,6 +340,10 @@ def _payment_list(session: Session, tenant_id: str, parameters: dict[str, Any]) 
     rows_db = session.execute(
         select(payments_table)
         .where(payments_table.c.tenant_id == tenant_id)
+        # ADR-049 Q6 — account payments (invoice_id IS NULL) have no
+        # document contract; excluding them keeps this source identical
+        # to its pre-ADR-049 shape.
+        .where(payments_table.c.invoice_id.is_not(None))
         .order_by(payments_table.c.paid_at)
     ).mappings().all()
     date_from = _param(parameters, "date_from")
@@ -425,6 +429,12 @@ def _receipt_data(session: Session, tenant_id: str, parameters: dict[str, Any]) 
     if payment is None:
         raise InvalidBindingError(
             f"Payment {payment_id} not found in tenant (or not recorded)"
+        )
+    if payment["invoice_id"] is None:
+        # ADR-049 Q6 — account payments carry no invoice and have no
+        # receipt in this slice.
+        raise InvalidBindingError(
+            f"Payment {payment_id} is an account payment and has no receipt"
         )
     invoice = session.execute(
         select(invoices_table)

@@ -64,7 +64,9 @@ class PaymentResponse(BaseModel):
 
     id: str
     school_id: str  # mirrors tenant_id — zero translation (ADR-027)
-    invoice_id: str
+    # ADR-049 §3.3 — exactly one anchor: invoice_id XOR billing_account_id.
+    invoice_id: str | None = None
+    billing_account_id: str | None = None
     amount: Decimal
     method: str
     reference: str | None = None
@@ -233,3 +235,100 @@ class BillingPeriodResponse(BaseModel):
     skipped_not_active: int
     invoices: list[InvoiceResponse] = []
     preview: list[BillingPeriodPreviewResponse] = []
+
+
+# ---------------------------------------------------------------------------
+# ADR-049 (billing accounts) + ADR-050 (payment allocation)
+# ---------------------------------------------------------------------------
+
+
+class BillingAccountCreate(BaseModel):
+    """ADR-049 §3.1 — open a collection account.
+
+    ``members`` are student ids; each is checked same-tenant at the
+    reference boundary. No client ``tenant_id`` (ADR-027)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=200)
+    currency: str = Field(default="DZD", max_length=10)
+    members: list[str] = Field(default_factory=list)
+
+
+class BillingAccountMemberAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    student_id: str = Field(min_length=1, max_length=36)
+
+
+class BillingAccountResponse(BaseModel):
+    """ADR-049 read model. ``derived_credit`` is computed, not stored,
+    and is NOT an Accounts Receivable figure (ADR-049 §3.4/§3.7)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    currency: str
+    label: str
+    status: str
+    members: list[str] = []
+    derived_credit: Decimal
+    created_at: datetime | None = None
+    closed_at: datetime | None = None
+
+
+class PaymentAllocationCreate(BaseModel):
+    """ADR-050 — confirmed allocation (manual confirmation, ``F-DP-02``
+    option ``C``). ``reason`` is always required (``F2-Q12``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_id: str = Field(min_length=1, max_length=36)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class PaymentAllocationReverse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class PaymentAllocationResponse(BaseModel):
+    """ADR-050 — an allocation or an audited reversal row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    school_id: str  # mirrors tenant_id — zero translation (ADR-027)
+    billing_account_id: str
+    invoice_id: str
+    amount: Decimal
+    actor_id: str
+    reason: str
+    created_at: datetime | None = None
+    reversal_of_id: str | None = None
+
+
+class AllocationProposalLineResponse(BaseModel):
+    """One FIFO proposal line — read-only, nothing persisted."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    invoice_id: str
+    number: str
+    due_date: date
+    balance: Decimal
+    proposed_amount: Decimal
+
+
+class AllocationProposalResponse(BaseModel):
+    """ADR-050 ``A-7`` — automatic FIFO proposal awaiting confirmation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    billing_account_id: str
+    available_credit: Decimal
+    remaining_credit: Decimal
+    lines: list[AllocationProposalLineResponse] = []

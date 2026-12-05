@@ -54,6 +54,13 @@ invoice_line_type = PgEnum(
     create_type=False,
 )
 
+# ADR-049 §3.1 — OPEN / CLOSED only; CLOSED is terminal.
+billing_account_status_type = PgEnum(
+    "OPEN", "CLOSED",
+    name="billingaccountstatus",
+    create_type=False,
+)
+
 financial_contracts_table = Table(
     "financial_contracts",
     metadata,
@@ -137,13 +144,78 @@ payments_table = Table(
     metadata,
     Column("id", String(36), primary_key=True),
     Column("school_id", String(36), nullable=False),
-    Column("invoice_id", String(36), nullable=False),
+    # ADR-049 §3.3 — exactly one anchor (XOR). Invoice payments keep the
+    # pre-ADR-049 shape; account payments leave invoice_id NULL.
+    Column("invoice_id", String(36), nullable=True),
+    Column("billing_account_id", String(36), nullable=True),
     Column("amount", Numeric(12, 2), nullable=False),
     Column("method", payment_method_type, nullable=False),
     Column("reference", String(100), nullable=True),
     Column("paid_at", DateTime(timezone=True), nullable=False),
     Column("tenant_id", String(36), nullable=False),
     Column("version", Integer, nullable=False),
+    CheckConstraint(
+        "(invoice_id IS NOT NULL AND billing_account_id IS NULL) OR "
+        "(invoice_id IS NULL AND billing_account_id IS NOT NULL)",
+        name="ck_payment_single_anchor",
+    ),
+)
+
+billing_accounts_table = Table(
+    "billing_accounts",
+    metadata,
+    # ADR-049 §3.1 — Finance-owned collection account. No balance column
+    # (D-4: derived), no guardian_id, no family_id.
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("currency", String(10), nullable=False),
+    Column("label", String(200), nullable=False),
+    Column("status", billing_account_status_type, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("closed_at", DateTime(timezone=True), nullable=True),
+    Column("version", Integer, nullable=False),
+)
+
+billing_account_members_table = Table(
+    "billing_account_members",
+    metadata,
+    # ADR-049 §3.2 — membership keyed by student_id (D-6). Multiple
+    # accounts per student are allowed (Q2): no UNIQUE(tenant, student).
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("billing_account_id", String(36), nullable=False),
+    Column("student_id", String(36), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "tenant_id",
+        "billing_account_id",
+        "student_id",
+        name="uq_billing_account_member",
+    ),
+)
+
+payment_allocations_table = Table(
+    "payment_allocations",
+    metadata,
+    # ADR-050 §3.1 — account credit applied to one invoice. No payment_id:
+    # allocation consumes derived account credit, not a specific payment.
+    # Append-only: correction is a reversal row (A-5).
+    Column("id", String(36), primary_key=True),
+    Column("tenant_id", String(36), nullable=False),
+    Column("billing_account_id", String(36), nullable=False),
+    Column("invoice_id", String(36), nullable=False),
+    Column("amount", Numeric(12, 2), nullable=False),
+    Column("actor_id", String(36), nullable=False),
+    Column("reason", String(300), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("reversal_of_id", String(36), nullable=True),
+    Column("version", Integer, nullable=False),
+    CheckConstraint("amount > 0", name="ck_allocation_amount_positive"),
+    # One reversal per allocation; NULLs are distinct in PostgreSQL and
+    # SQLite so normal allocations are unaffected.
+    UniqueConstraint(
+        "reversal_of_id", name="uq_payment_allocation_reversal"
+    ),
 )
 
 refunds_table = Table(

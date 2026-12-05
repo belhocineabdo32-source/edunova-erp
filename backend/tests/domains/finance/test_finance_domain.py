@@ -1,8 +1,9 @@
 """BCMP-008 (Finance BC) — domain tests (ADR-035 §4/§5).
 
 Covers: the ratified catalog (FinancialContract / Invoice / Payment —
-1:1 with the production tables; NO billing-account/cash-session/ledger/
-refund vocabulary), the ratified lifecycle (contract created ACTIVE —
+1:1 with the production tables; the later ADR-049/ADR-050 collection
+vocabulary — BillingAccount / PaymentAllocation — is covered by
+``test_billing_account_domain.py``), the ratified lifecycle (contract created ACTIVE —
 legacy truth; ACTIVE -> CANCELLED terminal; invoice PENDING ->
 PARTIALLY_PAID -> PAID driven by payment application — PAID exactly at
 balance == 0), the production invariants (contract total

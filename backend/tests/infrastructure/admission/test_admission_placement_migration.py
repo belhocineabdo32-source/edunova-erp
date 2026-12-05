@@ -422,7 +422,7 @@ def test_placement_migration_is_single_head() -> None:
     # identity-only ``admission_requests.guardian_id``). This revision is no
     # longer the tip; it remains ACT-26's single parent, and what this test
     # still guards is the single-head invariant every act must preserve.
-    assert heads == ["p2i1n2l3i4n5"]  # chain head moved by P2 (invoice lines)
+    assert heads == ["d8e4f2a6c1b9"]  # chain head moved by S2+S3 (billing accounts)
     assert script.get_revision("a7b8c9d0e1f2").down_revision == NEW_REVISION
 
 

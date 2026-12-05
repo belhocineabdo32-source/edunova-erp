@@ -114,12 +114,11 @@ class TestCanonicalEnumeration:
     def test_super_admin_equals_full_operational_matrix(self) -> None:
         # SUPER_ADMIN — FULL EXISTING PERMISSION ENUMERATION (governed act):
         # super_admin canonical set == School Admin canonical set == the
-        # complete existing operational matrix (93 codes: 89 + ADR-044
-        # Phase 2 books.view + books.manage + ADR-033 §19.7 admission.decide
-        # + OWNER DECISION D-3B teachers.compensation.view, 2026-08-29).
+        # complete existing operational matrix (98 codes: 93 + the five
+        # ADR-049/ADR-050 S2+S3 finance codes, 2026-12-05).
         su = _spec_codes("super_admin")
         sa = _spec_codes("School Admin")
-        assert len(su) == 93
+        assert len(su) == 98
         assert su == sa
         assert sorted(su) == sorted(set(su)), "no duplicates in canonical list"
 
@@ -186,7 +185,7 @@ class TestFullEnumerationAct:
 
     def test_no_duplicates(self) -> None:
         # Test 3 — no duplicates in the canonical list (or the shared matrix).
-        assert len(_spec_codes("super_admin")) == 93
+        assert len(_spec_codes("super_admin")) == 98
 
     def test_expected_set_equality(self) -> None:
         # Test 4 — repository evidence: School Admin IS the complete
@@ -217,4 +216,4 @@ class TestFullEnumerationAct:
         for spec in seed_mod.BASELINE_ROLES:
             union.update(_spec_codes(spec["name"]))
         assert union == _spec_codes("School Admin")
-        assert len(union) == 93
+        assert len(union) == 98

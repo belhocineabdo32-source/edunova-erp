@@ -69,6 +69,11 @@ compensation visibility until a safe Director provisioning path exists). Teacher
 six-code spec omits it, and the convergence mechanism prunes a hand-grant, so
 Teacher=NO is enforced. The canonical matrix moved from 190 to **192 rows
 (93/93/6)**. ``TestCompensationViewOwnerDecision`` papers the constraints.
+
+ADR-049 / ADR-050 (2026-12-05): the five S2+S3 finance codes authorized by
+``FINANCE-S2-S3-IMPLEMENTATION-AUTHORIZATION-BRIEF-2026-12-05`` §2.4 joined
+``OPERATIONAL_CANONICAL_CODES`` — no new role. The canonical matrix moved from
+192 to **202 rows (98/98/6)**; Teacher still gets none of them.
 """
 
 from __future__ import annotations
@@ -87,11 +92,12 @@ from app.infrastructure.persistence.identity.tables import (
 from scripts.seed_identity_roles import (
     AUTHORIZED_UNASSIGNED_CODES,
     BASELINE_ROLES,
+    OPERATIONAL_CANONICAL_CODES,
     main,
 )
 
-TOTAL_CANONICAL = 192  # 93+93+6 (+1 teachers.compensation.view per operational role, D-3B 2026-08-29)
-CANONICAL_BY_ROLE = {"super_admin": 93, "School Admin": 93, "Teacher": 6}
+TOTAL_CANONICAL = 202  # 98+98+6 (S2+S3 five finance codes added 2026-12-05)
+CANONICAL_BY_ROLE = {"super_admin": 98, "School Admin": 98, "Teacher": 6}
 
 
 
@@ -140,7 +146,7 @@ def _inject(session: Session, role_name: str, code: str) -> None:
 
 
 class TestSeedIdentityRolesConvergence:
-    def test_canonical_baseline_itself_is_192_assignments(self):
+    def test_canonical_baseline_itself_is_202_assignments(self):
         total = sum(len(spec["permissions"]) for spec in BASELINE_ROLES)
         assert total == TOTAL_CANONICAL
         for spec in BASELINE_ROLES:
@@ -151,7 +157,22 @@ class TestSeedIdentityRolesConvergence:
             codes = [str(code) for code in spec["permissions"]]
             assert len(set(codes)) == len(codes)
 
-    def test_first_seed_creates_exactly_192_assignments(self, session):
+    def test_s2_s3_finance_codes_are_operational_but_not_teacher(self):
+        # ADR-049/ADR-050 — five codes, no new role; Teacher gets none.
+        s2_s3_codes = {
+            "finance.billing_account_view",
+            "finance.billing_account_create",
+            "finance.billing_account_close",
+            "finance.payment_allocate",
+            "finance.allocation_view",
+        }
+        assert s2_s3_codes <= set(OPERATIONAL_CANONICAL_CODES)
+        teacher = next(
+            spec for spec in BASELINE_ROLES if spec["name"] == "Teacher"
+        )
+        assert s2_s3_codes.isdisjoint(set(teacher["permissions"]))
+
+    def test_first_seed_creates_exactly_202_assignments(self, session):
         main(session)
 
         rows = _permission_rows(session)

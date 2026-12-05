@@ -30,6 +30,12 @@ delinquency figure, no line items, no payer, no grain above the contract)
 are recorded in verification/ACT_11_ENGINEERING_AUTHORIZATION_STUDENT_
 ACCOUNT_AGGREGATE.md.
 
+ADR-049 / ADR-050 (S2 + S3) add the collection-side surface — billing
+accounts and payment allocation (11 routes below). Account credit is
+DERIVED, never stored, and is not an AR figure (ADR-049 §3.4/§3.7). No
+account refund, no automatic receipt, no guardian financial field
+(FINANCE-S2-S3-IMPLEMENTATION-AUTHORIZATION-BRIEF-2026-12-05 §8).
+
 BCMP-014 refund surface (ADR-040 §13): POST /finance/refunds records
 the money-out fact (idempotency-key replay -> 200 same record); NO
 DELETE refund route and no update surface — refunds are immutable
@@ -72,29 +78,47 @@ from app.api.v1.identity.dependencies import (
 from app.api.v1.identity.exceptions import ForbiddenHTTP
 from app.application.domain_event_dispatcher import DomainEventDispatcher
 from app.application.finance.commands import (
+    AddBillingAccountMemberCommand,
+    AllocatePaymentCommand,
     CancelContractCommand,
+    CloseBillingAccountCommand,
+    CreateBillingAccountCommand,
     CreateContractCommand,
     CreateRefundCommand,
     IssuePeriodInvoicesCommand,
+    RecordAccountPaymentCommand,
     RecordPaymentCommand,
+    RemoveBillingAccountMemberCommand,
+    ReverseAllocationCommand,
 )
 from app.application.finance.dtos import (
+    AllocationProposalDTO,
+    BillingAccountDTO,
     BillingPeriodSummaryDTO,
     ContractDTO,
     InvoiceDTO,
+    PaymentAllocationDTO,
     PaymentDTO,
     RefundDTO,
     StudentAccountDTO,
 )
 from app.application.finance.handlers import (
+    AddBillingAccountMemberHandler,
+    AllocatePaymentHandler,
     CancelContractHandler,
+    CloseBillingAccountHandler,
+    CreateBillingAccountHandler,
     CreateContractHandler,
     CreateRefundHandler,
+    GetBillingAccountByIdHandler,
+    GetAllocationProposalHandler,
     GetContractByEnrollmentHandler,
     GetContractByIdHandler,
     GetInvoiceByIdHandler,
     GetRefundByIdHandler,
     IssuePeriodInvoicesHandler,
+    ListAllocationsByAccountHandler,
+    ListBillingAccountsHandler,
     ListContractsHandler,
     ListInvoicesByContractHandler,
     ListInvoicesHandler,
@@ -102,14 +126,21 @@ from app.application.finance.handlers import (
     ListRefundsByContractHandler,
     ListRefundsByInvoiceHandler,
     ListStudentAccountsHandler,
+    RecordAccountPaymentHandler,
     RecordPaymentHandler,
+    RemoveBillingAccountMemberHandler,
+    ReverseAllocationHandler,
     _FinanceReferenceValidator,
 )
 from app.application.finance.queries import (
+    GetAllocationProposalQuery,
+    GetBillingAccountByIdQuery,
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
     GetRefundByIdQuery,
+    ListAllocationsByAccountQuery,
+    ListBillingAccountsQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
@@ -120,8 +151,10 @@ from app.application.finance.queries import (
 )
 from app.db.session import get_db
 from app.domains.finance.identifiers import (
+    BillingAccountId,
     FinancialContractId,
     InvoiceId,
+    PaymentAllocationId,
     RefundId,
 )
 from app.domains.shared.current_user import ICurrentUser
@@ -129,11 +162,20 @@ from app.domains.shared.exceptions import ConflictError
 from app.domains.shared.result import Failure, Result
 from app.infrastructure.messaging.event_publisher import InMemoryEventPublisher
 from app.infrastructure.messaging.outbox_event_publisher import OutboxEventPublisher
+from app.infrastructure.persistence.finance.allocation_proposal_read_model import (
+    SqlAlchemyAllocationProposalReadModel,
+)
+from app.infrastructure.persistence.finance.billing_account_repository import (
+    SqlAlchemyBillingAccountRepository,
+)
 from app.infrastructure.persistence.finance.financial_contract_repository import (
     SqlAlchemyFinancialContractRepository,
 )
 from app.infrastructure.persistence.finance.invoice_repository import (
     SqlAlchemyInvoiceRepository,
+)
+from app.infrastructure.persistence.finance.payment_allocation_repository import (
+    SqlAlchemyPaymentAllocationRepository,
 )
 from app.infrastructure.persistence.finance.payment_repository import (
     SqlAlchemyPaymentRepository,
@@ -144,12 +186,20 @@ from app.infrastructure.persistence.finance.refund_repository import (
 from app.infrastructure.persistence.finance.student_account_read_model import (
     SqlAlchemyStudentAccountReadModel,
 )
+from app.infrastructure.persistence.finance.student_reference_probe import (
+    SqlAlchemyStudentReferenceProbe,
+)
 from app.infrastructure.persistence.outbox.outbox_repository import (
     SqlAlchemyOutboxEntryRepository,
 )
 from app.infrastructure.persistence.unit_of_work import SessionUnitOfWork
 from app.repositories.enrollment_repository import EnrollmentRepository
 from app.schemas.finance import (
+    AllocationProposalLineResponse,
+    AllocationProposalResponse,
+    BillingAccountCreate,
+    BillingAccountMemberAdd,
+    BillingAccountResponse,
     BillingPeriodIssueRequest,
     BillingPeriodPreviewResponse,
     BillingPeriodResponse,
@@ -157,6 +207,9 @@ from app.schemas.finance import (
     ContractResponse,
     InvoiceLineResponse,
     InvoiceResponse,
+    PaymentAllocationCreate,
+    PaymentAllocationResponse,
+    PaymentAllocationReverse,
     PaymentCreate,
     PaymentResponse,
     RefundCreate,
@@ -177,10 +230,66 @@ def _to_payment_response(dto: PaymentDTO) -> PaymentResponse:
         id=dto.id,
         school_id=dto.tenant_id,
         invoice_id=dto.invoice_id,
+        billing_account_id=dto.billing_account_id,
         amount=dto.amount,
         method=dto.method.value,
         reference=dto.reference,
         paid_at=dto.paid_at,
+    )
+
+
+def _to_billing_account_response(
+    dto: BillingAccountDTO,
+) -> BillingAccountResponse:
+    """ADR-049 schema boundary — ``school_id`` mirrors ``tenant_id``.
+    ``derived_credit`` is computed and is NOT an AR figure."""
+    return BillingAccountResponse(
+        id=dto.id,
+        school_id=dto.tenant_id,
+        currency=dto.currency,
+        label=dto.label,
+        status=dto.status.value,
+        members=list(dto.members),
+        derived_credit=dto.derived_credit,
+        created_at=dto.created_at,
+        closed_at=dto.closed_at,
+    )
+
+
+def _to_allocation_response(
+    dto: PaymentAllocationDTO,
+) -> PaymentAllocationResponse:
+    return PaymentAllocationResponse(
+        id=dto.id,
+        school_id=dto.tenant_id,
+        billing_account_id=dto.billing_account_id,
+        invoice_id=dto.invoice_id,
+        amount=dto.amount,
+        actor_id=dto.actor_id,
+        reason=dto.reason,
+        created_at=dto.created_at,
+        reversal_of_id=dto.reversal_of_id,
+    )
+
+
+def _to_proposal_response(
+    dto: AllocationProposalDTO,
+) -> AllocationProposalResponse:
+    """ADR-050 ``A-7`` — read-only FIFO proposal; nothing was written."""
+    return AllocationProposalResponse(
+        billing_account_id=dto.billing_account_id,
+        available_credit=dto.available_credit,
+        remaining_credit=dto.remaining_credit,
+        lines=[
+            AllocationProposalLineResponse(
+                invoice_id=line.invoice_id,
+                number=line.number,
+                due_date=line.due_date,
+                balance=line.balance,
+                proposed_amount=line.proposed_amount,
+            )
+            for line in dto.lines
+        ],
     )
 
 
@@ -320,6 +429,14 @@ def _refund_repo(db: Session, tenant_id: str):
     return SqlAlchemyRefundRepository(db, tenant_id=tenant_id)
 
 
+def _account_repo(db: Session, tenant_id: str):
+    return SqlAlchemyBillingAccountRepository(db, tenant_id=tenant_id)
+
+
+def _allocation_repo(db: Session, tenant_id: str):
+    return SqlAlchemyPaymentAllocationRepository(db, tenant_id=tenant_id)
+
+
 def _current_user_id(current_user: ICurrentUser) -> str | None:
     return current_user.user_id.value if current_user.user_id is not None else None
 
@@ -404,6 +521,42 @@ def _probe_refund_owned(
         )
     if refund.tenant_id != tenant_id:
         raise ForbiddenHTTP("You do not have access to this refund")
+
+
+def _probe_account_owned(
+    db: Session, account_id: str, tenant_id: str
+) -> None:
+    """ID-008A ownership probe (billing-account path, ADR-049)."""
+    account = SqlAlchemyBillingAccountRepository(db).get_by_id(
+        BillingAccountId(account_id)
+    )
+    if account is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="BillingAccount not found",
+        )
+    if account.tenant_id != tenant_id:
+        raise ForbiddenHTTP(
+            "You do not have access to this billing account"
+        )
+
+
+def _probe_allocation_owned(
+    db: Session, allocation_id: str, tenant_id: str
+) -> None:
+    """ID-008A ownership probe (allocation path, ADR-050)."""
+    allocation = SqlAlchemyPaymentAllocationRepository(db).get_by_id(
+        PaymentAllocationId(allocation_id)
+    )
+    if allocation is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_404_NOT_FOUND,
+            detail="PaymentAllocation not found",
+        )
+    if allocation.tenant_id != tenant_id:
+        raise ForbiddenHTTP(
+            "You do not have access to this payment allocation"
+        )
 
 
 def _default_validator(db: Session) -> _FinanceReferenceValidator:
@@ -904,3 +1057,352 @@ def list_contract_refunds(
         ),
     )
     return [_to_refund_response(d) for d in dtos]
+
+
+# ---------------------------------------------------------------------------
+# ADR-049 billing accounts + ADR-050 allocation (E-1…E-9)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/finance/accounts",
+    response_model=BillingAccountResponse,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def create_billing_account(
+    data: BillingAccountCreate,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_create")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-049 §3.1 — open a collection account.
+
+    Members are students, each checked same-tenant at the reference
+    boundary. The account stores no balance; ``derived_credit`` is zero
+    until the first account payment."""
+    return _to_billing_account_response(
+        _run_command(
+            CreateBillingAccountHandler(
+                _account_repo(db, tenant_id),
+                SqlAlchemyStudentReferenceProbe(db),
+                SessionUnitOfWork(db),
+                InMemoryEventPublisher(),
+                DomainEventDispatcher(),
+            ),
+            CreateBillingAccountCommand(
+                tenant_id=tenant_id,
+                label=data.label,
+                currency=data.currency,
+                member_student_ids=tuple(data.members),
+            ),
+        )
+    )
+
+
+@router.get(
+    "/finance/accounts", response_model=list[BillingAccountResponse]
+)
+def list_billing_accounts(
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    dtos = _run_query(
+        ListBillingAccountsHandler(_account_repo(db, tenant_id)),
+        ListBillingAccountsQuery(tenant_id=tenant_id),
+    )
+    return [_to_billing_account_response(d) for d in dtos]
+
+
+@router.get(
+    "/finance/accounts/{account_id}",
+    response_model=BillingAccountResponse,
+)
+def get_billing_account(
+    account_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    _probe_account_owned(db, account_id, tenant_id)
+    dto = _run_query(
+        GetBillingAccountByIdHandler(_account_repo(db, tenant_id)),
+        GetBillingAccountByIdQuery(
+            tenant_id=tenant_id, billing_account_id=account_id
+        ),
+    )
+    return _to_billing_account_response(dto)
+
+
+@router.post(
+    "/finance/accounts/{account_id}/members",
+    response_model=BillingAccountResponse,
+)
+def add_billing_account_member(
+    account_id: str,
+    data: BillingAccountMemberAdd,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_create")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-049 §3.2 — membership is a row; a CLOSED account refuses new
+    members (409)."""
+    _probe_account_owned(db, account_id, tenant_id)
+    return _to_billing_account_response(
+        _run_command(
+            AddBillingAccountMemberHandler(
+                _account_repo(db, tenant_id),
+                SqlAlchemyStudentReferenceProbe(db),
+                SessionUnitOfWork(db),
+            ),
+            AddBillingAccountMemberCommand(
+                tenant_id=tenant_id,
+                billing_account_id=account_id,
+                student_id=data.student_id,
+            ),
+        )
+    )
+
+
+@router.delete(
+    "/finance/accounts/{account_id}/members/{student_id}",
+    response_model=BillingAccountResponse,
+)
+def remove_billing_account_member(
+    account_id: str,
+    student_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_create")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-049 §3.2 — removing a member never cancels a past allocation
+    (allocations reference the account, not the membership)."""
+    _probe_account_owned(db, account_id, tenant_id)
+    return _to_billing_account_response(
+        _run_command(
+            RemoveBillingAccountMemberHandler(
+                _account_repo(db, tenant_id),
+                SessionUnitOfWork(db),
+            ),
+            RemoveBillingAccountMemberCommand(
+                tenant_id=tenant_id,
+                billing_account_id=account_id,
+                student_id=student_id,
+            ),
+        )
+    )
+
+
+@router.post(
+    "/finance/accounts/{account_id}/close",
+    response_model=BillingAccountResponse,
+)
+def close_billing_account(
+    account_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.billing_account_close")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-049 §5 / ``I-6`` — CLOSED is terminal; refused (409) while the
+    derived credit is not zero."""
+    _probe_account_owned(db, account_id, tenant_id)
+    return _to_billing_account_response(
+        _run_command(
+            CloseBillingAccountHandler(
+                _account_repo(db, tenant_id),
+                SessionUnitOfWork(db),
+                InMemoryEventPublisher(),
+                DomainEventDispatcher(),
+            ),
+            CloseBillingAccountCommand(
+                tenant_id=tenant_id, billing_account_id=account_id
+            ),
+        )
+    )
+
+
+@router.post(
+    "/finance/accounts/{account_id}/payments",
+    response_model=PaymentResponse,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def record_account_payment(
+    account_id: str,
+    data: PaymentCreate,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.payment_record")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-049 §3.3 — money enters the account and NO invoice balance
+    moves (``I-2``). Emits ``BillingAccountPaymentRecorded`` through the
+    outbox; the invoice-bound ``PaymentRecorded`` contract is untouched."""
+    _probe_account_owned(db, account_id, tenant_id)
+    outbox_repo = SqlAlchemyOutboxEntryRepository(db, tenant_id)
+    return _to_payment_response(
+        _run_command(
+            RecordAccountPaymentHandler(
+                _account_repo(db, tenant_id),
+                _payment_repo(db, tenant_id),
+                SessionUnitOfWork(db),
+                OutboxEventPublisher(outbox_repo),
+                DomainEventDispatcher(),
+            ),
+            RecordAccountPaymentCommand(
+                tenant_id=tenant_id,
+                billing_account_id=account_id,
+                amount=data.amount,
+                method=data.method,
+                reference=data.reference,
+            ),
+        )
+    )
+
+
+@router.get(
+    "/finance/accounts/{account_id}/allocation-proposal",
+    response_model=AllocationProposalResponse,
+)
+def get_allocation_proposal(
+    account_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.allocation_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-050 ``A-7`` — automatic FIFO proposal (``due_date``), read-only:
+    it writes nothing and reserves nothing. Confirmation happens in
+    ``POST …/allocations`` (``F-DP-02 = C``)."""
+    _probe_account_owned(db, account_id, tenant_id)
+    dto = _run_query(
+        GetAllocationProposalHandler(
+            _account_repo(db, tenant_id),
+            SqlAlchemyAllocationProposalReadModel(db),
+        ),
+        GetAllocationProposalQuery(
+            tenant_id=tenant_id, billing_account_id=account_id
+        ),
+    )
+    return _to_proposal_response(dto)
+
+
+@router.post(
+    "/finance/accounts/{account_id}/allocations",
+    response_model=PaymentAllocationResponse,
+    status_code=http_status.HTTP_201_CREATED,
+)
+def allocate_payment(
+    account_id: str,
+    data: PaymentAllocationCreate,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.payment_allocate")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-050 — confirmed allocation of account credit onto one invoice.
+
+    All guards (membership, currency, credit, invoice balance, lifecycle)
+    run inside the same transaction as the write; the account row lock
+    serializes concurrent allocations."""
+    _probe_account_owned(db, account_id, tenant_id)
+    _probe_invoice_owned(db, data.invoice_id, tenant_id)
+    outbox_repo = SqlAlchemyOutboxEntryRepository(db, tenant_id)
+    return _to_allocation_response(
+        _run_command(
+            AllocatePaymentHandler(
+                _account_repo(db, tenant_id),
+                _allocation_repo(db, tenant_id),
+                _invoice_repo(db, tenant_id),
+                _contract_repo(db, tenant_id),
+                EnrollmentRepository(db),
+                SessionUnitOfWork(db),
+                OutboxEventPublisher(outbox_repo),
+                DomainEventDispatcher(),
+            ),
+            AllocatePaymentCommand(
+                tenant_id=tenant_id,
+                billing_account_id=account_id,
+                invoice_id=data.invoice_id,
+                amount=data.amount,
+                actor_id=_current_user_id(current_user) or "system",
+                reason=data.reason,
+            ),
+        )
+    )
+
+
+@router.post(
+    "/finance/allocations/{allocation_id}/reverse",
+    response_model=PaymentAllocationResponse,
+)
+def reverse_payment_allocation(
+    allocation_id: str,
+    data: PaymentAllocationReverse,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.payment_allocate")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    """ADR-050 ``A-5`` — undo an allocation with a NEW audited row; the
+    original is never edited and never deleted (409 if already
+    reversed)."""
+    _probe_allocation_owned(db, allocation_id, tenant_id)
+    outbox_repo = SqlAlchemyOutboxEntryRepository(db, tenant_id)
+    return _to_allocation_response(
+        _run_command(
+            ReverseAllocationHandler(
+                _allocation_repo(db, tenant_id),
+                _invoice_repo(db, tenant_id),
+                SessionUnitOfWork(db),
+                OutboxEventPublisher(outbox_repo),
+                DomainEventDispatcher(),
+            ),
+            ReverseAllocationCommand(
+                tenant_id=tenant_id,
+                allocation_id=allocation_id,
+                actor_id=_current_user_id(current_user) or "system",
+                reason=data.reason,
+            ),
+        )
+    )
+
+
+@router.get(
+    "/finance/accounts/{account_id}/allocations",
+    response_model=list[PaymentAllocationResponse],
+)
+def list_account_allocations(
+    account_id: str,
+    current_user: ICurrentUser = Depends(
+        require_permission("finance.allocation_view")
+    ),
+    tenant_id: str = Depends(get_current_tenant),
+    db: Session = Depends(get_db),
+):
+    _probe_account_owned(db, account_id, tenant_id)
+    dtos = _run_query(
+        ListAllocationsByAccountHandler(
+            _account_repo(db, tenant_id),
+            _allocation_repo(db, tenant_id),
+        ),
+        ListAllocationsByAccountQuery(
+            tenant_id=tenant_id, billing_account_id=account_id
+        ),
+    )
+    return [_to_allocation_response(d) for d in dtos]

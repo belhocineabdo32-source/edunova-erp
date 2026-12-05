@@ -105,3 +105,71 @@ class CreateRefundCommand(Command):
     idempotency_key: str
     return_method: str | None = None
     external_reference: str | None = None
+
+
+@dataclass(frozen=True)
+class CreateBillingAccountCommand(Command):
+    """ADR-049 §3.1 — open a collection account.
+
+    ``label`` is human text; ``currency`` is the account currency that
+    must match every invoice it later settles (``I-4``). Members are
+    students, validated same-tenant at the reference boundary.
+    """
+
+    tenant_id: str
+    label: str
+    currency: str = "DZD"
+    member_student_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AddBillingAccountMemberCommand(Command):
+    tenant_id: str
+    billing_account_id: str
+    student_id: str
+
+
+@dataclass(frozen=True)
+class RemoveBillingAccountMemberCommand(Command):
+    tenant_id: str
+    billing_account_id: str
+    student_id: str
+
+
+@dataclass(frozen=True)
+class CloseBillingAccountCommand(Command):
+    tenant_id: str
+    billing_account_id: str
+
+
+@dataclass(frozen=True)
+class RecordAccountPaymentCommand(Command):
+    """ADR-049 §3.3 — money enters the account; no invoice moves."""
+
+    tenant_id: str
+    billing_account_id: str
+    amount: Decimal
+    method: str
+    reference: str | None = None
+
+
+@dataclass(frozen=True)
+class AllocatePaymentCommand(Command):
+    """ADR-050 — apply confirmed account credit to one invoice."""
+
+    tenant_id: str
+    billing_account_id: str
+    invoice_id: str
+    amount: Decimal
+    actor_id: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class ReverseAllocationCommand(Command):
+    """ADR-050 ``A-5`` — append an audited reversing row."""
+
+    tenant_id: str
+    allocation_id: str
+    actor_id: str
+    reason: str

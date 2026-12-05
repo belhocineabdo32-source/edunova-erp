@@ -14,7 +14,10 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.application.finance.dtos import StudentAccountDTO
+from app.application.finance.dtos import (
+    AllocationCandidateDTO,
+    StudentAccountDTO,
+)
 
 
 class StudentAccountReadModel(Protocol):
@@ -28,4 +31,29 @@ class StudentAccountReadModel(Protocol):
     """
 
     def list_by_tenant(self, tenant_id: str) -> list[StudentAccountDTO]:
+        ...
+
+
+class AllocationProposalReadModel(Protocol):
+    """Read-only candidate list for FIFO allocation (ADR-050 ``A-7``).
+
+    Returns the open invoices of the account's member students that the
+    account currency can settle, ordered by ``due_date`` then invoice
+    number. Nothing is written and no credit is reserved here.
+    """
+
+    def list_candidates(
+        self,
+        tenant_id: str,
+        student_ids: list[str],
+        currency: str,
+    ) -> list[AllocationCandidateDTO]:
+        ...
+
+
+class StudentReferenceProbe(Protocol):
+    """Same-tenant existence probe for a student identity (ADR-049 §3.2 —
+    reference-only; Finance reads no academic state from Students BC)."""
+
+    def exists(self, tenant_id: str, student_id: str) -> bool:
         ...

@@ -2,16 +2,23 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from app.domains.finance.entities.billing_account import BillingAccount
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.invoice_line import InvoiceLine
 from app.domains.finance.entities.payment import Payment
+from app.domains.finance.entities.payment_allocation import PaymentAllocation
 from app.domains.finance.entities.refund import Refund
 from app.domains.finance.identifiers import (
+    BillingAccountId,
     FinancialContractId,
     InvoiceId,
+    PaymentAllocationId,
     PaymentId,
     RefundId,
+)
+from app.domains.finance.value_objects.billing_account_status import (
+    BillingAccountStatus,
 )
 from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
@@ -134,6 +141,7 @@ def row_to_payment(row) -> Payment:
         id=PaymentId(row["id"]),
         tenant_id=row["tenant_id"],
         invoice_id=row["invoice_id"],
+        billing_account_id=row["billing_account_id"],
         amount=row["amount"],
         method=PaymentMethod(row["method"]),
         reference=row["reference"],
@@ -149,6 +157,7 @@ def payment_to_row(payment: Payment, *, tenant_id: str) -> dict:
         "id": str(payment.id),
         "school_id": tenant_id,
         "invoice_id": payment.invoice_id,
+        "billing_account_id": payment.billing_account_id,
         "amount": payment.amount,
         "method": payment.method.value,
         "reference": payment.reference,
@@ -199,4 +208,73 @@ def refund_to_row(refund: Refund, *, tenant_id: str) -> dict:
         "idempotency_key": refund.idempotency_key,
         "created_at": refund.created_at or datetime.now(UTC),
         "version": refund.version,
+    }
+
+
+def row_to_billing_account(row) -> BillingAccount:
+    """ADR-049 §3.1 zero-translation mapper. Restores version/base
+    version (certified mapper precedent). No stored balance exists."""
+    account = BillingAccount(
+        id=BillingAccountId(row["id"]),
+        tenant_id=row["tenant_id"],
+        currency=row["currency"],
+        label=row["label"],
+        status=BillingAccountStatus(row["status"]),
+        created_at=row["created_at"],
+        closed_at=row["closed_at"],
+    )
+    account._version = row["version"]
+    account._base_version = row["version"]
+    return account
+
+
+def billing_account_to_row(
+    account: BillingAccount, *, tenant_id: str
+) -> dict:
+    return {
+        "id": str(account.id),
+        "tenant_id": tenant_id,
+        "currency": account.currency,
+        "label": account.label,
+        "status": account.status.value,
+        "created_at": account.created_at or datetime.now(UTC),
+        "closed_at": account.closed_at,
+        "version": account.version,
+    }
+
+
+def row_to_payment_allocation(row) -> PaymentAllocation:
+    """ADR-050 §3.1 zero-translation mapper — a reversal row carries
+    ``reversal_of_id``; ``amount`` stays positive (direction from the
+    relation, not the sign)."""
+    allocation = PaymentAllocation(
+        id=PaymentAllocationId(row["id"]),
+        tenant_id=row["tenant_id"],
+        billing_account_id=row["billing_account_id"],
+        invoice_id=row["invoice_id"],
+        amount=row["amount"],
+        actor_id=row["actor_id"],
+        reason=row["reason"],
+        created_at=row["created_at"],
+        reversal_of_id=row["reversal_of_id"],
+    )
+    allocation._version = row["version"]
+    allocation._base_version = row["version"]
+    return allocation
+
+
+def payment_allocation_to_row(
+    allocation: PaymentAllocation, *, tenant_id: str
+) -> dict:
+    return {
+        "id": str(allocation.id),
+        "tenant_id": tenant_id,
+        "billing_account_id": allocation.billing_account_id,
+        "invoice_id": allocation.invoice_id,
+        "amount": allocation.amount,
+        "actor_id": allocation.actor_id,
+        "reason": allocation.reason,
+        "created_at": allocation.created_at or datetime.now(UTC),
+        "reversal_of_id": allocation.reversal_of_id,
+        "version": allocation.version,
     }

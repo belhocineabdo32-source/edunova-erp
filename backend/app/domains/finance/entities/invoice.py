@@ -177,3 +177,36 @@ class Invoice(AggregateRoot[InvoiceId]):
                 )
             )
         return settled
+
+    def reverse_allocation(self, amount: Decimal) -> None:
+        """Undo one applied allocation (ADR-050 ``A-I-8``).
+
+        The invoice balance is restored by ``amount``; the invariant
+        ``balance + amount <= amount`` is the bound the ADR states. A
+        reversal is the only path back out of ``PAID``: ADR-050 ``A-5``
+        corrects by an audited reversing row instead of editing history,
+        so the status is recomputed directly rather than through the
+        payment lifecycle table (which treats PAID as terminal for
+        forward payments). No new event is invented here — ADR-050 §7
+        ratifies only the two allocation events.
+        """
+        if amount <= 0:
+            raise InvalidFinanceResultError(
+                "reversal amount must be positive"
+            )
+        if self.status == InvoiceStatus.CANCELLED:
+            raise InvalidFinanceStateError(
+                "cannot reverse an allocation on a CANCELLED invoice"
+            )
+        if self.balance + amount > self.amount:
+            raise InvalidFinanceResultError(
+                f"reversal amount {amount} would exceed invoice amount "
+                f"{self.amount}"
+            )
+        self.balance = self.balance + amount
+        self.status = (
+            InvoiceStatus.PENDING
+            if self.balance == self.amount
+            else InvoiceStatus.PARTIALLY_PAID
+        )
+        self._increment_version()

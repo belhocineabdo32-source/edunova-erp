@@ -154,4 +154,13 @@
 
 ---
 
-**النهاية. `S2+S3 — DRAFT AUTHORIZATION BRIEF — AWAITING «أصرّح بتنفيذ S2 + S3» — 2026-12-05`**
+**النهاية. `S2+S3 — AUTHORIZED 2026-12-05 (Backend only) — IMPLEMENTED — see §9`**
+
+---
+
+## 9. ملحق (2026-12-05) — بعد التصريح والتنفيذ
+
+- **التصريح:** صدر من المالك بالصيغة الحرفية §7 — `governance/FINANCE-S2-S3-AUTHORIZATION-2026-12-05.md`.
+- **التنفيذ والتحقق:** `verification/FINANCE-S2-S3-BILLING-ACCOUNTS-2026-12-05.md` — 33 اختباراً جديداً، المالية المستهدفة 257، والخلفية الكاملة 4,978 passed / 4 skipped / 0 failed، مع roundtrip على SQLite وPostgreSQL scratch.
+- **ما لم يُنفَّذ:** بوابة التطبيق على القاعدة الحيّة (نسخة احتياطية + `upgrade head`) تبقى بانتظار تصريح تشغيلي منفصل.
+- النص الأصلي أعلاه محفوظ كما هو؛ هذا الملحق يحدّث حالته فقط.

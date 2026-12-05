@@ -13,28 +13,43 @@ from app.application.finance.billing_period import (
     prorated_amount,
 )
 from app.application.finance.commands import (
+    AddBillingAccountMemberCommand,
+    AllocatePaymentCommand,
     CancelContractCommand,
+    CloseBillingAccountCommand,
+    CreateBillingAccountCommand,
     CreateContractCommand,
     CreateRefundCommand,
     IssuePeriodInvoicesCommand,
+    RecordAccountPaymentCommand,
     RecordPaymentCommand,
+    RemoveBillingAccountMemberCommand,
+    ReverseAllocationCommand,
 )
 from app.application.finance.dtos import (
+    AllocationProposalDTO,
+    AllocationProposalLineDTO,
+    BillingAccountDTO,
     BillingPeriodPreviewDTO,
     BillingPeriodSummaryDTO,
     ContractDTO,
     CreateRefundResult,
     InvoiceDTO,
     InvoiceLineDTO,
+    PaymentAllocationDTO,
     PaymentDTO,
     RefundDTO,
     StudentAccountDTO,
 )
 from app.application.finance.queries import (
+    GetAllocationProposalQuery,
+    GetBillingAccountByIdQuery,
     GetContractByEnrollmentQuery,
     GetContractByIdQuery,
     GetInvoiceByIdQuery,
     GetRefundByIdQuery,
+    ListAllocationsByAccountQuery,
+    ListBillingAccountsQuery,
     ListContractsQuery,
     ListInvoicesByContractQuery,
     ListInvoicesQuery,
@@ -43,31 +58,45 @@ from app.application.finance.queries import (
     ListRefundsByInvoiceQuery,
     ListStudentAccountsQuery,
 )
-from app.application.finance.read_models import StudentAccountReadModel
+from app.application.finance.read_models import (
+    AllocationProposalReadModel,
+    StudentAccountReadModel,
+    StudentReferenceProbe,
+)
 from app.application.query import QueryHandler
 from app.application.unit_of_work import UnitOfWork
+from app.domains.finance.entities.billing_account import BillingAccount
 from app.domains.finance.entities.financial_contract import FinancialContract
 from app.domains.finance.entities.invoice import Invoice
 from app.domains.finance.entities.invoice_line import InvoiceLineItem
 from app.domains.finance.entities.payment import Payment
+from app.domains.finance.entities.payment_allocation import PaymentAllocation
 from app.domains.finance.entities.refund import Refund
 from app.domains.finance.exceptions import (
     InvalidFinanceResultError,
     InvalidFinanceStateError,
 )
 from app.domains.finance.identifiers import (
+    BillingAccountId,
     FinancialContractId,
     InvoiceId,
+    PaymentAllocationId,
     RefundId,
 )
 from app.domains.finance.repositories import (
+    BillingAccountRepository,
     FinancialContractRepository,
     InvoiceRepository,
+    PaymentAllocationRepository,
     PaymentRepository,
     RefundRepository,
 )
+from app.domains.finance.value_objects.billing_account_status import (
+    BillingAccountStatus,
+)
 from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
+from app.domains.finance.value_objects.invoice_status import InvoiceStatus
 from app.domains.finance.value_objects.payment_method import PaymentMethod
 from app.domains.shared.result import Failure, Result
 from app.models.enrollment import EnrollmentStatus
@@ -105,9 +134,10 @@ def _payment_dto(payment: Payment) -> PaymentDTO:
     return PaymentDTO(
         id=str(payment.id),
         tenant_id=payment.tenant_id,
-        invoice_id=payment.invoice_id,
         amount=payment.amount,
         method=payment.method,
+        invoice_id=payment.invoice_id,
+        billing_account_id=payment.billing_account_id,
         reference=payment.reference,
         paid_at=payment.paid_at,
     )
@@ -1154,3 +1184,674 @@ class ListRefundsByContractHandler(
             query.tenant_id, query.contract_id
         )
         return Result.success([_refund_dto(r) for r in refunds])
+
+
+# ---------------------------------------------------------------------------
+# ADR-049 / ADR-050 — billing accounts and payment allocation
+# ---------------------------------------------------------------------------
+
+
+def _billing_account_dto(
+    account: BillingAccount,
+    *,
+    members: list[str],
+    derived_credit: Decimal,
+) -> BillingAccountDTO:
+    return BillingAccountDTO(
+        id=str(account.id),
+        tenant_id=account.tenant_id,
+        currency=account.currency,
+        label=account.label,
+        status=account.status,
+        members=tuple(members),
+        derived_credit=derived_credit,
+        created_at=account.created_at,
+        closed_at=account.closed_at,
+    )
+
+
+def _allocation_dto(allocation: PaymentAllocation) -> PaymentAllocationDTO:
+    return PaymentAllocationDTO(
+        id=str(allocation.id),
+        tenant_id=allocation.tenant_id,
+        billing_account_id=allocation.billing_account_id,
+        invoice_id=allocation.invoice_id,
+        amount=allocation.amount,
+        actor_id=allocation.actor_id,
+        reason=allocation.reason,
+        created_at=allocation.created_at,
+        reversal_of_id=allocation.reversal_of_id,
+    )
+
+
+def _load_account_dto(
+    accounts: BillingAccountRepository, account: BillingAccount
+) -> BillingAccountDTO:
+    return _billing_account_dto(
+        account,
+        members=accounts.list_members(
+            account.tenant_id, str(account.id)
+        ),
+        derived_credit=accounts.derived_credit(
+            account.tenant_id, str(account.id)
+        ),
+    )
+
+
+class CreateBillingAccountHandler(
+    CommandHandler[CreateBillingAccountCommand, Result[BillingAccountDTO, Failure]]
+):
+    """ADR-049 §3.1 — open the account and enrol its initial students.
+
+    Each student is checked same-tenant at the reference boundary
+    (``StudentReferenceProbe``); Finance reads no academic state. The
+    account stores no balance (D-4): the DTO carries the derived credit,
+    which is zero until the first account payment.
+    """
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        students: StudentReferenceProbe,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._accounts = accounts
+        self._students = students
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: CreateBillingAccountCommand
+    ) -> Result[BillingAccountDTO, Failure]:
+        members: list[str] = []
+        for student_id in command.member_student_ids:
+            if student_id not in members:
+                members.append(student_id)
+        for student_id in members:
+            if not self._students.exists(command.tenant_id, student_id):
+                return Result.failure(
+                    Failure(
+                        code="NOT_FOUND",
+                        message=f"Student {student_id} not found",
+                    )
+                )
+        try:
+            account = BillingAccount.create(
+                tenant_id=command.tenant_id,
+                label=command.label,
+                currency=command.currency,
+            )
+        except InvalidFinanceResultError as e:
+            return Result.failure(_handle_domain_error(e))
+        self._accounts.add(account)
+        for student_id in members:
+            self._accounts.add_member(
+                command.tenant_id, str(account.id), student_id
+            )
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, account
+        )
+        return Result.success(
+            _billing_account_dto(
+                account, members=members, derived_credit=Decimal("0")
+            )
+        )
+
+
+class AddBillingAccountMemberHandler(
+    CommandHandler[
+        AddBillingAccountMemberCommand, Result[BillingAccountDTO, Failure]
+    ]
+):
+    """ADR-049 §3.2 — membership is a row, not an aggregate change."""
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        students: StudentReferenceProbe,
+        uow: UnitOfWork,
+    ) -> None:
+        self._accounts = accounts
+        self._students = students
+        self._uow = uow
+
+    def handle(
+        self, command: AddBillingAccountMemberCommand
+    ) -> Result[BillingAccountDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(command.billing_account_id)
+        )
+        if account is None or account.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", command.billing_account_id)
+            )
+        if account.status is not BillingAccountStatus.OPEN:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message="Cannot add a member to a CLOSED billing account",
+                )
+            )
+        if not self._students.exists(command.tenant_id, command.student_id):
+            return Result.failure(
+                Failure(
+                    code="NOT_FOUND",
+                    message=f"Student {command.student_id} not found",
+                )
+            )
+        if self._accounts.has_member(
+            command.tenant_id, str(account.id), command.student_id
+        ):
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Student {command.student_id} is already a member "
+                        "of this billing account"
+                    ),
+                )
+            )
+        self._accounts.add_member(
+            command.tenant_id, str(account.id), command.student_id
+        )
+        self._uow.commit()
+        return Result.success(_load_account_dto(self._accounts, account))
+
+
+class RemoveBillingAccountMemberHandler(
+    CommandHandler[
+        RemoveBillingAccountMemberCommand, Result[BillingAccountDTO, Failure]
+    ]
+):
+    def __init__(
+        self, accounts: BillingAccountRepository, uow: UnitOfWork
+    ) -> None:
+        self._accounts = accounts
+        self._uow = uow
+
+    def handle(
+        self, command: RemoveBillingAccountMemberCommand
+    ) -> Result[BillingAccountDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(command.billing_account_id)
+        )
+        if account is None or account.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", command.billing_account_id)
+            )
+        if account.status is not BillingAccountStatus.OPEN:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        "Cannot remove a member from a CLOSED billing "
+                        "account"
+                    ),
+                )
+            )
+        removed = self._accounts.remove_member(
+            command.tenant_id, str(account.id), command.student_id
+        )
+        if not removed:
+            return Result.failure(
+                _not_found("Member", command.student_id)
+            )
+        self._uow.commit()
+        return Result.success(_load_account_dto(self._accounts, account))
+
+
+class CloseBillingAccountHandler(
+    CommandHandler[CloseBillingAccountCommand, Result[BillingAccountDTO, Failure]]
+):
+    """ADR-049 §5 / ``I-6`` — close only when derived credit is zero."""
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._accounts = accounts
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: CloseBillingAccountCommand
+    ) -> Result[BillingAccountDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(command.billing_account_id)
+        )
+        if account is None or account.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", command.billing_account_id)
+            )
+        self._accounts.lock(str(account.id))
+        credit = self._accounts.derived_credit(
+            command.tenant_id, str(account.id)
+        )
+        try:
+            account.close(derived_credit=credit)
+        except (InvalidFinanceStateError, InvalidFinanceResultError) as e:
+            return Result.failure(_handle_domain_error(e))
+        self._accounts.update(account)
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, account
+        )
+        return Result.success(
+            _load_account_dto(self._accounts, account)
+        )
+
+
+class RecordAccountPaymentHandler(
+    CommandHandler[RecordAccountPaymentCommand, Result[PaymentDTO, Failure]]
+):
+    """ADR-049 §3.3 — money into the account; NO invoice balance moves
+    (``I-2``). Emits ``BillingAccountPaymentRecorded``; the invoice-bound
+    ``PaymentRecorded`` contract is untouched."""
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        payments: PaymentRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._accounts = accounts
+        self._payments = payments
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: RecordAccountPaymentCommand
+    ) -> Result[PaymentDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(command.billing_account_id)
+        )
+        if account is None or account.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", command.billing_account_id)
+            )
+        if account.status is not BillingAccountStatus.OPEN:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        "Cannot record a payment against a CLOSED billing "
+                        "account"
+                    ),
+                )
+            )
+        try:
+            method = PaymentMethod(command.method)
+            payment = Payment.record_for_account(
+                tenant_id=command.tenant_id,
+                billing_account_id=str(account.id),
+                amount=command.amount,
+                method=method,
+                reference=command.reference,
+            )
+        except ValueError:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=f"Unknown payment method {command.method}",
+                )
+            )
+        except InvalidFinanceResultError as e:
+            return Result.failure(_handle_domain_error(e))
+        self._payments.add(payment)
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, payment
+        )
+        return Result.success(_payment_dto(payment))
+
+
+class GetAllocationProposalHandler(
+    QueryHandler[
+        GetAllocationProposalQuery, Result[AllocationProposalDTO, Failure]
+    ]
+):
+    """ADR-050 ``A-7`` — automatic FIFO proposal, manual confirmation.
+
+    Read-only: it applies the proposal in memory only. The confirmed
+    writes happen in ``AllocatePaymentHandler`` (option ``C``,
+    ``F-DP-02``).
+    """
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        candidates: AllocationProposalReadModel,
+    ) -> None:
+        self._accounts = accounts
+        self._candidates = candidates
+
+    def handle(
+        self, query: GetAllocationProposalQuery
+    ) -> Result[AllocationProposalDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(query.billing_account_id)
+        )
+        if account is None or account.tenant_id != query.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", query.billing_account_id)
+            )
+        if account.status is not BillingAccountStatus.OPEN:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message="Cannot propose allocations for a CLOSED account",
+                )
+            )
+        credit = self._accounts.derived_credit(
+            query.tenant_id, str(account.id)
+        )
+        members = self._accounts.list_members(
+            query.tenant_id, str(account.id)
+        )
+        candidates = self._candidates.list_candidates(
+            query.tenant_id, members, account.currency
+        )
+        lines: list[AllocationProposalLineDTO] = []
+        remaining = credit
+        for candidate in candidates:
+            if remaining <= 0:
+                break
+            proposed = min(remaining, candidate.balance)
+            if proposed <= 0:
+                continue
+            lines.append(
+                AllocationProposalLineDTO(
+                    invoice_id=candidate.invoice_id,
+                    number=candidate.number,
+                    due_date=candidate.due_date,
+                    balance=candidate.balance,
+                    proposed_amount=proposed,
+                )
+            )
+            remaining -= proposed
+        return Result.success(
+            AllocationProposalDTO(
+                billing_account_id=str(account.id),
+                available_credit=credit,
+                remaining_credit=remaining,
+                lines=tuple(lines),
+            )
+        )
+
+
+class AllocatePaymentHandler(
+    CommandHandler[AllocatePaymentCommand, Result[PaymentAllocationDTO, Failure]]
+):
+    """ADR-050 ``A-1…A-9`` — apply confirmed account credit to one
+    invoice. Every guard is evaluated inside the same transaction as the
+    write; the account row lock serializes concurrent allocations."""
+
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        allocations: PaymentAllocationRepository,
+        invoices: InvoiceRepository,
+        contracts: FinancialContractRepository,
+        enrollments: EnrollmentRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._accounts = accounts
+        self._allocations = allocations
+        self._invoices = invoices
+        self._contracts = contracts
+        self._enrollments = enrollments
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: AllocatePaymentCommand
+    ) -> Result[PaymentAllocationDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(command.billing_account_id)
+        )
+        if account is None or account.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", command.billing_account_id)
+            )
+        if account.status is not BillingAccountStatus.OPEN:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message="Cannot allocate from a CLOSED billing account",
+                )
+            )
+        self._accounts.lock(str(account.id))
+        invoice = self._invoices.get_by_id(InvoiceId(command.invoice_id))
+        if invoice is None or invoice.tenant_id != command.tenant_id:
+            return Result.failure(_not_found("Invoice", command.invoice_id))
+        if invoice.status is InvoiceStatus.CANCELLED:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message="Cannot allocate to a CANCELLED invoice",
+                )
+            )
+        contract = self._contracts.get_by_id(
+            FinancialContractId(invoice.contract_id)
+        )
+        if contract is None or contract.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("FinancialContract", invoice.contract_id)
+            )
+        if contract.status == ContractStatus.CANCELLED:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        "Cannot allocate to an invoice under a CANCELLED "
+                        "contract"
+                    ),
+                )
+            )
+        if contract.currency != account.currency:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Account currency {account.currency} does not match "
+                        f"invoice currency {contract.currency}"
+                    ),
+                )
+            )
+        enrollment = self._enrollments.get_by_id(
+            contract.enrollment_id
+        )
+        if enrollment is None or enrollment.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("Enrollment", contract.enrollment_id)
+            )
+        if not self._accounts.has_member(
+            command.tenant_id, str(account.id), enrollment.student_id
+        ):
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Student {enrollment.student_id} is not a member of "
+                        "this billing account"
+                    ),
+                )
+            )
+        credit = self._accounts.derived_credit(
+            command.tenant_id, str(account.id)
+        )
+        if command.amount > credit:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message=(
+                        f"Allocation {command.amount} exceeds available "
+                        f"credit {credit}"
+                    ),
+                )
+            )
+        try:
+            allocation = PaymentAllocation.create(
+                tenant_id=command.tenant_id,
+                billing_account_id=str(account.id),
+                invoice_id=str(invoice.id),
+                amount=command.amount,
+                actor_id=command.actor_id,
+                reason=command.reason,
+            )
+            invoice.apply_payment(command.amount)
+        except (InvalidFinanceResultError, InvalidFinanceStateError) as e:
+            return Result.failure(_handle_domain_error(e))
+        self._allocations.add(allocation)
+        self._invoices.update(invoice)
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, allocation, invoice
+        )
+        return Result.success(_allocation_dto(allocation))
+
+
+class ReverseAllocationHandler(
+    CommandHandler[ReverseAllocationCommand, Result[PaymentAllocationDTO, Failure]]
+):
+    """ADR-050 ``A-5`` / ``A-I-8`` — undo an allocation with a new
+    audited row; the original is never edited or deleted."""
+
+    def __init__(
+        self,
+        allocations: PaymentAllocationRepository,
+        invoices: InvoiceRepository,
+        uow: UnitOfWork,
+        event_publisher: EventPublisher,
+        dispatcher: DomainEventDispatcher,
+    ) -> None:
+        self._allocations = allocations
+        self._invoices = invoices
+        self._uow = uow
+        self._event_publisher = event_publisher
+        self._dispatcher = dispatcher
+
+    def handle(
+        self, command: ReverseAllocationCommand
+    ) -> Result[PaymentAllocationDTO, Failure]:
+        original = self._allocations.get_by_id(
+            PaymentAllocationId(command.allocation_id)
+        )
+        if original is None or original.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("PaymentAllocation", command.allocation_id)
+            )
+        if original.reversal_of_id is not None:
+            return Result.failure(
+                Failure(
+                    code="VALIDATION",
+                    message="A reversal row cannot be reversed",
+                )
+            )
+        if self._allocations.find_reversal_of(
+            command.tenant_id, str(original.id)
+        ) is not None:
+            return Result.failure(
+                Failure(
+                    code="CONFLICT",
+                    message=(
+                        f"Allocation {original.id} is already reversed"
+                    ),
+                )
+            )
+        invoice = self._invoices.get_by_id(
+            InvoiceId(original.invoice_id)
+        )
+        if invoice is None or invoice.tenant_id != command.tenant_id:
+            return Result.failure(
+                _not_found("Invoice", original.invoice_id)
+            )
+        try:
+            invoice.reverse_allocation(original.amount)
+            reversal = PaymentAllocation.create_reversal(
+                original,
+                actor_id=command.actor_id,
+                reason=command.reason,
+            )
+        except (InvalidFinanceResultError, InvalidFinanceStateError) as e:
+            return Result.failure(_handle_domain_error(e))
+        self._allocations.add(reversal)
+        self._invoices.update(invoice)
+        self._dispatcher.dispatch(
+            self._uow, self._event_publisher, reversal
+        )
+        return Result.success(_allocation_dto(reversal))
+
+
+class ListBillingAccountsHandler(
+    QueryHandler[ListBillingAccountsQuery, Result[list[BillingAccountDTO], Failure]]
+):
+    def __init__(self, accounts: BillingAccountRepository) -> None:
+        self._accounts = accounts
+
+    def handle(
+        self, query: ListBillingAccountsQuery
+    ) -> Result[list[BillingAccountDTO], Failure]:
+        accounts = self._accounts.list_by_tenant(query.tenant_id)
+        return Result.success(
+            [_load_account_dto(self._accounts, a) for a in accounts]
+        )
+
+
+class GetBillingAccountByIdHandler(
+    QueryHandler[GetBillingAccountByIdQuery, Result[BillingAccountDTO, Failure]]
+):
+    def __init__(self, accounts: BillingAccountRepository) -> None:
+        self._accounts = accounts
+
+    def handle(
+        self, query: GetBillingAccountByIdQuery
+    ) -> Result[BillingAccountDTO, Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(query.billing_account_id)
+        )
+        if account is None or account.tenant_id != query.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", query.billing_account_id)
+            )
+        return Result.success(_load_account_dto(self._accounts, account))
+
+
+class ListAllocationsByAccountHandler(
+    QueryHandler[
+        ListAllocationsByAccountQuery,
+        Result[list[PaymentAllocationDTO], Failure],
+    ]
+):
+    def __init__(
+        self,
+        accounts: BillingAccountRepository,
+        allocations: PaymentAllocationRepository,
+    ) -> None:
+        self._accounts = accounts
+        self._allocations = allocations
+
+    def handle(
+        self, query: ListAllocationsByAccountQuery
+    ) -> Result[list[PaymentAllocationDTO], Failure]:
+        account = self._accounts.get_by_id(
+            BillingAccountId(query.billing_account_id)
+        )
+        if account is None or account.tenant_id != query.tenant_id:
+            return Result.failure(
+                _not_found("BillingAccount", query.billing_account_id)
+            )
+        rows = self._allocations.list_by_account(
+            query.tenant_id, str(account.id)
+        )
+        return Result.success([_allocation_dto(r) for r in rows])

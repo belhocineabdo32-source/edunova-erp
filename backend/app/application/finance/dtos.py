@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from app.domains.finance.value_objects.billing_account_status import (
+    BillingAccountStatus,
+)
 from app.domains.finance.value_objects.contract_status import ContractStatus
 from app.domains.finance.value_objects.invoice_line_type import InvoiceLineType
 from app.domains.finance.value_objects.invoice_status import InvoiceStatus
@@ -73,13 +76,15 @@ class InvoiceDTO:
 
 @dataclass(frozen=True)
 class PaymentDTO:
-    """Ratified read model (ADR-035 §4)."""
+    """Ratified read model (ADR-035 §4; ADR-049 §3.3 — exactly one
+    anchor: ``invoice_id`` or ``billing_account_id``)."""
 
     id: str
     tenant_id: str
-    invoice_id: str
     amount: Decimal
     method: PaymentMethod
+    invoice_id: str | None = None
+    billing_account_id: str | None = None
     reference: str | None = None
     paid_at: datetime | None = None
 
@@ -176,3 +181,67 @@ class BillingPeriodSummaryDTO:
     skipped_not_active: int
     invoices: tuple[InvoiceDTO, ...] = ()
     preview: tuple[BillingPeriodPreviewDTO, ...] = ()
+
+
+@dataclass(frozen=True)
+class BillingAccountDTO:
+    """ADR-049 read model — the account plus its student members and the
+    DERIVED credit. ``derived_credit`` is explicitly not AR
+    (ADR-049 §3.4/§3.7) and must not be summed with invoice balances."""
+
+    id: str
+    tenant_id: str
+    currency: str
+    label: str
+    status: BillingAccountStatus
+    members: tuple[str, ...] = ()
+    derived_credit: Decimal = Decimal("0")
+    created_at: datetime | None = None
+    closed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class PaymentAllocationDTO:
+    """ADR-050 read model — one audited allocation or reversal row."""
+
+    id: str
+    tenant_id: str
+    billing_account_id: str
+    invoice_id: str
+    amount: Decimal
+    actor_id: str
+    reason: str
+    created_at: datetime | None = None
+    reversal_of_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AllocationCandidateDTO:
+    """ADR-050 read-model row — one open invoice eligible for FIFO."""
+
+    invoice_id: str
+    number: str
+    due_date: date
+    balance: Decimal
+
+
+@dataclass(frozen=True)
+class AllocationProposalLineDTO:
+    """One proposed allocation line (read-only)."""
+
+    invoice_id: str
+    number: str
+    due_date: date
+    balance: Decimal
+    proposed_amount: Decimal
+
+
+@dataclass(frozen=True)
+class AllocationProposalDTO:
+    """ADR-050 ``A-7`` proposal — FIFO lines plus the unallocated
+    remainder of the account credit. Nothing here has been written."""
+
+    billing_account_id: str
+    available_credit: Decimal
+    remaining_credit: Decimal
+    lines: tuple[AllocationProposalLineDTO, ...] = ()

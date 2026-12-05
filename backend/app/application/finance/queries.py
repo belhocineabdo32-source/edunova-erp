@@ -108,3 +108,36 @@ class ListRefundsByContractQuery(Query):
 
     tenant_id: str
     contract_id: str
+
+
+@dataclass(frozen=True)
+class ListBillingAccountsQuery(Query):
+    """ADR-049 — GET /finance/accounts."""
+
+    tenant_id: str
+
+
+@dataclass(frozen=True)
+class GetBillingAccountByIdQuery(Query):
+    """ADR-049 — GET /finance/accounts/{id}."""
+
+    tenant_id: str
+    billing_account_id: str
+
+
+@dataclass(frozen=True)
+class GetAllocationProposalQuery(Query):
+    """ADR-050 ``A-7`` — GET /finance/accounts/{id}/allocation-proposal.
+
+    Read-only: the proposal reserves nothing and writes nothing."""
+
+    tenant_id: str
+    billing_account_id: str
+
+
+@dataclass(frozen=True)
+class ListAllocationsByAccountQuery(Query):
+    """ADR-050 — GET /finance/accounts/{id}/allocations."""
+
+    tenant_id: str
+    billing_account_id: str
