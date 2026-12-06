@@ -2,10 +2,16 @@
 
 The transactional outbox receives row facts whenever a producer BC records a
 domain event (e.g. Finance writing ``PaymentRecorded`` / ``InvoiceSettled``).
-A publisher must drain ``PENDING`` rows. While the S6 entitlement consumer is
-deferred by owner decision (Option C), no worker runs, so PENDING rows are
-expected to accumulate — this script makes that state visible instead of
-silent.
+The outbox worker drains PENDING rows, but the S6 / I-003 payment and
+attendance events stay PENDING by owner decision — they are *expected*
+backlog, not an incident.
+
+Classification:
+  * deferred PENDING  (PaymentRecorded / AttendanceRecorded) — expected,
+    kept for a future authorized backfill; does NOT fail the probe
+  * actionable PENDING (any other type) — the worker has not drained them;
+    operator attention required
+  * FAILED — publish failed; operator attention required
 
 Read-only: it never publishes, retries, or mutates anything.
 
@@ -13,8 +19,8 @@ Usage:
   python scripts/outbox_status.py [tenant_id]
 
 Exit codes:
-  0  no PENDING / FAILED rows (or only informational output)
-  1  PENDING or FAILED rows present (operator attention required)
+  0  no actionable PENDING / FAILED rows (deferred backlog is fine)
+  1  actionable PENDING or FAILED rows present
 """
 
 from __future__ import annotations
@@ -28,6 +34,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import text
 
 from app.db.session import engine
+from app.infrastructure.messaging.outbox_worker import DEFERRED_EVENT_TYPES
+
+# Dev settings enable engine echo; this is a report, not a query log.
+engine.echo = False
 
 
 def main() -> None:
@@ -37,7 +47,7 @@ def main() -> None:
 
     with engine.connect() as c:
         total = c.execute(
-            text("select count(*) from outbox_entries"), params
+            text(f"select count(*) from outbox_entries {where}"), params
         ).scalar()
         print(f"outbox_entries total: {total}")
         if total == 0:
@@ -56,18 +66,32 @@ def main() -> None:
             print(f"  {status:<12} {count}")
 
         print("\nby event_type (PENDING):")
+        pending_where = "where status = 'PENDING'"
+        if tenant:
+            pending_where += " and tenant_id = :tenant"
         pending = c.execute(
             text(
                 "select event_type, count(*), min(created_at) from outbox_entries "
-                f"{('and' if where else 'where')} status = 'PENDING' "
+                f"{pending_where} "
                 "group by event_type order by 2 desc"
             ),
             params,
         ).fetchall()
         if not pending:
             print("  (none)")
+        actionable_pending = 0
+        deferred_pending = 0
         for event_type, count, oldest in pending:
-            print(f"  {event_type:<32} {count}  oldest={oldest}")
+            if event_type in DEFERRED_EVENT_TYPES:
+                deferred_pending += count
+                print(
+                    f"  {event_type:<32} {count}  oldest={oldest}  (deferred)"
+                )
+            else:
+                actionable_pending += count
+                print(
+                    f"  {event_type:<32} {count}  oldest={oldest}  ⚠ action"
+                )
 
         print("\nFAILED entries:")
         failed = c.execute(
@@ -83,16 +107,26 @@ def main() -> None:
         for fid, etype, tid, retries, reason in failed:
             print(f"  {fid} {etype} tenant={tid} retries={retries} reason={reason}")
 
-        has_attention = any(s in ("PENDING", "FAILED") for s, _ in rows)
-        if has_attention:
+        print("\nsummary:")
+        print(f"  deferred PENDING (expected): {deferred_pending}")
+        print(f"  actionable PENDING:          {actionable_pending}")
+        print(f"  FAILED:                      {len(failed)}")
+
+        if actionable_pending or failed:
             print(
-                "\n⚠️  PENDING/FAILED rows are present. With the S6 entitlement "
-                "consumer deferred (owner Option C) and no outbox worker running, "
-                "PENDING rows are expected; they must not be silently ignored. "
-                "Do not run a publisher that would activate the deferred "
-                "entitlement path."
+                "\n⚠️  Actionable PENDING/FAILED rows are present. Check that "
+                "the outbox worker is running (`python -m scripts.outbox_worker "
+                "--once`) and inspect failure reasons before retrying."
             )
             raise SystemExit(1)
+
+        if deferred_pending:
+            print(
+                "\n✅ Only deferred backlog remains. PaymentRecorded / "
+                "AttendanceRecorded stay PENDING by owner decision (S6 / I-003 "
+                "not authorized) — they must not be drained or routed."
+            )
+            return
         print("\n✅ no PENDING/FAILED rows")
 
 

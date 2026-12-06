@@ -66,6 +66,34 @@ class SqlAlchemyOutboxEntryRepository(OutboxEntryRepository):
         )
         return [self._row_to_entry(row) for row in rows]
 
+    def get_pending_excluding(
+        self,
+        tenant_id: str,
+        excluded_event_types: frozenset[str],
+        limit: int = 100,
+    ) -> list[OutboxEntry]:
+        if not excluded_event_types:
+            return self.get_pending(tenant_id, limit=limit)
+
+        rows = (
+            self._session.execute(
+                outbox_entries_table.select()
+                .where(
+                    outbox_entries_table.c.tenant_id == tenant_id,
+                    outbox_entries_table.c.status
+                    == OutboxEntryStatus.PENDING.value,
+                    outbox_entries_table.c.event_type.not_in(
+                        sorted(excluded_event_types)
+                    ),
+                )
+                .order_by(outbox_entries_table.c.created_at.asc())
+                .limit(limit)
+            )
+            .mappings()
+            .all()
+        )
+        return [self._row_to_entry(row) for row in rows]
+
     def mark_published(self, entry_id: str) -> None:
         self._session.execute(
             update(outbox_entries_table)

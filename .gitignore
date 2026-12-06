@@ -34,6 +34,11 @@ env/
 # Database
 *.sqlite3
 
+# Database dumps (scripts/backup_db.py) — never commit archives or hashes
+backups/
+*.dump
+*.dump.sha256
+
 # Knowledge graph build output (RELEASE HARDENING PHASE 2 P6 — graphify)
 graphify-out/
 

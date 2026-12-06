@@ -1,7 +1,7 @@
 project: EduNova ERP
 status: CORE_FROZEN
 phase: 3
-updated: '2026-12-05'  # finance V1 complete & ready-for-use verified (deploy-from-zero + backup/restore + live smoke); S6 stays deferred (Option C); core status/version unchanged
+updated: '2026-12-06'  # operations hardening: outbox worker (deferred S6 types stay PENDING), host-independent verified backup/restore, monitoring exit codes; finance scope unchanged
 version: 10.79.0
 documentation_reconciliation:
   date: '2026-12-04'
@@ -924,6 +924,37 @@ finance_readiness_2026_12_05:
   schema_migration_changes: NONE
   dev_db_modified: false
   signed_records_rewritten: NONE
+operations_hardening_2026_12_06:
+  date: '2026-12-06'
+  status: OPERATIONS_HARDENING_COMPLETE
+  authority: 'owner instruction in session — «نفّذ» — executing item 1 (operational debts) of the offered completion list; recorded as PROJECT OWNER per the GC-1 precedent; item 2 (new financial reports) NOT authorized and not started'
+  record: verification/FINANCE-OPERATIONS-HARDENING-2026-12-06.md
+  guide: docs/operations/BACKUP_RESTORE_AND_OUTBOX.md
+  changes:
+  - 'OutboxWorker + CLI (python -m scripts.outbox_worker --once|--interval): drains PENDING facts per tenant; no cross-BC router registered'
+  - 'DEFERRED_EVENT_TYPES = {PaymentRecorded, AttendanceRecorded} stay PENDING (S6 / I-003 closed); SQL-level exclusion prevents starvation'
+  - 'outbox_status.py: expected deferred backlog exit 0, actionable PENDING/FAILED exit 1; fixed tenant-filter SQL bug'
+  - 'backup_db.py/restore_db.py: host-independent (native or docker exec), SHA-256 sidecar, pg_restore --list integrity check, label retention, --target-db'
+  - 'docker-compose.yml: opt-in outbox-worker under profiles [worker]; default up unchanged'
+  - 'deployment runbook corrected (previously claimed no backup tooling); backups/ and dumps git-ignored'
+  verification:
+    full_backend_suite: '4997 passed / 4 skipped / 0 failed (43m47s)'
+    outbox_suite: '188 passed (incl. 6 new worker tests)'
+    finance_paths: '249 passed'
+    targeted_combined: '437 passed'
+    ruff: PASS
+    worker_smoke_scratch: 'published=1 deferred_pending=2 errors=0; deferred rows stayed PENDING; db dropped'
+    probe_exit_codes: 'actionable backlog exit 1 -> after drain exit 0'
+    backup: '405043 bytes; sha256 f464af1025b3091be30fe5f8b6f41aa0b2fb712511ae7d04642226eb7a7d78bc; 569 TOC entries'
+    restore_drill: 'separate db; all row counts matched; alembic_version e9f5a3c2b1d7; db dropped'
+    test_database: 'edunova_test connectivity confirmed (was recorded broken)'
+  deferred_still_closed: [S6, PaymentRecordedConsumer, AttendanceRecorded consumer, GroupPriceSet, LedgerEntry, CashSession, PaymentRequest, TD-07-A G2]
+  not_started: 'item 2 — financial reports (outside FINANCE-V1-SCOPE-BASELINE; needs separate authorization)'
+  schema_migration_changes: NONE
+  permissions_changed: NONE
+  dev_db_modified: false
+  production_deployment: NONE
+  production_environment: UNDEFINED
 ratification_signed_2026_12_05:
   date: '2026-12-05'
   status: RATIFIED_SIGNED

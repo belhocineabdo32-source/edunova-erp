@@ -32,6 +32,8 @@ Related documents:
   operations
 - `docs/operations/ENVIRONMENT.md` — environment variables and
   configuration reference
+- `docs/operations/BACKUP_RESTORE_AND_OUTBOX.md` — backups, restore drill,
+  outbox worker and monitoring
 - `backend/scripts/seed_identity_roles.py` — canonical RBAC seed
   (convergent/idempotent)
 
@@ -190,10 +192,14 @@ psycopg probe or a business endpoint call.
 | Runtime regression after upgrade | No automated rollback vehicle exists in this repository. The supported recovery is: stop the app → restore the pre-deploy database backup → `alembic downgrade -1` (only when the DB was restored to the previous revision's schema) → start the previous application version. |
 | Stale permissions found post-deploy | Run the canonical seed (Section 4) — it converges the baseline roles to the canonical 90-row matrix. |
 
-**Backups:** this repository defines no backup tooling; take a database
-snapshot (e.g. `pg_dump`) before any deployment against a non-throwaway
-database. "Throwaway" databases (CI, smoke tests) never need rollback —
-they are dropped after use.
+**Backups:** take a verified archive before any deployment against a
+non-throwaway database: `python scripts/backup_db.py backups --label predeploy`
+(creates a SHA-256 sidecar and checks archive integrity; works with only the
+postgres container, no host client tools). Restore with
+`python scripts/restore_db.py <archive>`; full procedure, scheduling and the
+restore drill are in `docs/operations/BACKUP_RESTORE_AND_OUTBOX.md`.
+"Throwaway" databases (CI, smoke tests) never need rollback — they are
+dropped after use.
 
 ---
 

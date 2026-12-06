@@ -69,9 +69,18 @@ class OutboxProcessor:
         self._router = router
         self._session_factory = session_factory
 
-    def process_batch(self, tenant_id: str) -> int:
-        """Process a batch of pending entries. Returns number published."""
-        entries = self._outbox.get_pending(tenant_id, limit=self._batch_size)
+    def process_batch(
+        self,
+        tenant_id: str,
+        exclude_event_types: frozenset[str] = frozenset(),
+    ) -> int:
+        """Process a batch of pending entries. Returns number published.
+
+        ``exclude_event_types`` keeps deferred event types pending (e.g. the
+        S6 ``PaymentRecorded`` path) instead of publishing them without their
+        authorized consumer. The caller owns the commit.
+        """
+        entries = self._pending_entries(tenant_id, exclude_event_types)
         published_count = 0
 
         for entry in entries:
@@ -95,6 +104,29 @@ class OutboxProcessor:
                 self._outbox.mark_failed(entry.id, str(e))
 
         return published_count
+
+    def _pending_entries(
+        self,
+        tenant_id: str,
+        exclude_event_types: frozenset[str],
+    ) -> list[OutboxEntry]:
+        """Return pending entries, keeping excluded types behind.
+
+        Repositories implementing the domain interface filter at source. A
+        duck-typed repository without ``get_pending_excluding`` falls back to
+        an in-memory filter of one batch (legacy test doubles only — the
+        production repository always filters in SQL).
+        """
+        getter = getattr(self._outbox, "get_pending_excluding", None)
+        if callable(getter):
+            return getter(
+                tenant_id, exclude_event_types, limit=self._batch_size,
+            )
+        entries = self._outbox.get_pending(tenant_id, limit=self._batch_size)
+        return [
+            entry for entry in entries
+            if entry.event_type not in exclude_event_types
+        ]
 
     def _publish_entry(self, entry: OutboxEntry) -> None:
         """Reconstruct and publish a single outbox entry.

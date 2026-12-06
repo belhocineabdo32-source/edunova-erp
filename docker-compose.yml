@@ -47,5 +47,26 @@ services:
     volumes:
       - ./backend:/app
 
+  # Outbox drain (opt-in profile — default `docker compose up` is unchanged).
+  # Deferred S6/I-003 event types stay PENDING by owner decision; this worker
+  # registers no cross-BC consumer.
+  #   docker compose --profile worker up -d outbox-worker
+  outbox-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://edunova:${POSTGRES_PASSWORD:?}@db:5432/edunova
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      DEBUG: ${DEBUG:-False}
+    command: ["python", "-m", "scripts.outbox_worker", "--interval", "15"]
+    volumes:
+      - ./backend:/app
+    restart: unless-stopped
+
 volumes:
   edunova_pgdata:

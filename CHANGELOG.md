@@ -2,6 +2,52 @@
 
 ---
 
+## [Unreleased] — 2026-12-06
+
+### FINANCE OPERATIONS HARDENING — OUTBOX WORKER (S6 STAYS CLOSED) + HOST-INDEPENDENT BACKUP/RESTORE
+
+Record: `verification/FINANCE-OPERATIONS-HARDENING-2026-12-06.md`.
+Operational guide: `docs/operations/BACKUP_RESTORE_AND_OUTBOX.md`.
+
+- **Owner instruction 2026-12-06:** «نفّذ» in response to the offered
+  completion list. Scope executed: item 1 (operational debts) only. Item 2
+  (new financial reports) is outside the signed scope baseline and was not
+  started; production deployment and `S6` are untouched.
+- **Outbox worker `OutboxWorker` + CLI** (`python -m scripts.outbox_worker
+  --once|--interval`): drains PENDING facts per tenant and marks them
+  PUBLISHED, so FAILED/PENDING become meaningful. **No cross-BC router is
+  registered.** `DEFERRED_EVENT_TYPES = {PaymentRecorded,
+  AttendanceRecorded}` stay PENDING by owner decision (S6 / I-003); the
+  backlog is preserved for a future authorized backfill and is covered by a
+  dedicated test. Repository filter is SQL-level (`NOT IN`) so deferred
+  backlog never starves other events.
+- **Monitoring with exit codes:** `outbox_status.py` now separates *expected
+  deferred* backlog (exit 0) from *actionable* PENDING/FAILED (exit 1); fixed
+  a tenant-filter query that produced invalid SQL.
+- **Backup/restore without host client tools:** `backup_db.py` auto-selects
+  native `pg_dump` or `docker exec` (binary-safe), writes a
+  `sha256sum`-compatible sidecar, verifies the archive with `pg_restore
+  --list`, and supports label-based retention. `restore_db.py` checks the
+  SHA-256 before writing, restores via native or `docker exec -i`, and
+  supports `--target-db` / `--no-clean`. `backups/`, `*.dump`,
+  `*.dump.sha256` are git-ignored.
+- **Pilot compose:** opt-in `outbox-worker` service under `profiles:
+  ["worker"]`; default `docker compose up` is unchanged.
+- **Docs:** new `BACKUP_RESTORE_AND_OUTBOX.md`; `DEPLOYMENT_RUNBOOK.md`
+  corrected (it said the repository had no backup tooling).
+- **Verification (measured):** full backend **4,997 passed · 4 skipped · 0
+  failed** (43m47s); outbox suite **188 passed** (incl. 6 new worker tests);
+  Finance paths **249 passed**; ruff clean. Scratch DBs: worker pass
+  `published=1 deferred_pending=2 errors=0`; backup 405,043 bytes / SHA-256
+  `f464af10…78bc` / 569 TOC entries; restore into a separate DB matched all
+  counts and `alembic_version = e9f5a3c2b1d7`; probe exit codes 1→0 verified.
+  `edunova_test` connectivity confirmed (was recorded as broken).
+- **Not changed:** no schema/migration, no permission, no financial report,
+  no consumer/resolver, no production deployment; dev `edunova` was not
+  written during verification (`outbox_entries` still 0).
+
+---
+
 ## [Unreleased] — 2026-12-05
 
 ### FINANCE V1 — COMPLETE & OPERATIONAL — READY-FOR-USE VERIFIED (owner delegation decision; S6 stays deferred)
